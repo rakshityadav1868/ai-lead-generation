@@ -39,6 +39,11 @@ const (
 	NodeTypeInference      NodeType = "inference"
 	NodeTypeCapability     NodeType = "capability"
 	NodeTypeMarketInsight  NodeType = "market_insight"
+
+	// Discovery Engine Nodes.
+	NodeTypeCandidateCompany NodeType = "candidate_company"
+	NodeTypeDiscoverySource  NodeType = "discovery_source"
+	NodeTypeSelectionReason  NodeType = "selection_reason"
 )
 
 // validNodeTypes contains the full set of allowed node types.
@@ -74,6 +79,11 @@ var validNodeTypes = map[NodeType]bool{
 	NodeTypeInference:     true,
 	NodeTypeCapability:    true,
 	NodeTypeMarketInsight: true,
+
+	// Discovery Engine Node Types
+	NodeTypeCandidateCompany: true,
+	NodeTypeDiscoverySource:  true,
+	NodeTypeSelectionReason:  true,
 }
 
 // IsValidNodeType reports whether the given string is a recognized node type.
@@ -119,6 +129,10 @@ const (
 	RelTypeEnables     RelationType = "ENABLES"
 	RelTypeUsedBy      RelationType = "USED_BY"
 	RelTypeIndustry    RelationType = "INDUSTRY"
+
+	// Discovery Engine Relation Types.
+	RelTypeDiscoveredVia RelationType = "DISCOVERED_VIA"
+	RelTypeSelectedFor   RelationType = "SELECTED_FOR"
 )
 
 // validRelationTypes contains the full set of allowed relationship types.
@@ -157,6 +171,10 @@ var validRelationTypes = map[RelationType]bool{
 	RelTypeEnables:     true,
 	RelTypeUsedBy:      true,
 	RelTypeIndustry:    true,
+
+	// Discovery Engine Relation Types
+	RelTypeDiscoveredVia: true,
+	RelTypeSelectedFor:   true,
 }
 
 // IsValidRelationType reports whether the given string is a recognized relationship type.
