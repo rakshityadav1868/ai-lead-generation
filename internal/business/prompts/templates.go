@@ -484,13 +484,13 @@ Return a JSON object with this exact structure:
 }
 
 CRITICAL RULES:
-- Competitors are products that COMPETE with this company's product
-- They appear on comparison pages, "vs" pages, "alternatives" content
-- They solve the SAME problem for the SAME audience
-- If a product appears on an "integrations" page, it is NOT a competitor
-- If a product is described as a partner, it is NOT a competitor
-- Be very conservative — only claim competition with strong evidence
-- Never assume competitors without explicit comparison or positioning evidence
+- Competitors are products that COMPETE with this company's product (they solve the SAME problem for the SAME audience).
+- DO NOT EXTRACT LLM MODELS, MODEL ENGINES, OR RESEARCH AGENTS: Things like "OpenAI GPT-5", "Gemini Deep Research", "GPT 5.4", "Perplexity Deep Research", "Claude 3.5 Sonnet", "Llama 3" are technologies, models, or internal features, NOT competing companies/platforms.
+- Examples of VALID competitors: Exa, Tavily, Firecrawl, SerpAPI, Bright Data, ScrapingBee.
+- Examples of INVALID competitors: OpenAI GPT-5, Gemini Deep Research, GPT 5.4, Perplexity Deep Research, Claude Sonnet.
+- If a product appears on an "integrations" page, it is NOT a competitor.
+- If a product is described as a partner, it is NOT a competitor.
+- Be extremely conservative — only claim competition with strong comparison or positioning evidence.
 - "unknown" is acceptable; hallucination is forbidden`
 
 // TechnologyPrompt extracts technology stack information.

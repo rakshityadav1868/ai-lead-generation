@@ -40,6 +40,10 @@ func NormalizeEntities(entities []extractor.Entity) []extractor.Entity {
 			if !isValidCustomer(e) {
 				continue
 			}
+		case graph.NodeTypeCompetitor:
+			if !isValidCompetitor(e.Value) {
+				continue
+			}
 		}
 
 		normalized = append(normalized, e)
@@ -264,6 +268,42 @@ func isValidCustomer(e extractor.Entity) bool {
 
 	// Reject very short values — likely noise.
 	if len(strings.TrimSpace(e.Value)) < 3 {
+		return false
+	}
+
+	return true
+}
+
+// isValidCompetitor returns false if the value represents an LLM model, deep research feature,
+// or general technology name rather than a competing platform/company.
+func isValidCompetitor(value string) bool {
+	lower := strings.ToLower(value)
+
+	// Block specific model name keywords.
+	modelKeywords := []string{
+		"gpt-", "gpt3", "gpt4", "gpt5", "claude", "gemini", "llama", "mistral",
+		"deepseek", "deep research", "deep-research", "deep_research",
+		"gemma", "phi-3", "chatgpt", "gpt 5", "gpt 4", "gpt 3",
+	}
+	for _, kw := range modelKeywords {
+		if strings.Contains(lower, kw) {
+			return false
+		}
+	}
+
+	// Reject if it matches common helper technologies.
+	techKeywords := []string{
+		"langchain", "llamaindex", "vector database", "chromadb", "pinecone",
+		"milvus", "qdrant", "weaviate", "redis", "elasticsearch", "postgres",
+	}
+	for _, kw := range techKeywords {
+		if strings.Contains(lower, kw) {
+			return false
+		}
+	}
+
+	// Reject very short values — likely noise.
+	if len(strings.TrimSpace(value)) < 3 {
 		return false
 	}
 

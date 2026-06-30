@@ -110,6 +110,9 @@ type PipelineMetrics struct {
 	ExtractorFailures        map[string]string        `json:"extractor_failures"`
 	// ExtractorDurations records the wall-clock execution time per extractor.
 	ExtractorDurations       map[string]time.Duration `json:"extractor_durations"`
+	// Market inference metrics.
+	MarketInferenceDuration  time.Duration            `json:"market_inference_duration"`
+	MarketInferenceNodes     int                      `json:"market_inference_nodes"`
 }
 
 // NewPipelineMetrics creates metrics with initialized maps.
@@ -133,6 +136,14 @@ func (pm *PipelineMetrics) RecordExtractorDuration(name string, d time.Duration)
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	pm.ExtractorDurations[name] = d
+}
+
+// RecordMarketInference records the market inference stage duration and node count.
+func (pm *PipelineMetrics) RecordMarketInference(d time.Duration, nodes int) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	pm.MarketInferenceDuration = d
+	pm.MarketInferenceNodes = nodes
 }
 
 // IncrementEntities atomically adds to the entity count.

@@ -17,6 +17,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler"
 	crawlerconfig "github.com/rakshityadav1868/ai-lead-generation/internal/crawler/config"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/storage"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
 func main() {
@@ -283,6 +284,25 @@ func main() {
 	fmt.Printf("    %-24s $%.6f\n", "Estimated Cost:", result.Costs.TotalEstimatedCost())
 	fmt.Println()
 
+	// Market Inference sections (shown only if market inference produced nodes)
+	if result.Metrics.MarketInferenceNodes > 0 {
+		// Market Position (Inferred)
+		fmt.Printf("  Market Position (Inferred)\n")
+		printInferredSingleton(result.Graph, graph.NodeTypeProductCategory, "Product Category:")
+		printInferredSingleton(result.Graph, graph.NodeTypeMarketPosition, "Market Position:")
+		printInferredSingleton(result.Graph, graph.NodeTypeTechnicalMaturity, "Technical Maturity:")
+		printInferredSingleton(result.Graph, graph.NodeTypeBuyingMotion, "Buying Motion:")
+		fmt.Println()
+
+		// Target Market (Inferred)
+		fmt.Printf("  Target Market (Inferred)\n")
+		printInferredList(result.Graph, graph.NodeTypeIndustry, "true", "Primary Industries:")
+		printInferredList(result.Graph, graph.NodeTypeIndustry, "false", "Secondary Industries:")
+		printInferredList(result.Graph, graph.NodeTypeMarketSegment, "", "Company Sizes:")
+		printInferredList(result.Graph, graph.NodeTypeDepartment, "", "Departments:")
+		fmt.Println()
+	}
+
 	// Output path
 	fmt.Printf("  Output: %s\n", *outputFlag)
 	fmt.Printf("%s\n", div)
@@ -302,6 +322,41 @@ func formatInt(n int) string {
 		result = append(result, byte(c))
 	}
 	return string(result)
+}
+
+// printInferredSingleton prints a single-value inferred market attribute.
+// Only nodes with the "inferred":"true" property are shown.
+func printInferredSingleton(g *graph.KnowledgeGraph, nodeType graph.NodeType, label string) {
+	nodes := g.GetNodesByType(nodeType)
+	for _, n := range nodes {
+		if n.Properties["inferred"] != "true" {
+			continue
+		}
+		fmt.Printf("    %-24s %-30s (confidence: %d%%)\n", label, n.Value, n.Confidence)
+		return
+	}
+}
+
+// printInferredList prints a multi-value inferred market attribute list.
+// primaryFilter: if non-empty, only shows nodes where is_primary==primaryFilter.
+// Nodes are joined with " · " for compact display.
+func printInferredList(g *graph.KnowledgeGraph, nodeType graph.NodeType, primaryFilter string, label string) {
+	nodes := g.GetNodesByType(nodeType)
+	var values []string
+	for _, n := range nodes {
+		if n.Properties["inferred"] != "true" {
+			continue
+		}
+		if primaryFilter != "" {
+			if n.Properties["is_primary"] != primaryFilter {
+				continue
+			}
+		}
+		values = append(values, n.Value)
+	}
+	if len(values) > 0 {
+		fmt.Printf("    %-24s %s\n", label, strings.Join(values, " · "))
+	}
 }
 
 func loadEnv(filename string) {

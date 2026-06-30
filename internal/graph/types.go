@@ -6,42 +6,54 @@ import "time"
 type NodeType string
 
 const (
-	NodeTypeCompany       NodeType = "company"
-	NodeTypeProduct       NodeType = "product"
-	NodeTypeProblem       NodeType = "problem"
-	NodeTypeCustomer      NodeType = "customer"
-	NodeTypeBuyerPersona  NodeType = "buyer_persona"
-	NodeTypeFeature       NodeType = "feature"
-	NodeTypeIndustry      NodeType = "industry"
-	NodeTypePricing       NodeType = "pricing"
-	NodeTypeBusinessModel NodeType = "business_model"
-	NodeTypeIntegration   NodeType = "integration"
-	NodeTypeCompetitor    NodeType = "competitor"
-	NodeTypeTechnology    NodeType = "technology"
-	NodeTypeUseCase       NodeType = "use_case"
-	NodeTypeRegion        NodeType = "region"
-	NodeTypeDepartment    NodeType = "department"
-	NodeTypeWorkflow      NodeType = "workflow"
+	NodeTypeCompany           NodeType = "company"
+	NodeTypeProduct           NodeType = "product"
+	NodeTypeProblem           NodeType = "problem"
+	NodeTypeCustomer          NodeType = "customer"
+	NodeTypeBuyerPersona      NodeType = "buyer_persona"
+	NodeTypeFeature           NodeType = "feature"
+	NodeTypeIndustry          NodeType = "industry"
+	NodeTypePricing           NodeType = "pricing"
+	NodeTypeBusinessModel     NodeType = "business_model"
+	NodeTypeIntegration       NodeType = "integration"
+	NodeTypeCompetitor        NodeType = "competitor"
+	NodeTypeTechnology        NodeType = "technology"
+	NodeTypeUseCase           NodeType = "use_case"
+	NodeTypeRegion            NodeType = "region"
+	NodeTypeDepartment        NodeType = "department"
+	NodeTypeWorkflow          NodeType = "workflow"
+	// Market inference node types — added by the Market Inferrer (Step 7).
+	// These represent inferred target market attributes derived from the full graph.
+	NodeTypeMarketSegment     NodeType = "market_segment"     // Company size target: Enterprise, Startup, SMB
+	NodeTypeMarketPosition    NodeType = "market_position"    // Strategic position: Developer First, API First
+	NodeTypeBuyingMotion      NodeType = "buying_motion"      // Purchase pattern: PLG, Self Serve, Enterprise Sales
+	NodeTypeTechnicalMaturity NodeType = "technical_maturity" // Technical level: API First, AI Native, Low Code
+	NodeTypeProductCategory   NodeType = "product_category"   // Core category: AI Infrastructure, Developer Tools
 )
 
 // validNodeTypes is the exhaustive set of allowed node types.
 var validNodeTypes = map[NodeType]bool{
-	NodeTypeCompany:       true,
-	NodeTypeProduct:       true,
-	NodeTypeProblem:       true,
-	NodeTypeCustomer:      true,
-	NodeTypeBuyerPersona:  true,
-	NodeTypeFeature:       true,
-	NodeTypeIndustry:      true,
-	NodeTypePricing:       true,
-	NodeTypeBusinessModel: true,
-	NodeTypeIntegration:   true,
-	NodeTypeCompetitor:    true,
-	NodeTypeTechnology:    true,
-	NodeTypeUseCase:       true,
-	NodeTypeRegion:        true,
-	NodeTypeDepartment:    true,
-	NodeTypeWorkflow:      true,
+	NodeTypeCompany:           true,
+	NodeTypeProduct:           true,
+	NodeTypeProblem:           true,
+	NodeTypeCustomer:          true,
+	NodeTypeBuyerPersona:      true,
+	NodeTypeFeature:           true,
+	NodeTypeIndustry:          true,
+	NodeTypePricing:           true,
+	NodeTypeBusinessModel:     true,
+	NodeTypeIntegration:       true,
+	NodeTypeCompetitor:        true,
+	NodeTypeTechnology:        true,
+	NodeTypeUseCase:           true,
+	NodeTypeRegion:            true,
+	NodeTypeDepartment:        true,
+	NodeTypeWorkflow:          true,
+	NodeTypeMarketSegment:     true,
+	NodeTypeMarketPosition:    true,
+	NodeTypeBuyingMotion:      true,
+	NodeTypeTechnicalMaturity: true,
+	NodeTypeProductCategory:   true,
 }
 
 // IsValidNodeType reports whether the given string is a recognized node type.
@@ -53,42 +65,51 @@ func IsValidNodeType(nt NodeType) bool {
 type RelationType string
 
 const (
-	RelTypeOffers        RelationType = "OFFERS"
-	RelTypeSolves        RelationType = "SOLVES"
-	RelTypeExperiencedBy RelationType = "EXPERIENCED_BY"
-	RelTypeHasBuyer      RelationType = "HAS_BUYER"
-	RelTypeContains      RelationType = "CONTAINS"
-	RelTypeTargets       RelationType = "TARGETS"
-	RelTypeIntegrates    RelationType = "INTEGRATES_WITH"
-	RelTypeCompetesWith  RelationType = "COMPETES_WITH"
-	RelTypeSupports      RelationType = "SUPPORTS"
-	RelTypeUses          RelationType = "USES"
-	RelTypeBelongsTo     RelationType = "BELONGS_TO"
-	RelTypeProduces      RelationType = "PRODUCES"
-	RelTypeWorksIn       RelationType = "WORKS_IN"
-	RelTypeServes        RelationType = "SERVES"
-	RelTypePricedAs      RelationType = "PRICED_AS"
-	RelTypeDeployedIn    RelationType = "DEPLOYED_IN"
+	RelTypeOffers              RelationType = "OFFERS"
+	RelTypeSolves              RelationType = "SOLVES"
+	RelTypeExperiencedBy       RelationType = "EXPERIENCED_BY"
+	RelTypeHasBuyer            RelationType = "HAS_BUYER"
+	RelTypeContains            RelationType = "CONTAINS"
+	RelTypeTargets             RelationType = "TARGETS"
+	RelTypeIntegrates          RelationType = "INTEGRATES_WITH"
+	RelTypeCompetesWith        RelationType = "COMPETES_WITH"
+	RelTypeSupports            RelationType = "SUPPORTS"
+	RelTypeUses                RelationType = "USES"
+	RelTypeBelongsTo           RelationType = "BELONGS_TO"
+	RelTypeProduces            RelationType = "PRODUCES"
+	RelTypeWorksIn             RelationType = "WORKS_IN"
+	RelTypeServes              RelationType = "SERVES"
+	RelTypePricedAs            RelationType = "PRICED_AS"
+	RelTypeDeployedIn          RelationType = "DEPLOYED_IN"
+	// Market inference relationship types — added by the Market Inferrer (Step 7).
+	RelTypeHasMarketPosition   RelationType = "HAS_MARKET_POSITION"
+	RelTypeUsesBuyingMotion    RelationType = "USES_BUYING_MOTION"
+	RelTypeHasTechnicalMaturity RelationType = "HAS_TECHNICAL_MATURITY"
+	RelTypeHasProductCategory  RelationType = "HAS_PRODUCT_CATEGORY"
 )
 
 // validRelationTypes is the exhaustive set of allowed relationship types.
 var validRelationTypes = map[RelationType]bool{
-	RelTypeOffers:        true,
-	RelTypeSolves:        true,
-	RelTypeExperiencedBy: true,
-	RelTypeHasBuyer:      true,
-	RelTypeContains:      true,
-	RelTypeTargets:       true,
-	RelTypeIntegrates:    true,
-	RelTypeCompetesWith:  true,
-	RelTypeSupports:      true,
-	RelTypeUses:          true,
-	RelTypeBelongsTo:     true,
-	RelTypeProduces:      true,
-	RelTypeWorksIn:       true,
-	RelTypeServes:        true,
-	RelTypePricedAs:      true,
-	RelTypeDeployedIn:    true,
+	RelTypeOffers:               true,
+	RelTypeSolves:               true,
+	RelTypeExperiencedBy:        true,
+	RelTypeHasBuyer:             true,
+	RelTypeContains:             true,
+	RelTypeTargets:              true,
+	RelTypeIntegrates:           true,
+	RelTypeCompetesWith:         true,
+	RelTypeSupports:             true,
+	RelTypeUses:                 true,
+	RelTypeBelongsTo:            true,
+	RelTypeProduces:             true,
+	RelTypeWorksIn:              true,
+	RelTypeServes:               true,
+	RelTypePricedAs:             true,
+	RelTypeDeployedIn:           true,
+	RelTypeHasMarketPosition:    true,
+	RelTypeUsesBuyingMotion:     true,
+	RelTypeHasTechnicalMaturity: true,
+	RelTypeHasProductCategory:   true,
 }
 
 // IsValidRelationType reports whether the given string is a recognized relationship type.

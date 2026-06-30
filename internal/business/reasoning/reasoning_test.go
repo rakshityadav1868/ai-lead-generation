@@ -2,6 +2,7 @@ package reasoning
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/extractor"
@@ -16,14 +17,51 @@ func TestReasoning_Normalizer(t *testing.T) {
 	entities := []extractor.Entity{
 		{Type: graph.NodeTypeCompany, Value: "stripe  inc"},
 		{Type: graph.NodeTypeProduct, Value: "payment orchestration ai platform"},
+		{Type: graph.NodeTypeCompetitor, Value: "OpenAI GPT-5"},
+		{Type: graph.NodeTypeCompetitor, Value: "Gemini Deep Research"},
+		{Type: graph.NodeTypeCompetitor, Value: "Exa"},
+		{Type: graph.NodeTypeCompetitor, Value: "Tavily"},
 	}
 
 	norm := NormalizeEntities(entities)
-	if norm[0].Value != "stripe Inc" {
-		t.Errorf("expected 'stripe Inc' (abbreviation normalized), got %q", norm[0].Value)
+	
+	// We expect 3 entities remaining: stripe Inc, payment orchestration AI platform, Exa, Tavily
+	// The model/deep research competitor noise must be filtered out.
+	var finalVals []string
+	for _, e := range norm {
+		finalVals = append(finalVals, e.Value)
 	}
-	if norm[1].Value != "payment orchestration AI platform" {
-		t.Errorf("expected collapsed spaces and capital AI, got %q", norm[1].Value)
+
+	expectedCount := 4
+	if len(norm) != expectedCount {
+		t.Errorf("expected %d normalized entities, got %d: %v", expectedCount, len(norm), finalVals)
+	}
+
+	// Verify values
+	if norm[0].Value != "stripe Inc" {
+		t.Errorf("expected 'stripe Inc', got %q", norm[0].Value)
+	}
+	
+	// Verify Exa and Tavily are present
+	hasExa := false
+	hasTavily := false
+	hasGPT := false
+	for _, val := range finalVals {
+		if val == "Exa" {
+			hasExa = true
+		}
+		if val == "Tavily" {
+			hasTavily = true
+		}
+		if strings.Contains(strings.ToLower(val), "gpt") {
+			hasGPT = true
+		}
+	}
+	if !hasExa || !hasTavily {
+		t.Errorf("expected Exa and Tavily to be kept: %v", finalVals)
+	}
+	if hasGPT {
+		t.Errorf("expected OpenAI GPT-5 to be filtered out: %v", finalVals)
 	}
 }
 

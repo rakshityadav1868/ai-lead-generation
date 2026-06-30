@@ -10,6 +10,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/extractor"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/loader"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/business/market"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/prompts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/reasoning"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/builder"
@@ -31,12 +32,13 @@ type Result struct {
 }
 
 type engineImpl struct {
-	cfg           Config
-	promptManager *prompts.Manager
-	extractors    []extractor.Extractor
-	reasoner      *reasoning.Pipeline
-	builder       *builder.Builder
-	validator     *builder.Validator
+	cfg            Config
+	promptManager  *prompts.Manager
+	extractors     []extractor.Extractor
+	reasoner       *reasoning.Pipeline
+	builder        *builder.Builder
+	validator      *builder.Validator
+	marketInferrer *market.Inferrer
 }
 
 // NewEngine creates a production ready Business Understanding Engine implementation.
@@ -60,12 +62,13 @@ func NewEngine(cfg Config) Engine {
 	}
 
 	return &engineImpl{
-		cfg:           cfg,
-		promptManager: pm,
-		extractors:    extractors,
-		reasoner:      reasoning.NewPipeline(providerWithRetry, pm),
-		builder:       builder.NewBuilder(),
-		validator:     builder.NewValidator(),
+		cfg:            cfg,
+		promptManager:  pm,
+		extractors:     extractors,
+		reasoner:       reasoning.NewPipeline(providerWithRetry, pm),
+		builder:        builder.NewBuilder(),
+		validator:      builder.NewValidator(),
+		marketInferrer: market.NewInferrer(cfg.LLMProvider, cfg.RetryConfig),
 	}
 }
 
@@ -113,10 +116,15 @@ func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSes
 		return nil, err
 	}
 
+	// 7. Market Inference — infer target market from the complete graph.
+	// Non-fatal: on failure the base graph is returned without market nodes.
+	e.runMarketInference(ctx, g, bContext)
+
 	bContext.Logger.Info("business_understanding_complete",
 		"nodes", len(g.Nodes),
 		"relationships", len(g.Relationships),
 		"validation_errors", len(valErrs),
+		"market_nodes", bContext.Metrics.MarketInferenceNodes,
 	)
 
 	return &Result{
@@ -124,6 +132,41 @@ func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSes
 		Metrics: bContext.Metrics,
 		Costs:   bContext.CostTracker,
 	}, nil
+}
+
+// runMarketInference runs Step 7: market position inference.
+// It is non-fatal — failure is logged but does not fail the analysis.
+func (e *engineImpl) runMarketInference(
+	ctx context.Context,
+	g *graph.KnowledgeGraph,
+	bContext *bctx.BusinessContext,
+) {
+	if len(g.Nodes) == 0 {
+		// Empty graph — nothing to infer from.
+		bContext.Logger.Warn("market_inference_skipped", "reason", "empty graph")
+		return
+	}
+
+	bContext.Logger.Info("running_market_inference")
+	start := time.Now()
+
+	result, err := e.marketInferrer.Infer(ctx, g)
+	if err != nil {
+		bContext.Logger.Error("market_inference_failed", "error", err)
+		// Still apply the deterministic fallback result.
+	}
+
+	if result != nil {
+		nodesBefore := len(g.Nodes)
+		market.ApplyToGraph(g, result, e.cfg.MinConfidence)
+		nodesAdded := len(g.Nodes) - nodesBefore
+		d := time.Since(start)
+		bContext.Metrics.RecordMarketInference(d, nodesAdded)
+		bContext.Logger.Info("market_inference_complete",
+			"nodes_added", nodesAdded,
+			"duration", d.Round(time.Millisecond),
+		)
+	}
 }
 
 func (e *engineImpl) loadPages(session *crawlertypes.CrawlSession, bContext *bctx.BusinessContext) ([]loader.RankedPage, error) {
