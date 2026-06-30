@@ -53,7 +53,15 @@ func (rp *retryProvider) Complete(ctx context.Context, req CompletionRequest) (*
 	var lastErr error
 	for attempt := 0; attempt <= rp.cfg.MaxRetries; attempt++ {
 		if attempt > 0 {
-			backoff := rp.cfg.BackoffBase * time.Duration(1<<(attempt-1))
+			// Rate-limit errors require a long wait (quota window is typically 60s).
+			// Use a fixed 35s backoff so we clear the window without over-waiting.
+			// All other transient errors use the normal doubling exponential backoff.
+			var backoff time.Duration
+			if lastErr != nil && isRateLimitError(lastErr) {
+				backoff = 35 * time.Second
+			} else {
+				backoff = rp.cfg.BackoffBase * time.Duration(1<<(attempt-1))
+			}
 			if lastErr != nil {
 				lastErrMsg := lastErr.Error()
 				fmt.Fprintf(os.Stderr, "time=%s level=WARN msg=\"llm call failed: waiting %s before retry\" attempt=%d/%d error=%q\n",
@@ -108,12 +116,25 @@ func (rp *retryProvider) shouldRetry(err error) bool {
 		}
 	}
 
-	// Rate limit / Quota exceeded errors
-	if ctx_err_match(errMsg, "429") || ctx_err_match(errMsg, "RESOURCE_EXHAUSTED") || ctx_err_match(errMsg, "quota") {
+	// Rate limit / Quota exceeded errors — always retried with longer backoff.
+	if isRateLimitError(err) {
 		return true
 	}
 
 	return false
+}
+
+// isRateLimitError reports whether the error is a rate-limit or quota error.
+func isRateLimitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	errMsg := err.Error()
+	return ctx_err_match(errMsg, "429") ||
+		ctx_err_match(errMsg, "RESOURCE_EXHAUSTED") ||
+		ctx_err_match(errMsg, "quota") ||
+		ctx_err_match(errMsg, "rate_limit") ||
+		ctx_err_match(errMsg, "rate limit")
 }
 
 func ctx_err_match(errMsg, substr string) bool {
