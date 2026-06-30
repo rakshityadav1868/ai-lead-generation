@@ -169,27 +169,15 @@ func (c *Impl) Crawl(ctx context.Context, cfg config.CrawlConfig) (*types.CrawlS
 		activeSeeds = append(activeSeeds, u)
 	}
 
-	// Build priority queue for deferred links
-	deferredQueue := discovery.NewURLQueue()
-
+	// Add sitemap seeds directly to active seeds
 	for _, seed := range seeds {
 		if seed.URL == cfg.StartURL || navigationURLsPending[seed.URL] {
 			continue // Already in active seeds
 		}
-		if len(navigationURLsPending) == 0 {
-			// Fallback: sitemap seeds go directly to active seeds
-			activeSeeds = append(activeSeeds, seed.URL)
-		} else {
-			deferredQueue.Push(seed.URL, seed.Priority)
-		}
+		activeSeeds = append(activeSeeds, seed.URL)
 	}
 
-	var navigationComplete bool
-	if len(navigationURLsPending) == 0 {
-		navigationComplete = true
-	}
-
-	discoveredTotal := len(activeSeeds) + deferredQueue.Len()
+	discoveredTotal := len(activeSeeds)
 
 	// --- Crawl loop ---
 	var cancel context.CancelFunc
@@ -242,21 +230,7 @@ func (c *Impl) Crawl(ctx context.Context, cfg config.CrawlConfig) (*types.CrawlS
 			collectionVisitedCounts[colSegment]++
 		}
 
-		// Remove from navigation pending
-		if navigationURLsPending[raw.URL] {
-			delete(navigationURLsPending, raw.URL)
-			if len(navigationURLsPending) == 0 && !navigationComplete {
-				navigationComplete = true
-				c.logger.Info("homepage_navigation_crawling_completed", "releasing_deferred_count", deferredQueue.Len())
-				// Release deferred queue to fetcher
-				for deferredQueue.Len() > 0 {
-					nextURL, ok := deferredQueue.Pop()
-					if ok {
-						_ = fetch.AddURL(nextURL, 0)
-					}
-				}
-			}
-		}
+
 
 		// Parse
 		parsed, err := parse.Parse(raw)
@@ -365,20 +339,8 @@ func (c *Impl) Crawl(ctx context.Context, cfg config.CrawlConfig) (*types.CrawlS
 				}
 			}
 
-			if !navigationComplete {
-				if navigationURLsPending[link.URL] {
-					// Pending navigation page, queue immediately
-					_ = fetch.AddURL(link.URL, priority)
-					discoveredTotal++
-				} else {
-					// Defer until navigation crawling is complete
-					deferredQueue.Push(link.URL, priority)
-				}
-			} else {
-				// Navigation is complete, queue immediately
-				_ = fetch.AddURL(link.URL, priority)
-				discoveredTotal++
-			}
+			_ = fetch.AddURL(link.URL, priority)
+			discoveredTotal++
 		}
 
 		// Update link graph

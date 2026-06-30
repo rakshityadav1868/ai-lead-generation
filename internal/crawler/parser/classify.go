@@ -10,6 +10,7 @@ import (
 // This is the primary classification signal.
 func classifyByURL(path string) types.PageType {
 	p := strings.ToLower(strings.TrimPrefix(path, "/"))
+	p = stripLocale(p)
 
 	if p == "" {
 		return types.PageTypeHomepage
@@ -120,4 +121,30 @@ func containsAny(s string, substrings ...string) bool {
 		}
 	}
 	return false
+}
+
+func stripLocale(p string) string {
+	parts := strings.Split(p, "/")
+	if len(parts) == 0 {
+		return p
+	}
+	first := parts[0]
+	if isLocalePart(first) {
+		return strings.Join(parts[1:], "/")
+	}
+	return p
+}
+
+func isLocalePart(s string) bool {
+	if len(s) == 2 {
+		return isLetter(s[0]) && isLetter(s[1])
+	}
+	if len(s) == 5 && s[2] == '-' {
+		return isLetter(s[0]) && isLetter(s[1]) && isLetter(s[3]) && isLetter(s[4])
+	}
+	return false
+}
+
+func isLetter(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }

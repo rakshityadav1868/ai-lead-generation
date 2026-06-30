@@ -16,6 +16,8 @@ import (
 )
 
 func main() {
+	loadEnv(".env")
+
 	// --- Flags ---
 	var (
 		targetURL   = flag.String("url", "", "Website URL to crawl (required)")
@@ -172,4 +174,31 @@ func parseHeaders(headerStr string) map[string]string {
 		}
 	}
 	return out
+}
+
+func loadEnv(filename string) {
+	bytes, err := os.ReadFile(filename)
+	if err != nil {
+		return
+	}
+	lines := strings.Split(string(bytes), "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) == 2 {
+			key := strings.TrimSpace(parts[0])
+			val := strings.TrimSpace(parts[1])
+			if strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\"") {
+				val = val[1 : len(val)-1]
+			} else if strings.HasPrefix(val, "'") && strings.HasSuffix(val, "'") {
+				val = val[1 : len(val)-1]
+			}
+			if os.Getenv(key) == "" {
+				os.Setenv(key, val)
+			}
+		}
+	}
 }
