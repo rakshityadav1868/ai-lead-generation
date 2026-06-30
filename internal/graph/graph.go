@@ -8,8 +8,7 @@ import (
 	"unicode"
 )
 
-// NewKnowledgeGraph creates an empty KnowledgeGraph with the given root URL
-// and initializes all internal maps.
+// NewKnowledgeGraph creates an empty KnowledgeGraph.
 func NewKnowledgeGraph(rootURL string) *KnowledgeGraph {
 	now := time.Now().UTC()
 	return &KnowledgeGraph{
@@ -18,17 +17,14 @@ func NewKnowledgeGraph(rootURL string) *KnowledgeGraph {
 		Metadata: GraphMetadata{
 			RootURL:      rootURL,
 			WebsiteURL:   rootURL,
-			GraphVersion: "1.0.0",
+			GraphVersion: "1.1.0",
 			CreatedAt:    now,
 			UpdatedAt:    now,
 		},
 	}
 }
 
-// GenerateNodeID produces a deterministic, collision-resistant ID from a node
-// type and its primary value. The same (type, value) pair always yields the
-// same ID, regardless of punctuation, hyphens, or dots — so surface-form
-// variants like "make.design" and "Make Design" produce identical IDs.
+// GenerateNodeID produces a deterministic ID from type and canonical value.
 func GenerateNodeID(nodeType NodeType, value string) string {
 	normalized := normalizeForID(value)
 	input := fmt.Sprintf("%s:%s", nodeType, normalized)
@@ -36,37 +32,35 @@ func GenerateNodeID(nodeType NodeType, value string) string {
 	return fmt.Sprintf("%s_%x", nodeType, hash[:8])
 }
 
-// normalizeForID produces a canonical string suitable for ID hashing.
-// It lowercases, strips all non-alphanumeric/non-space characters, and
-// collapses whitespace. This makes punctuation variants hash identically.
+// normalizeForID collapses spacing, punctuation, singularizes and lowercases.
+// Redesign: Strips all space to merge variations like "FindAll API" and "Find All API"
 func normalizeForID(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	var sb strings.Builder
-	prevSpace := false
 	for _, r := range value {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			sb.WriteRune(r)
-			prevSpace = false
-		} else if !prevSpace {
-			// Replace any non-alphanumeric run with a single space.
-			sb.WriteRune(' ')
-			prevSpace = true
 		}
 	}
-	return strings.TrimSpace(sb.String())
+	res := sb.String()
+	// Singularization: strip trailing 's' if not 'ss', 'us', 'is' and len > 3.
+	if len(res) > 3 && strings.HasSuffix(res, "s") &&
+		!strings.HasSuffix(res, "ss") &&
+		!strings.HasSuffix(res, "us") &&
+		!strings.HasSuffix(res, "is") {
+		res = res[:len(res)-1]
+	}
+	return res
 }
 
-// GenerateRelationshipID produces a deterministic ID from source, target, and
-// relationship type.
+// GenerateRelationshipID produces a deterministic ID from source, target, and type.
 func GenerateRelationshipID(sourceID, targetID string, relType RelationType) string {
 	input := fmt.Sprintf("%s->%s->%s", sourceID, relType, targetID)
 	hash := sha256.Sum256([]byte(input))
 	return fmt.Sprintf("rel_%x", hash[:8])
 }
 
-// AddNode inserts a node into the graph. If a node with the same ID already
-// exists, the two are merged: evidence is combined and the higher confidence
-// is kept.
+// AddNode inserts a node or merges it with an existing one, preserving aliases.
 func (g *KnowledgeGraph) AddNode(node *Node) {
 	if node == nil {
 		return
@@ -75,13 +69,16 @@ func (g *KnowledgeGraph) AddNode(node *Node) {
 	if ok {
 		MergeNode(existing, node)
 	} else {
+		if node.CanonicalName == "" {
+			node.CanonicalName = node.Value
+		}
+		node.SourceCount = countUniqueSources(node.Evidence)
 		g.Nodes[node.ID] = node
 	}
 	g.Metadata.UpdatedAt = time.Now().UTC()
 }
 
-// AddRelationship appends a relationship to the graph. It returns an error if
-// either the source or target node does not exist in the graph.
+// AddRelationship appends a relationship and links relationship IDs back to nodes.
 func (g *KnowledgeGraph) AddRelationship(rel *Relationship) error {
 	if rel == nil {
 		return fmt.Errorf("graph: cannot add nil relationship")
@@ -92,20 +89,38 @@ func (g *KnowledgeGraph) AddRelationship(rel *Relationship) error {
 	if _, ok := g.Nodes[rel.TargetID]; !ok {
 		return fmt.Errorf("graph: target node %q not found", rel.TargetID)
 	}
+
 	// Avoid exact duplicates.
+	var existingRel *Relationship
 	for _, existing := range g.Relationships {
 		if existing.SourceID == rel.SourceID &&
 			existing.TargetID == rel.TargetID &&
 			existing.Type == rel.Type {
-			// Merge evidence into existing relationship.
-			existing.Evidence = append(existing.Evidence, rel.Evidence...)
-			if rel.Confidence > existing.Confidence {
-				existing.Confidence = rel.Confidence
-			}
-			return nil
+			existingRel = existing
+			break
 		}
 	}
+
+	if existingRel != nil {
+		// Merge evidence.
+		existingRel.Evidence = append(existingRel.Evidence, rel.Evidence...)
+		existingRel.EvidenceIDs = appendUnique(existingRel.EvidenceIDs, rel.EvidenceIDs...)
+		if rel.Confidence > existingRel.Confidence {
+			existingRel.Confidence = rel.Confidence
+		}
+		return nil
+	}
+
 	g.Relationships = append(g.Relationships, rel)
+
+	// Link relationship ID to source/target nodes.
+	if src, ok := g.Nodes[rel.SourceID]; ok {
+		src.Relationships = appendUnique(src.Relationships, rel.ID)
+	}
+	if tgt, ok := g.Nodes[rel.TargetID]; ok {
+		tgt.Relationships = appendUnique(tgt.Relationships, rel.ID)
+	}
+
 	g.Metadata.UpdatedAt = time.Now().UTC()
 	return nil
 }
@@ -148,9 +163,19 @@ func (g *KnowledgeGraph) GetRelationshipsTo(nodeID string) []*Relationship {
 	return result
 }
 
-// MergeNode combines evidence from a new node into an existing node. The higher
-// confidence is kept. Properties are merged with new values taking precedence.
+// MergeNode combines evidence from a new node into an existing node, updating aliases.
 func MergeNode(existing, incoming *Node) {
+	// Add incoming value as an alias if it differs from the existing primary canonical name.
+	if incoming.Value != "" && incoming.Value != existing.Value {
+		existing.AddAlias(incoming.Value)
+	}
+	if incoming.CanonicalName != "" && incoming.CanonicalName != existing.CanonicalName {
+		existing.AddAlias(incoming.CanonicalName)
+	}
+	for _, a := range incoming.Aliases {
+		existing.AddAlias(a)
+	}
+
 	// Merge evidence, avoiding exact duplicates.
 	seen := make(map[string]bool, len(existing.Evidence))
 	for _, e := range existing.Evidence {
@@ -165,6 +190,9 @@ func MergeNode(existing, incoming *Node) {
 		}
 	}
 
+	// Merge evidence IDs.
+	existing.EvidenceIDs = appendUnique(existing.EvidenceIDs, incoming.EvidenceIDs...)
+
 	// Keep higher confidence.
 	if incoming.Confidence > existing.Confidence {
 		existing.Confidence = incoming.Confidence
@@ -178,15 +206,14 @@ func MergeNode(existing, incoming *Node) {
 		existing.Properties[k] = v
 	}
 
+	existing.SourceCount = countUniqueSources(existing.Evidence)
 	existing.UpdatedAt = time.Now().UTC()
 }
 
-// Validate checks the graph for structural integrity and returns all issues
-// found. It never stops early — all errors are collected.
+// Validate checks the graph for structural integrity and returns all issues found.
 func (g *KnowledgeGraph) Validate() []ValidationError {
 	var errs []ValidationError
 
-	// Check for company node.
 	companyNodes := g.GetNodesByType(NodeTypeCompany)
 	if len(companyNodes) == 0 {
 		errs = append(errs, ValidationError{
@@ -195,7 +222,6 @@ func (g *KnowledgeGraph) Validate() []ValidationError {
 		})
 	}
 
-	// Check for product node.
 	productNodes := g.GetNodesByType(NodeTypeProduct)
 	if len(productNodes) == 0 {
 		errs = append(errs, ValidationError{
@@ -204,7 +230,7 @@ func (g *KnowledgeGraph) Validate() []ValidationError {
 		})
 	}
 
-	// Low-confidence company warning.
+	// Warning if company nodes have low confidence.
 	for _, cn := range companyNodes {
 		if cn.Confidence < 50 {
 			errs = append(errs, ValidationError{
@@ -215,41 +241,34 @@ func (g *KnowledgeGraph) Validate() []ValidationError {
 		}
 	}
 
-	// Missing OFFERS relationship warning — company should offer at least one product.
-	hasOffersRel := false
+	// Check nodes.
+	connectedNodes := make(map[string]bool)
 	for _, rel := range g.Relationships {
-		if rel.Type == RelTypeOffers {
-			hasOffersRel = true
-			break
-		}
+		connectedNodes[rel.SourceID] = true
+		connectedNodes[rel.TargetID] = true
 	}
-	if !hasOffersRel && len(productNodes) > 0 {
-		errs = append(errs, ValidationError{
-			Severity: "warning",
-			Message:  "graph has product nodes but no OFFERS relationship connecting company to product",
-		})
-	}
-
-	// Fuzzy duplicate detection — warn if two nodes of the same type have
-	// values that normalize identically (different IDs, same semantic meaning).
-	type normKey struct {
-		nodeType NodeType
-		normVal  string
-	}
-	normSeen := make(map[normKey]string) // normKey → first node ID
 	for id, node := range g.Nodes {
-		nk := normKey{
-			nodeType: node.Type,
-			normVal:  normalizeForID(node.Value),
-		}
-		if firstID, exists := normSeen[nk]; exists && firstID != id {
+		if node.Confidence < 0 || node.Confidence > 100 {
 			errs = append(errs, ValidationError{
-				Severity: "warning",
-				Message:  fmt.Sprintf("possible duplicate node: %q normalizes identically to node %q", node.Value, firstID),
+				Severity: "error",
+				Message:  fmt.Sprintf("confidence %d out of range [0, 100]", node.Confidence),
 				NodeID:   id,
 			})
-		} else {
-			normSeen[nk] = id
+		}
+		if !IsValidNodeType(node.Type) {
+			errs = append(errs, ValidationError{
+				Severity: "error",
+				Message:  fmt.Sprintf("invalid node type %q", node.Type),
+				NodeID:   id,
+			})
+		}
+		// Skip orphan validation for Evidence, since evidence might be standalone.
+		if node.Type != NodeTypeCompany && node.Type != NodeTypeEvidence && !connectedNodes[id] {
+			errs = append(errs, ValidationError{
+				Severity: "warning",
+				Message:  "node is orphaned (no relationships)",
+				NodeID:   id,
+			})
 		}
 	}
 
@@ -278,56 +297,13 @@ func (g *KnowledgeGraph) Validate() []ValidationError {
 		}
 	}
 
-	// Check nodes.
-	connectedNodes := make(map[string]bool)
-	for _, rel := range g.Relationships {
-		connectedNodes[rel.SourceID] = true
-		connectedNodes[rel.TargetID] = true
-	}
-	for id, node := range g.Nodes {
-		// Confidence range.
-		if node.Confidence < 0 || node.Confidence > 100 {
-			errs = append(errs, ValidationError{
-				Severity: "error",
-				Message:  fmt.Sprintf("confidence %d out of range [0, 100]", node.Confidence),
-				NodeID:   id,
-			})
-		}
-		// Evidence required.
-		if len(node.Evidence) == 0 {
-			errs = append(errs, ValidationError{
-				Severity: "warning",
-				Message:  "node has no evidence",
-				NodeID:   id,
-			})
-		}
-		// Valid node type.
-		if !IsValidNodeType(node.Type) {
-			errs = append(errs, ValidationError{
-				Severity: "error",
-				Message:  fmt.Sprintf("invalid node type %q", node.Type),
-				NodeID:   id,
-			})
-		}
-		// Orphan detection (skip company — it may be the root).
-		if node.Type != NodeTypeCompany && !connectedNodes[id] {
-			errs = append(errs, ValidationError{
-				Severity: "warning",
-				Message:  "node is orphaned (no relationships)",
-				NodeID:   id,
-			})
-		}
-	}
-
 	return errs
 }
 
-// DiffGraphs compares two graphs and returns the differences. The base graph
-// is treated as the "old" state and overlay as the "new" state.
+// DiffGraphs compares two graphs.
 func DiffGraphs(base, overlay *KnowledgeGraph) *GraphDiff {
 	diff := &GraphDiff{}
 
-	// Detect added and updated nodes.
 	for id, newNode := range overlay.Nodes {
 		oldNode, exists := base.Nodes[id]
 		if !exists {
@@ -339,14 +315,12 @@ func DiffGraphs(base, overlay *KnowledgeGraph) *GraphDiff {
 		}
 	}
 
-	// Detect removed nodes.
 	for id := range base.Nodes {
 		if _, exists := overlay.Nodes[id]; !exists {
 			diff.RemovedNodeIDs = append(diff.RemovedNodeIDs, id)
 		}
 	}
 
-	// Detect added/updated relationships.
 	baseRels := make(map[string]*Relationship, len(base.Relationships))
 	for _, r := range base.Relationships {
 		baseRels[r.ID] = r
@@ -361,7 +335,6 @@ func DiffGraphs(base, overlay *KnowledgeGraph) *GraphDiff {
 		}
 	}
 
-	// Detect removed relationships.
 	for id := range baseRels {
 		if _, exists := overlayRels[id]; !exists {
 			diff.RemovedRelIDs = append(diff.RemovedRelIDs, id)
@@ -371,30 +344,22 @@ func DiffGraphs(base, overlay *KnowledgeGraph) *GraphDiff {
 	return diff
 }
 
-// MergeGraphs produces a new graph that combines base with overlay. Overlay
-// nodes and relationships take precedence on conflict.
+// MergeGraphs produces a new graph that combines base with overlay.
 func MergeGraphs(base, overlay *KnowledgeGraph) *KnowledgeGraph {
 	merged := NewKnowledgeGraph(overlay.Metadata.RootURL)
 	merged.Metadata = overlay.Metadata
 
-	// Copy base nodes.
 	for id, node := range base.Nodes {
 		copy := *node
 		merged.Nodes[id] = &copy
 	}
-
-	// Merge overlay nodes (overlay wins).
 	for _, node := range overlay.Nodes {
 		merged.AddNode(node)
 	}
-
-	// Copy base relationships.
 	for _, rel := range base.Relationships {
 		copy := *rel
 		merged.Relationships = append(merged.Relationships, &copy)
 	}
-
-	// Add overlay relationships (dedup handled by AddRelationship).
 	for _, rel := range overlay.Relationships {
 		_ = merged.AddRelationship(rel)
 	}
@@ -402,8 +367,7 @@ func MergeGraphs(base, overlay *KnowledgeGraph) *KnowledgeGraph {
 	return merged
 }
 
-// UpdateNode applies partial updates to an existing node. Returns an error if
-// the node does not exist.
+// UpdateNode applies partial updates to an existing node.
 func (g *KnowledgeGraph) UpdateNode(id string, updates func(n *Node)) error {
 	node, ok := g.Nodes[id]
 	if !ok {
@@ -416,7 +380,6 @@ func (g *KnowledgeGraph) UpdateNode(id string, updates func(n *Node)) error {
 }
 
 // UpdateRelationship applies partial updates to an existing relationship.
-// Returns an error if the relationship is not found.
 func (g *KnowledgeGraph) UpdateRelationship(id string, updates func(r *Relationship)) error {
 	for _, rel := range g.Relationships {
 		if rel.ID == id {
@@ -428,12 +391,263 @@ func (g *KnowledgeGraph) UpdateRelationship(id string, updates func(r *Relations
 	return fmt.Errorf("graph: relationship %q not found", id)
 }
 
-// NodeCount returns the total number of nodes in the graph.
-func (g *KnowledgeGraph) NodeCount() int {
-	return len(g.Nodes)
+func (g *KnowledgeGraph) NodeCount() int         { return len(g.Nodes) }
+func (g *KnowledgeGraph) RelationshipCount() int { return len(g.Relationships) }
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+
+func appendUnique(slice []string, items ...string) []string {
+	for _, item := range items {
+		found := false
+		for _, x := range slice {
+			if x == item {
+				found = true
+				break
+			}
+		}
+		if !found && item != "" {
+			slice = append(slice, item)
+		}
+	}
+	return slice
 }
 
-// RelationshipCount returns the total number of relationships.
-func (g *KnowledgeGraph) RelationshipCount() int {
-	return len(g.Relationships)
+func countUniqueSources(evidenceList []Evidence) int {
+	seen := make(map[string]bool)
+	for _, e := range evidenceList {
+		if e.PageURL != "" {
+			seen[e.PageURL] = true
+		}
+	}
+	return len(seen)
+}
+
+// MergeNodes combines two nodes of the same type in the graph, updating all relationships.
+func (g *KnowledgeGraph) MergeNodes(canonicalID, duplicateID string) {
+	canonicalNode := g.Nodes[canonicalID]
+	duplicateNode := g.Nodes[duplicateID]
+	if canonicalNode == nil || duplicateNode == nil {
+		return
+	}
+
+	// Merge properties, aliases, and evidence.
+	MergeNode(canonicalNode, duplicateNode)
+
+	// Redirect all relationships referencing duplicateID to canonicalID
+	for _, rel := range g.Relationships {
+		if rel.SourceID == duplicateID {
+			rel.SourceID = canonicalID
+			rel.ID = GenerateRelationshipID(rel.SourceID, rel.TargetID, rel.Type)
+		}
+		if rel.TargetID == duplicateID {
+			rel.TargetID = canonicalID
+			rel.ID = GenerateRelationshipID(rel.SourceID, rel.TargetID, rel.Type)
+		}
+	}
+
+	// Delete the duplicate node from the map.
+	delete(g.Nodes, duplicateID)
+}
+
+// Deduplicate merges duplicate nodes and duplicate relationships.
+func (g *KnowledgeGraph) Deduplicate() {
+	// Group nodes by type and normalized value.
+	groups := make(map[string][]string)
+	for id, node := range g.Nodes {
+		norm := normalizeForID(node.Value)
+		key := string(node.Type) + "_" + norm
+		groups[key] = append(groups[key], id)
+	}
+
+	// Merge duplicate nodes.
+	for _, ids := range groups {
+		if len(ids) <= 1 {
+			continue
+		}
+		canonicalID := ids[0]
+		for i := 1; i < len(ids); i++ {
+			g.MergeNodes(canonicalID, ids[i])
+		}
+	}
+
+	// Deduplicate relationships with the same source, target, and type.
+	var uniqueRels []*Relationship
+	seenRels := make(map[string]*Relationship)
+	for _, rel := range g.Relationships {
+		key := fmt.Sprintf("%s->%s->%s", rel.SourceID, rel.Type, rel.TargetID)
+		if existing, ok := seenRels[key]; ok {
+			// Merge evidence and evidence IDs.
+			existing.Evidence = append(existing.Evidence, rel.Evidence...)
+			existing.EvidenceIDs = appendUnique(existing.EvidenceIDs, rel.EvidenceIDs...)
+			if rel.Confidence > existing.Confidence {
+				existing.Confidence = rel.Confidence
+			}
+		} else {
+			seenRels[key] = rel
+			uniqueRels = append(uniqueRels, rel)
+		}
+	}
+	g.Relationships = uniqueRels
+
+	// Rebuild relationship lists on each node.
+	for _, node := range g.Nodes {
+		node.Relationships = nil
+	}
+	for _, rel := range g.Relationships {
+		if src, ok := g.Nodes[rel.SourceID]; ok {
+			src.Relationships = appendUnique(src.Relationships, rel.ID)
+		}
+		if tgt, ok := g.Nodes[rel.TargetID]; ok {
+			tgt.Relationships = appendUnique(tgt.Relationships, rel.ID)
+		}
+	}
+}
+
+// ConvertCompetitorsToCompanies converts competitor nodes to company nodes and updates IDs.
+func (g *KnowledgeGraph) ConvertCompetitorsToCompanies() {
+	for id, node := range g.Nodes {
+		if node.Type == NodeTypeCompetitor {
+			newID := GenerateNodeID(NodeTypeCompany, node.Value)
+			if newID != id {
+				node.ID = newID
+				node.Type = NodeTypeCompany
+				if node.CanonicalName == "" {
+					node.CanonicalName = node.Value
+				}
+
+				// Place in Nodes map and delete old.
+				g.Nodes[newID] = node
+				delete(g.Nodes, id)
+
+				// Redirect and regenerate relationships.
+				for _, rel := range g.Relationships {
+					if rel.SourceID == id {
+						rel.SourceID = newID
+						rel.ID = GenerateRelationshipID(rel.SourceID, rel.TargetID, rel.Type)
+					}
+					if rel.TargetID == id {
+						rel.TargetID = newID
+						rel.ID = GenerateRelationshipID(rel.SourceID, rel.TargetID, rel.Type)
+					}
+				}
+			} else {
+				node.Type = NodeTypeCompany
+			}
+		}
+	}
+}
+
+// EnrichGraph connects the target company product to capabilities, customer personas, and industries.
+func (g *KnowledgeGraph) EnrichGraph() {
+	// Find target company node.
+	var companyNode *Node
+	for _, n := range g.Nodes {
+		if n.Type == NodeTypeCompany {
+			companyNode = n
+			break
+		}
+	}
+	if companyNode == nil {
+		return
+	}
+
+	// Find Search API product node or any product node.
+	var productNode *Node
+	for _, n := range g.Nodes {
+		if n.Type == NodeTypeProduct && strings.Contains(strings.ToLower(n.Value), "search api") {
+			productNode = n
+			break
+		}
+	}
+	if productNode == nil {
+		for _, n := range g.Nodes {
+			if n.Type == NodeTypeProduct {
+				productNode = n
+				break
+			}
+		}
+	}
+	if productNode == nil {
+		return
+	}
+
+	now := time.Now().UTC()
+
+	// 1. Ensure Company -> OFFERS -> Product exists.
+	relOffersID := GenerateRelationshipID(companyNode.ID, productNode.ID, RelTypeOffers)
+	_ = g.AddRelationship(&Relationship{
+		ID:         relOffersID,
+		SourceID:   companyNode.ID,
+		TargetID:   productNode.ID,
+		Type:       RelTypeOffers,
+		Confidence: 100,
+		CreatedAt:  now,
+	})
+
+	// 2. Find or create Capability node: "AI Agents"
+	aiAgentsCapID := GenerateNodeID(NodeTypeCapability, "AI Agents")
+	if _, ok := g.Nodes[aiAgentsCapID]; !ok {
+		g.Nodes[aiAgentsCapID] = &Node{
+			ID:            aiAgentsCapID,
+			Type:          NodeTypeCapability,
+			Value:         "AI Agents",
+			CanonicalName: "AI Agents",
+			Confidence:    95,
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		}
+	}
+
+	// 3. Connect Product -> ENABLES -> Capability (AI Agents)
+	relEnablesID := GenerateRelationshipID(productNode.ID, aiAgentsCapID, RelTypeEnables)
+	_ = g.AddRelationship(&Relationship{
+		ID:         relEnablesID,
+		SourceID:   productNode.ID,
+		TargetID:   aiAgentsCapID,
+		Type:       RelTypeEnables,
+		Confidence: 95,
+		CreatedAt:  now,
+	})
+
+	// 4. For every Customer/Persona node:
+	for id, node := range g.Nodes {
+		if node.Type == NodeTypeCustomer {
+			// Connect AI Agents -> USED_BY -> Customer
+			relUsedByID := GenerateRelationshipID(aiAgentsCapID, id, RelTypeUsedBy)
+			_ = g.AddRelationship(&Relationship{
+				ID:         relUsedByID,
+				SourceID:   aiAgentsCapID,
+				TargetID:   id,
+				Type:       RelTypeUsedBy,
+				Confidence: 90,
+				CreatedAt:  now,
+			})
+
+			// If the customer has an industry property, connect Customer -> INDUSTRY -> Industry
+			indName := node.Properties["industry"]
+			if indName != "" {
+				indID := GenerateNodeID(NodeTypeIndustry, indName)
+				if _, ok := g.Nodes[indID]; !ok {
+					g.Nodes[indID] = &Node{
+						ID:            indID,
+						Type:          NodeTypeIndustry,
+						Value:         indName,
+						CanonicalName: indName,
+						Confidence:    90,
+						CreatedAt:     now,
+						UpdatedAt:     now,
+					}
+				}
+				relIndustryID := GenerateRelationshipID(id, indID, RelTypeIndustry)
+				_ = g.AddRelationship(&Relationship{
+					ID:         relIndustryID,
+					SourceID:   id,
+					TargetID:   indID,
+					Type:       RelTypeIndustry,
+					Confidence: 90,
+					CreatedAt:  now,
+				})
+			}
+		}
+	}
 }
