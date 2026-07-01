@@ -65,10 +65,20 @@ func Merge(companies []CandidateCompany) []CandidateCompany {
 		bestConfidence := 0
 		var bestMatchedSignals []string
 
+		var collisionCandidate string
+		var collisionReason string
+
 		for idx, r := range resolved {
 			conf, matchedSignals, mismatchReason := CalculateConfidence(c, r)
+
+			// Clean names to check for potential name collisions
+			isPotentialCollision := NormalizeName(c.Name) == NormalizeName(r.Name)
+
 			if mismatchReason != "" {
-				fmt.Printf("\n--- NOT MERGED ---\nReason:\n%s\nCreated new entity: %s\n------------------\n", mismatchReason, c.Name)
+				if isPotentialCollision {
+					collisionCandidate = r.Name
+					collisionReason = mismatchReason
+				}
 				continue
 			}
 			if conf >= 95 && conf > bestConfidence {
@@ -88,6 +98,9 @@ func Merge(companies []CandidateCompany) []CandidateCompany {
 
 			resolved[foundIdx] = mergeTwo(resolved[foundIdx], c, bestMatchedSignals)
 		} else {
+			if collisionCandidate != "" {
+				fmt.Printf("\n--- NOT MERGED ---\nEntity: %s (vs %s)\nReason:\n%s\nCreated new entity: %s\n------------------\n", c.Name, collisionCandidate, collisionReason, c.Name)
+			}
 			resolved = append(resolved, c)
 		}
 	}
@@ -217,11 +230,23 @@ func ExtractSlug(linkedinURL string) string {
 		urlStr = urlStr[:idx]
 	}
 
-	urlStr = strings.TrimPrefix(urlStr, "linkedin.com/company/")
-	if idx := strings.Index(urlStr, "/"); idx >= 0 {
-		urlStr = urlStr[:idx]
+	if strings.Contains(urlStr, "linkedin.com/company/") {
+		urlStr = strings.TrimPrefix(urlStr, "linkedin.com/company/")
+		if idx := strings.Index(urlStr, "/"); idx >= 0 {
+			urlStr = urlStr[:idx]
+		}
+		return strings.TrimSpace(urlStr)
 	}
-	return strings.TrimSpace(urlStr)
+
+	if strings.Contains(urlStr, "linkedin.com/in/") {
+		urlStr = strings.TrimPrefix(urlStr, "linkedin.com/in/")
+		if idx := strings.Index(urlStr, "/"); idx >= 0 {
+			urlStr = urlStr[:idx]
+		}
+		return strings.TrimSpace(urlStr)
+	}
+
+	return ""
 }
 
 func cleanDomain(website string) string {
@@ -238,7 +263,32 @@ func cleanDomain(website string) string {
 	return d
 }
 
+func cleanLinkedInSuffixes(name string) string {
+	nameLower := strings.ToLower(name)
+
+	// Remove "| linkedin"
+	if idx := strings.Index(nameLower, "| linkedin"); idx >= 0 {
+		name = name[:idx]
+		nameLower = strings.ToLower(name)
+	}
+
+	// Remove ": overview"
+	if idx := strings.Index(nameLower, ": overview"); idx >= 0 {
+		name = name[:idx]
+		nameLower = strings.ToLower(name)
+	}
+
+	// Remove "overview" if it ends with it
+	name = strings.TrimSpace(name)
+	if strings.HasSuffix(strings.ToLower(name), " overview") {
+		name = name[:len(name)-len(" overview")]
+	}
+
+	return strings.TrimSpace(name)
+}
+
 func NormalizeName(name string) string {
+	name = cleanLinkedInSuffixes(name)
 	name = strings.ToLower(name)
 	suffixes := []string{
 		"inc.", "inc", "llc", "ltd.", "ltd", "pvt.", "pvt", "gmbh", "sas", "limited", "corporation", "company", "co.", "co", "corp.", "corp",

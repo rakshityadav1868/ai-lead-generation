@@ -7,3 +7,6 @@ business
 *.exe
 *.test
 *.out
+*.png
+*.html
+*.json
