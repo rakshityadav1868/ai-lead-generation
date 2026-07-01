@@ -1,0 +1,286 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/session"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+)
+
+func main() {
+	loadEnv(".env")
+
+	// --- Flags ---
+	var (
+		inputFlag      = flag.String("graph", "market-graph.json", "Path to input Market Knowledge Graph")
+		businessFlag   = flag.String("business-graph", "", "Path to Business Knowledge Graph (optional)")
+		providerFlag   = flag.String("provider", "gemini", "LLM provider: gemini | deepseek")
+		modelFlag      = flag.String("model", "gemini-2.5-flash", "LLM model name")
+		outputFlag     = flag.String("output", "discovery-graph.json", "Path to write Discovery Knowledge Graph")
+		maxCompFlag    = flag.Int("max-companies", 100, "Max candidate companies to select")
+		logLevel       = flag.String("log-level", "info", "Log level: debug | info | warn | error")
+		resumeFlag       = flag.Bool("resume", false, "Resume execution from the latest checkpoint under .discovery/")
+		profileFlag      = flag.String("chrome-profile", "", "Path to Chrome profile directory (e.g. $HOME/Library/Application Support/Google/Chrome/Profile 2)")
+		debugBrowserFlag = flag.Bool("debug-browser", false, "Enable browser debugging mode dumping page HTML")
+		headlessFlag     = flag.Bool("headless", false, "Run Chrome in headless mode (default: false — recommended)")
+		debugSessionFlag = flag.Bool("debug-session", false, "Print browser session debug diagnostics and exit without running GTM discovery")
+	)
+	flag.Parse()
+
+	// --- Logger ---
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(*logLevel)); err != nil {
+		level = slog.LevelInfo
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
+	slog.SetDefault(logger)
+
+	if *debugSessionFlag {
+		fmt.Println("Running Standalone Session Debug Tool...")
+		// Explicitly launch the browser
+		b, err := browser.NewChromedpBrowser(*headlessFlag, *profileFlag)
+		if err != nil {
+			fmt.Printf("Error: failed to launch browser: %v\n", err)
+			os.Exit(1)
+		}
+		defer b.Close()
+
+		// Get execution path
+		execPath := os.Getenv("CHROME_PATH")
+		if execPath == "" {
+			execPath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+			if _, err := os.Stat(execPath); err != nil {
+				execPath = "Google Chrome (auto-resolved)"
+			}
+		}
+
+		var resolvedUserDataDir, resolvedProfileDir string
+		if *profileFlag != "" {
+			cleaned := filepath.Clean(*profileFlag)
+			if strings.HasPrefix(cleaned, "~/") {
+				home, _ := os.UserHomeDir()
+				cleaned = filepath.Join(home, cleaned[2:])
+			} else if strings.HasPrefix(cleaned, "~") {
+				home, _ := os.UserHomeDir()
+				cleaned = filepath.Join(home, cleaned[1:])
+			}
+			cleaned = filepath.Clean(cleaned)
+
+			if strings.Contains(cleaned, "Library/Application Support/Google/Chrome") {
+				resolvedUserDataDir = filepath.Dir(cleaned)
+				resolvedProfileDir = filepath.Base(cleaned)
+			} else {
+				resolvedUserDataDir = cleaned
+				resolvedProfileDir = "Default"
+			}
+		}
+
+		// Navigate to feed
+		_ = b.Navigate("https://www.linkedin.com/feed/")
+		time.Sleep(3 * time.Second)
+
+		currURL, _ := b.CurrentURL()
+		var pageTitle string
+		_ = b.Evaluate("document.title", &pageTitle)
+
+		cookies, _ := b.Cookies()
+		hasLiAt := false
+		for _, c := range cookies {
+			if c.Name == "li_at" {
+				hasLiAt = true
+				break
+			}
+		}
+
+		loggedIn := strings.Contains(currURL, "/feed") && !strings.Contains(currURL, "/login")
+
+		fmt.Println()
+		fmt.Println("========================================")
+		fmt.Println("Standalone Session Debug Report:")
+		fmt.Println("========================================")
+		fmt.Printf("Executable Path:   %s\n", execPath)
+		fmt.Printf("User Data Dir:     %s\n", resolvedUserDataDir)
+		fmt.Printf("Profile Directory: %s\n", resolvedProfileDir)
+		fmt.Printf("Current URL:       %s\n", currURL)
+		fmt.Printf("Page Title:        %s\n", pageTitle)
+		fmt.Printf("Cookies Count:     %d\n", len(cookies))
+		fmt.Printf("li_at Present:     %t\n", hasLiAt)
+		fmt.Printf("Logged In:         %t\n", loggedIn)
+		fmt.Println("========================================")
+		os.Exit(0)
+	}
+
+	// --- Context + Signal Handling ---
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	// --- Load Input Graph ---
+	logger.Info("loading_market_graph", "path", *inputFlag)
+	graphBytes, err := os.ReadFile(*inputFlag)
+	if err != nil {
+		logger.Error("failed to read market graph", "path", *inputFlag, "error", err)
+		os.Exit(1)
+	}
+
+	var inputGraph graph.KnowledgeGraph
+	if err := json.Unmarshal(graphBytes, &inputGraph); err != nil {
+		logger.Error("failed to parse market graph", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("market_graph_loaded",
+		"nodes", len(inputGraph.Nodes),
+		"relationships", len(inputGraph.Relationships),
+	)
+
+	// --- Load Business Graph (optional) ---
+	var businessGraph *graph.KnowledgeGraph
+	if *businessFlag != "" {
+		logger.Info("loading_business_graph", "path", *businessFlag)
+		bizBytes, err := os.ReadFile(*businessFlag)
+		if err != nil {
+			logger.Warn("failed to read business graph — continuing without it", "path", *businessFlag, "error", err)
+		} else {
+			var bg graph.KnowledgeGraph
+			if err := json.Unmarshal(bizBytes, &bg); err != nil {
+				logger.Warn("failed to parse business graph — continuing without it", "error", err)
+			} else {
+				businessGraph = &bg
+				logger.Info("business_graph_loaded",
+					"nodes", len(bg.Nodes),
+					"relationships", len(bg.Relationships),
+				)
+			}
+		}
+	}
+
+	// --- Initialize Browser & Validate Session ---
+	logger.Info("initializing_linkedin_browser_session")
+	b, err := browser.NewChromedpBrowser(*headlessFlag, *profileFlag)
+	if err != nil {
+		logger.Error("failed to launch Chrome browser", "error", err)
+		os.Exit(1)
+	}
+	defer b.Close()
+
+	sm := session.NewSessionManager(*profileFlag, *debugBrowserFlag)
+	// If in MOCK_LINKEDIN mode, bypass validation to avoid requiring a real account
+	if strings.ToLower(os.Getenv("MOCK_LINKEDIN")) != "true" {
+		if err := sm.Validate(b); err != nil {
+			logger.Error("linkedin_session_validation_failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("linkedin_session_validated_successfully")
+	} else {
+		logger.Info("mock_linkedin_mode_enabled_skipping_session_validation")
+	}
+
+	// --- LLM Provider ---
+	var provider llm.Provider
+	resolvedModel := *modelFlag
+	switch strings.ToLower(*providerFlag) {
+	case "gemini":
+		provider = llm.NewGeminiProvider("", *modelFlag)
+	case "deepseek":
+		modelName := *modelFlag
+		if modelName == "gemini-2.5-flash" {
+			modelName = "deepseek-chat"
+		}
+		resolvedModel = modelName
+		provider = llm.NewDeepSeekProvider("", modelName)
+	default:
+		logger.Error("unsupported provider", "provider", *providerFlag)
+		os.Exit(1)
+	}
+
+	// --- Config ---
+	cfg := discovery.DefaultConfig(provider)
+	cfg.MaxCompanies = *maxCompFlag
+	cfg.ModelName = resolvedModel
+	cfg.DebugBrowser = *debugBrowserFlag
+
+	// --- Run Engine ---
+	logger.Info("discovery_engine_starting", "provider", *providerFlag, "model", resolvedModel)
+	engine := discovery.NewEngine(cfg, b, logger, *resumeFlag)
+
+	result, err := engine.Run(ctx, &inputGraph, businessGraph)
+	if err != nil {
+		logger.Error("discovery_engine_failed", "error", err)
+		os.Exit(1)
+	}
+
+	// --- Save Output Graph ---
+	outBytes, err := json.MarshalIndent(result.Graph, "", "  ")
+	if err != nil {
+		logger.Error("failed to marshal discovery graph", "error", err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(*outputFlag, outBytes, 0644); err != nil {
+		logger.Error("failed to write discovery graph", "path", *outputFlag, "error", err)
+		os.Exit(1)
+	}
+	logger.Info("discovery_graph_saved", "path", *outputFlag)
+
+	// --- Print Summary ---
+	printSummary(result, *outputFlag)
+}
+
+func printSummary(result *discovery.Result, outputPath string) {
+	m := result.Metrics
+
+	div := "──────────────────────────────────────────────────────"
+	fmt.Printf("\n%s\n", div)
+	fmt.Printf("  Discovery Summary\n")
+	fmt.Printf("%s\n\n", div)
+
+	fmt.Printf("  LinkedIn Company Queries: %d\n", m.LinkedInCompanyQueries)
+	fmt.Printf("  LinkedIn Post Queries:    %d\n", m.LinkedInPostQueries)
+	fmt.Printf("  Companies Found:          %d\n", m.CompaniesFound)
+	fmt.Printf("  Posts Found:              %d\n", m.PostsFound)
+	fmt.Printf("  Pages Crawled:            %d\n", m.PagesCrawled)
+	fmt.Printf("  Average Search Time:      %s\n", m.AverageSearchTime.Round(time.Millisecond))
+	fmt.Printf("  Duplicate URLs Removed:   %d\n", m.DuplicateURLsRemoved)
+	fmt.Printf("  Companies Collected:      %d\n", m.CompaniesCollected)
+	fmt.Printf("  Posts Collected:          %d\n", m.PostsCollected)
+	fmt.Printf("  Graph Saved:              %s\n", outputPath)
+	fmt.Printf("  Total Duration:           %s\n", m.TotalDuration.Round(time.Millisecond))
+	fmt.Printf("%s\n", div)
+}
+
+func loadEnv(filename string) {
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		key := strings.TrimSpace(parts[0])
+		val := strings.TrimSpace(parts[1])
+		if (strings.HasPrefix(val, "\"") && strings.HasSuffix(val, "\"")) ||
+			(strings.HasPrefix(val, "'") && strings.HasSuffix(val, "'")) {
+			val = val[1 : len(val)-1]
+		}
+		if os.Getenv(key) == "" {
+			os.Setenv(key, val)
+		}
+	}
+}

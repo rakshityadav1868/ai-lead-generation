@@ -1109,6 +1109,56 @@
     ],
     "timestamp": "2026-07-01T07:47:47.553366Z"
   },
+  "site:linkedin.com/company/ AI design tool company": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrjcCkfGUVqJwIA0IhXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.linkedin.com/company/ark-design-ai",
+        "title": "LinkedInhttps://www.linkedin.com › company › ark-design-aiArkDesign.AI - LinkedIn",
+        "snippet": "AI Design Tool for Architects and Real Estate Developers | ARK is building the world’s first architectural brain, an AI powered software solution that is optimizing architectural design."
+      },
+      {
+        "url": "https://www.linkedin.com/company/recraftai",
+        "title": "LinkedInhttps://www.linkedin.com › company › recraftaiRecraft - LinkedIn",
+        "snippet": "Recraft is the AI image generation and editing tool for brand-consistent, high-quality visuals. Powered by Recraft V3, it gives full control over style and layout."
+      },
+      {
+        "url": "https://www.linkedin.com/company/meshyai",
+        "title": "LinkedInhttps://www.linkedin.com › company › meshyaiMeshyAI - LinkedIn",
+        "snippet": "With a mission to transform the landscape of 3D digital content creation, Meshy combines cutting-edge generative AI with a user-friendly interface, empowering creators across industries to bring..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/myth-ai/",
+        "title": "LinkedInhttps://www.linkedin.com › company › myth-aiMYTH AI Design Generator - LinkedIn",
+        "snippet": "MYTH AI is Generative AI that speeds up the design process by eliminating the need for human inspiration, generating hundreds of designs in just 4 seconds, leading to a 90% acceleration in the ..."
+      }
+    ],
+    "timestamp": "2026-07-01T13:41:51.91385Z"
+  },
+  "site:linkedin.com/company/ AI design tool startup": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:32.159823Z"
+  },
   "site:linkedin.com/company/ AI design tools for startups": {
     "results": [
       {
@@ -1169,6 +1219,26 @@
     ],
     "timestamp": "2026-07-01T09:01:26.200218Z"
   },
+  "site:linkedin.com/company/ SaaS": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:56.727034Z"
+  },
   "site:linkedin.com/company/ SaaS companies with design teams": {
     "results": [
       {
@@ -1198,6 +1268,54 @@
       }
     ],
     "timestamp": "2026-07-01T09:03:17.773771Z"
+  },
+  "site:linkedin.com/company/ SaaS startup design team": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:56.411377Z"
+  },
+  "site:linkedin.com/company/ UI UX design agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:25.962578Z"
+  },
+  "site:linkedin.com/company/ adobe": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:29.670427Z"
+  },
+  "site:linkedin.com/company/ brand design agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:32.250718Z"
   },
   "site:linkedin.com/company/ branding agencies": {
     "results": [
@@ -1229,6 +1347,534 @@
     ],
     "timestamp": "2026-07-01T09:02:36.287491Z"
   },
+  "site:linkedin.com/company/ branding agency": {
+    "results": [
+      {
+        "url": "https://in.linkedin.com/company/brandnbusiness-branding-agency-advertising-agency",
+        "title": "Linkedinhttps://in.linkedin.com › company › brandnbusiness-brandingBRANDnBUSINESS - Branding Agency - Brand Consultancy ...",
+        "snippet": "Vision: Growth partner to individuals, MSMEs and corporates from strategy to growth journey with our expert knowledge and experience of Brand strategy, Marketing consultancy, Print Design, OOH,..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/branding-agency-inc/",
+        "title": "LinkedInhttps://www.linkedin.com › company › branding-agency-incBranding Agency Inc. - LinkedIn",
+        "snippet": "Worldwide renowned services for enterprises and entrepreneurs! | Branding Agency, Inc. is world's leading design agency with the powerful team of industry’s leading designers and developers."
+      },
+      {
+        "url": "https://in.linkedin.com/company/pixelomedia",
+        "title": "Linkedinhttps://in.linkedin.com › company › pixelomediaPixelOMedia | LinkedIn",
+        "snippet": "Creative Branding Agency In India. | We are like “americano” in the world of “cappuccino”! Bitter in taste but drive needful benefits for your organisation. We #design and #develop #websites,..."
+      },
+      {
+        "url": "https://in.linkedin.com/company/brandzaha-creative-agency",
+        "title": "Linkedinhttps://in.linkedin.com › company › brandzaha-creative-agencyBrandzaha Creative Agency | LinkedIn",
+        "snippet": "BrandZaha Creative Agency is a dynamic and innovative marketing and branding firm that specializes in helping businesses and organizations establish a strong and compelling brand identity."
+      },
+      {
+        "url": "https://in.linkedin.com/company/sollersbranding",
+        "title": "Linkedinhttps://in.linkedin.com › company › sollersbrandingSollers Branding | LinkedIn",
+        "snippet": "Sollers Branding is an agency offering you an experienced and knowledgeable team to take care of all your marketing and branding needs. We offer complete marketing services like Branding,..."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:32.074235Z"
+  },
+  "site:linkedin.com/company/ branding agency small team": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:07.164048Z"
+  },
+  "site:linkedin.com/company/ canva": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:27.44166Z"
+  },
+  "site:linkedin.com/company/ companies adopting AI for content": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/getadoptai/",
+        "title": "LinkedInhttps://www.linkedin.com › company › getadoptaiAdopt AI - LinkedIn",
+        "snippet": "With Adopt AI, companies can move beyond copilots and deploy agents that actually run business workflows."
+      },
+      {
+        "url": "https://www.linkedin.com/company/copyleaks/",
+        "title": "LinkedInhttps://www.linkedin.com › company › copyleaksCopyleaks - LinkedIn",
+        "snippet": "Recognized on the Inc. 5000 list, Copyleaks helps millions of users across enterprises and education ensure responsible AI adoption, prevent plagiarism, and moderate harmful or fraudulent..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/letter-ai/",
+        "title": "LinkedInhttps://www.linkedin.com › company › letter-aiLetter AI - LinkedIn",
+        "snippet": "Letter AI is the world's first generative AI powered revenue enablement platform. Build and maintain all the collateral and training you need 10x faster with generative AI."
+      },
+      {
+        "url": "https://www.linkedin.com/company/gocharlieai",
+        "title": "LinkedInhttps://www.linkedin.com › company › gocharlieaiGoCharlie AI - LinkedIn",
+        "snippet": "As of the end of 2025, GoCharlie AI has officially ended operations. We are deeply grateful to our clients, investors, and team members who contributed to our success and shared in our mission."
+      },
+      {
+        "url": "https://www.linkedin.com/company/contentsdotcom",
+        "title": "LinkedInhttps://www.linkedin.com › company › contentsdotcomContents | LinkedIn",
+        "snippet": "The Smart AI Content Governance Platform | Contents is a leading tech company offering a SaaS platform powered by AI for marketing content orchestration, from ideation to distribution."
+      }
+    ],
+    "timestamp": "2026-07-01T10:01:30.643459Z"
+  },
+  "site:linkedin.com/company/ companies discussing design bottlenecks": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/breaking-the-bottleneck",
+        "title": "LinkedInhttps://www.linkedin.com › company › breaking-the-bottleneckBreaking the Bottleneck - LinkedIn",
+        "snippet": "Each issue delivers practical insights on manufacturing, Physical AI, robotics, and supply chain straight from the people running factories and building hardware companies."
+      },
+      {
+        "url": "https://www.linkedin.com/company/argon-co/",
+        "title": "LinkedInhttps://www.linkedin.com › company › argon-coArgon \u0026 Co | LinkedIn",
+        "snippet": "Business Consulting and Services Company size 501-1,000 employees Headquarters Levallois-Perret Type Privately Held Specialties Operations transformation, Operations strategy, and Management..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/kestrellabs",
+        "title": "LinkedInhttps://www.linkedin.com › company › kestrellabsKestrel Labs - LinkedIn",
+        "snippet": "Architects design in BIM. But compliance is still handled outside the model — reading PDFs, marking up drawings, and catching issues late in plan review. Kestrel moves building code into the..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/bottleneck-technologies-llc",
+        "title": "LinkedInhttps://www.linkedin.com › company › bottleneck-technologies-llcBottleneck Technologies LLC - LinkedIn",
+        "snippet": "Bottleneck Technologies - Transforming Hard Work into Smart Work Founded in the year 2023, Bottleneck Technologies is an custom software development company that has expertise in Artificial ..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/tempolabs/",
+        "title": "LinkedInhttps://www.linkedin.com › company › tempolabsTempo (YC S23) - LinkedIn",
+        "snippet": "Specialties AI Development, Web Development, UI/UX Design, Front-End Development, Product Development, and React"
+      }
+    ],
+    "timestamp": "2026-07-01T12:42:12.506196Z"
+  },
+  "site:linkedin.com/company/ companies expanding creative teams": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrjblxD3URqWAIA.KtXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ad",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.bing.com/aclick?ld=e8d-ylwnIu0RloXnXMNNyEhTVUCUxdHZKpQLpIhsPJdnmXDaCUAtY8zWhQq4v1WZ9D-eGqtX-ioY9in1UQTeyrpBygIAlnfYpGuRgu4n9v52cKO45KZcyg_Y8VRLhs4Q-LcbKuYS6caA9snC08xCZy3ct8SIIe0naEk3sqMFsm1W_7-eXNCXVz24HDjSFTqgvc7479GV6Cafe5Lg4cyyunvuHgGYg\u0026u=aHR0cHMlM2ElMmYlMmZ3d3cubGVhZGVyc2hpcGRldmVsb3BtZW50bGFiLmNvbSUyZmxlYXJuLW1vcmUtYWJvdXQtdGhlLWxlYWRlcnNoaXAtbGFib3JhdG9yeSUzZm1zY2xraWQlM2QzY2I5ZThmOGFkZjUxN2QzYTJkNjgyYmM3MGIxOTExMA\u0026rlid=3cb9e8f8adf517d3a2d682bc70b19110",
+        "title": "The Leadership Laboratorywww.leadershipdevelopmentlab.comTransform Teams Strategically - Team Building Workshops",
+        "snippet": "Learn More"
+      },
+      {
+        "url": "https://www.linkedin.com/company/expand-creative-group",
+        "title": "LinkedInhttps://www.linkedin.com › company › expand-creative-groupExpand Creative Group - LinkedIn",
+        "snippet": "Expand Creative Group is a creative agency that solves design, development, and content challenges for companies with internal marketing and creative teams that need a little (or a lot) of..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/letsgo-big",
+        "title": "LinkedInhttps://www.linkedin.com › company › letsgo-bigBIG Creative - LinkedIn",
+        "snippet": "We specialize in working with creative teams in the Sports and Entertainment space to streamline processes, inspire audiences, innovate new ideas, and maximize results."
+      },
+      {
+        "url": "https://www.linkedin.com/company/creativeteam-io",
+        "title": "LinkedInhttps://www.linkedin.com › company › creativeteam-ioCreativeTeam IO - LinkedIn",
+        "snippet": "We partner with industry-leading companies to solve business problems with our unique inventive mindset and a structured approach for the maximum benefit of our customers."
+      }
+    ],
+    "timestamp": "2026-07-01T09:26:28.559179Z"
+  },
+  "site:linkedin.com/company/ companies expanding design teams": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/teams-design",
+        "title": "LinkedInhttps://www.linkedin.com › company › teams-designTEAMS - LinkedIn",
+        "snippet": "TEAMS is a multi-award winning, global strategic design company with 5 studios and over 100 professionals, including strategists, researchers, designers, and engineers, all with diverse..."
+      },
+      {
+        "url": "https://in.linkedin.com/company/teams-design",
+        "title": "Linkedinhttps://in.linkedin.com › company › teams-designTEAMS | LinkedIn",
+        "snippet": "TEAMS is a multi-award winning, global strategic design company with 5 studios and over 100 professionals, including strategists, researchers, designers, and engineers, all with diverse..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/cplteam",
+        "title": "LinkedInhttps://www.linkedin.com › company › cplteamCPL - LinkedIn",
+        "snippet": "CPL | 15,363 followers on LinkedIn. Co-creating inspiring designs that strengthen our communities | Extraordinary projects are made from extraordinary relationships. Exceptional design demands a ..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/expandtheroom",
+        "title": "LinkedInhttps://www.linkedin.com › company › expandtheroomExpandTheRoom, part of Infinum - LinkedIn",
+        "snippet": "About us ExpandTheRoom (acquired by Infinum d.o.o.) works with marketing and IT product teams to design digital strategies and products."
+      },
+      {
+        "url": "https://www.linkedin.com/company/expandinggroup",
+        "title": "LinkedInhttps://www.linkedin.com › company › expandinggroupExpanding | LinkedIn",
+        "snippet": "Behind all the ideas, in a rare combination of our “in-house” tools to know how to design, create and implement, we have the specialized knowledge of a permanent team, capable of producing and..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:39:44.633288Z"
+  },
+  "site:linkedin.com/company/ companies hiring AI designers": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/openai/jobs",
+        "title": "LinkedInhttps://www.linkedin.com › company › openaiOpenAI: Jobs | LinkedIn",
+        "snippet": "OpenAI | 11,175,233 followers on LinkedIn. OpenAI is an AI research and deployment company dedicated to ensuring that general-purpose artificial intelligence benefits all of humanity."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scaleai/jobs/",
+        "title": "LinkedInhttps://www.linkedin.com › company › scaleaiScale AI: Jobs | LinkedIn",
+        "snippet": "The Scale Generative AI Platform allows customers to build, evaluate, and control advanced AI agents and applications that continuously improve."
+      },
+      {
+        "url": "https://www.linkedin.com/company/turingcom/jobs/",
+        "title": "LinkedInhttps://www.linkedin.com › company › turingcomTuring: Jobs | LinkedIn",
+        "snippet": "Powering this growth is Turing’s talent cloud—an AI-vetted pool of 4M+ software engineers, data scientists, and STEM experts who can train models and build AI applications."
+      },
+      {
+        "url": "https://www.linkedin.com/company/anthropicresearch/jobs/",
+        "title": "LinkedInhttps://www.linkedin.com › company › anthropicresearchAnthropic: Jobs | LinkedIn",
+        "snippet": "Our first product is Claude, an AI assistant for tasks at any scale. Our research interests span multiple areas including natural language, human feedback, scaling laws, reinforcement learning ..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/konstant-infosolutions-pvt-ltd",
+        "title": "LinkedInhttps://www.linkedin.com › company › konstant-infosolutionsKonstant Infosolutions Pvt Ltd - LinkedIn",
+        "snippet": "Konstant Infosolutions is a globally recognized AI-driven mobile \u0026 web app development company trusted by startups and Fortune 500 companies to transform their vision into success-driven..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:39:45.230234Z"
+  },
+  "site:linkedin.com/company/ companies hiring marketing designers": {
+    "results": [
+      {
+        "url": "https://in.linkedin.com/company/marketing-matrix-jaipur",
+        "title": "Linkedinhttps://in.linkedin.com › company › marketing-matrix-jaipurMarketing Matrix | LinkedIn",
+        "snippet": "🔍 About Marketing Matrix Marketing Matrix is a performance marketing agency specializing in lead generation, paid ads, and automation for high-growth businesses across India."
+      },
+      {
+        "url": "https://in.linkedin.com/company/acemakerstechnologies",
+        "title": "Linkedinhttps://in.linkedin.com › company › acemakerstechnologiesAcemakkers Technologiess Pvt Ltd | LinkedIn",
+        "snippet": "We help you to outline, evolve and employ proficient, best priced and top-notch Digital Marketing Services, including Search Engine Optimization, Pay Per Click, App \u0026 Mobile Marketing, Reputation..."
+      },
+      {
+        "url": "https://in.linkedin.com/company/connect7colors",
+        "title": "Linkedinhttps://in.linkedin.com › company › connect7colors7colors | LinkedIn",
+        "snippet": "Digital Marketing And Design Company. #heretocoloryourbrand | We are 7colors, the rainbow of social media and design. We make your brand shine online with our colorful and creative services."
+      },
+      {
+        "url": "https://in.linkedin.com/company/the-cogent",
+        "title": "Linkedinhttps://in.linkedin.com › company › the-cogentThe Cogent | LinkedIn",
+        "snippet": "With half a decade of industry experience, we specialize in delivering comprehensive digital solutions, encompassing marketing, website development, design, and video production."
+      },
+      {
+        "url": "https://in.linkedin.com/company/yenetch",
+        "title": "Linkedinhttps://in.linkedin.com › company › yenetchYenetch | LinkedIn",
+        "snippet": "Digital Marketing: We help you connect with your target audience and achieve your marketing objectives through social media marketing, SEO, content creation, Google Ads, PPC campaigns, and..."
+      }
+    ],
+    "timestamp": "2026-07-01T09:25:18.076102Z"
+  },
+  "site:linkedin.com/company/ companies investing in creative automation": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/creative-automation-inc.",
+        "title": "LinkedInhttps://www.linkedin.com › company › creative-automation-incCreative Automation, Inc. - LinkedIn",
+        "snippet": "Creative Automation founded in 1994 is a RIA Certified Robotic Integrator with expertise in such industrial applications as machine tool tending, cell to cell transfer of parts, dispensing and..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/creative-automation-company",
+        "title": "LinkedInhttps://www.linkedin.com › company › creative-automation-companyCreative Automation Company - LinkedIn",
+        "snippet": "Creative Automation has been a leader in the development and planning of automated production line equipment, standalone systems, and special purpose machinery since 1968."
+      },
+      {
+        "url": "https://www.linkedin.com/company/creativeautomationinc",
+        "title": "LinkedInhttps://www.linkedin.com › company › creativeautomationincCreative Automation - LinkedIn",
+        "snippet": "We work as your complete mobile and IT partner. Our cost-effective solutions deliver rapid results with a high return on investment."
+      },
+      {
+        "url": "https://www.linkedin.com/company/the-cool-co",
+        "title": "LinkedInhttps://www.linkedin.com › company › the-cool-coThe COOL Company - LinkedIn",
+        "snippet": "The COOL Company is a leader in AI-driven advertising technology, unifying creative automation, campaign activation, and attribution intelligence into a performance-driven platform for brands..."
+      },
+      {
+        "url": "https://lv.linkedin.com/company/creativeautomationinc.",
+        "title": "LinkedInhttps://lv.linkedin.com › company › creativeautomationincCreative Automation, Inc. - LinkedIn",
+        "snippet": "Founded in 1971, Creative Automation has continuously set the standard for excellence in automated material handling and processing equipment for the wood and related industries."
+      }
+    ],
+    "timestamp": "2026-07-01T10:26:02.009507Z"
+  },
+  "site:linkedin.com/company/ companies launching AI products": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/trylaunchai",
+        "title": "LinkedInhttps://www.linkedin.com › company › trylaunchaiLaunch | LinkedIn",
+        "snippet": "Launch Software Development Where vibe coders get discovered. About us Launch is a platform where vibe coders discover and launch AI products. Visit: https://trylaunch.ai"
+      },
+      {
+        "url": "https://www.linkedin.com/company/aiproductcreators",
+        "title": "LinkedInhttps://www.linkedin.com › company › aiproductcreatorsAI Product Creators - LinkedIn",
+        "snippet": "Learn unique perspectives on creating and launching AI products, from ideation to development to marketing and beyond."
+      },
+      {
+        "url": "https://www.linkedin.com/company/aiproductaccelerator",
+        "title": "LinkedInhttps://www.linkedin.com › company › aiproductacceleratorAI Product Accelerator - LinkedIn",
+        "snippet": "AI Product Accelerator empowers AI innovators with events, workshops, and a vibrant community, driving transformation. About us Craft, launch, and grow Your AI Product with precision."
+      },
+      {
+        "url": "https://www.linkedin.com/company/aipengineer",
+        "title": "LinkedInhttps://www.linkedin.com › company › aipengineerAI Product Engineer - LinkedIn",
+        "snippet": "From developers who want to launch their first AI side hustle, to entrepreneurs aiming to build automation agencies at scale, AIPE provides the roadmap."
+      },
+      {
+        "url": "https://www.linkedin.com/company/icecreamlabs/",
+        "title": "LinkedInhttps://www.linkedin.com › company › icecreamlabsIceCreamLabs - LinkedIn",
+        "snippet": "About us Icecream Labs is a venture studio focused on launching AI-native companies that solve practical, high-leverage problems in enterprise and B2B environments."
+      }
+    ],
+    "timestamp": "2026-07-01T12:41:04.888622Z"
+  },
+  "site:linkedin.com/company/ companies launching new products": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/flagship-new-products-group",
+        "title": "LinkedInhttps://www.linkedin.com › company › flagship-new-products-groupFlagship New Products Group - LinkedIn",
+        "snippet": "Flagship New Products Group, LLC has developed a proven system for launching new products or relaunching/restaging existing products using simulated test markets (STM)."
+      },
+      {
+        "url": "https://www.linkedin.com/company/newproductsgroup",
+        "title": "LinkedInhttps://www.linkedin.com › company › newproductsgroupNew Products Group - LinkedIn",
+        "snippet": "We strive to create fundamentally new, unique products, anticipating the desires of our customers - we want our products to help consumers enjoy life. We achieve our goals as a Team."
+      },
+      {
+        "url": "https://www.linkedin.com/company/pronto-launch",
+        "title": "LinkedInhttps://www.linkedin.com › company › pronto-launchPronto Launch - LinkedIn",
+        "snippet": "Leveraging our extensive network, we empower entrepreneurs worldwide to achieve their full potential and bring their innovative ideas, products, and/or services to life."
+      },
+      {
+        "url": "https://www.linkedin.com/company/quirky./",
+        "title": "LinkedInhttps://www.linkedin.com › company › quirkyQuirky - LinkedIn",
+        "snippet": "Feb 1, 2016 ·   The world influences our business in real-time, and we share our revenue directly with the inventors and partners who helped us launch the most innovative new products you've ever seen."
+      },
+      {
+        "url": "https://www.linkedin.com/company/new-new-ventures-\u0026-investments-llc",
+        "title": "LinkedInhttps://www.linkedin.com › company › new-new-venturesNew New Ventures - LinkedIn",
+        "snippet": "Exploring uncharted markets, launching new product/service concepts, and challenging management tradition and business models, we boldly go where no other business enterprise has gone before."
+      }
+    ],
+    "timestamp": "2026-07-01T09:36:48.604634Z"
+  },
+  "site:linkedin.com/company/ companies migrating from Adobe Creative Cloud": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=Awrjd4mPCkVqRAIA.KtXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ad",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.bing.com/aclick?ld=e8lAkDxoahuEb9whWt0TcH2jVUCUwTrjV9lNxYfLK2megBmz8uYm10Vu4k8Y4bR1w1oRJC7viKwWXXVJE67PcjRgonyuUwOW63emRilLxKcNmW81UyudztXJ3mAv8CIgQ2YV7UHkP4xOO1fx75XOImEDDl8xGX8nBfq9sm0V6fawAa_JCub47-qdbhCydKbtUPsu7VBqKJJ4GnLvnmxEkEomQTFrU\u0026u=aHR0cHMlM2ElMmYlMmZ3d3cucHJvdmVudGVxLmNvbSUyZnNlcnZpY2VzJTJmZGF0YS1taWdyYXRpb24tc2VydmljZXMlM2ZjcmVhdGl2ZSUzZCUyNmtleXdvcmQlM2RjbG91ZCUyNTIwc2VydmljZXMlMjUyMG1pZ3JhdGlvbiUyNm1hdGNodHlwZSUzZHAlMjZuZXR3b3JrJTNkbyUyNmRldmljZSUzZGMlMjZ1dG1fY2FtcGFpZ24lM2RHVF9TLU1pZ3JhdGlvbi1TZXJ2aWNlc19EZXZlbG9wZWQlMjZ1dG1fbWVkaXVtJTNkY3BjJTI2dXRtX3NvdXJjZSUzZGJpbmclMjZ1dG1fY29udGVudCUzZGNsb3VkJTI1MjBzZXJ2aWNlcyUyNTIwbWlncmF0aW9uJTI2bXNjbGtpZCUzZDRhZTAwZWE2MWZjZDE4NGJmNDEwNjRlMzE1NDJhYTllJTI2dXRtX3Rlcm0lM2RjbG91ZCUyNTIwc2VydmljZXMlMjUyMG1pZ3JhdGlvbg\u0026rlid=4ae00ea61fcd184bf41064e31542aa9e",
+        "title": "Proventeqwww.proventeq.comCloud Data Migration - Custom Cloud Migration - Proventeq",
+        "snippet": "Move enterprise data to cloud securely with a partner trusted by global organizations. Minimize disruption and retain all attachments and metadata with full content integrity."
+      },
+      {
+        "url": "https://www.linkedin.com/company/57blocks",
+        "title": "LinkedInhttps://www.linkedin.com › company › 57blocks57Blocks - LinkedIn",
+        "snippet": "57Blocks is an global engineering services firm spun out of Adobe. Since 2018, our teams have built enterprise-grade solutions for Google, Fanatics, Apple, and venture-backed startups from Y ..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/presidio-dev",
+        "title": "LinkedInhttps://www.linkedin.com › company › presidio-devPresidio - LinkedIn",
+        "snippet": "Website https://www.presidiodev.com/ Industry Technology, Information and Internet Company size 51-200 employees Headquarters Mill Valley, CA Type Privately Held Founded 2015"
+      },
+      {
+        "url": "https://www.linkedin.com/company/acensys",
+        "title": "LinkedInhttps://www.linkedin.com › company › acensysAcensys Digital Limited - LinkedIn",
+        "snippet": "Our portfolio of consultancy services have expanded across the globe, our Cloud and Hosting Transformation capabilities have been growing consistently for over a decade, and our offerings have ..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:39:44.407181Z"
+  },
+  "site:linkedin.com/company/ companies replacing Figma": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/relume",
+        "title": "LinkedInhttps://www.linkedin.com › company › relumeRelume - LinkedIn",
+        "snippet": "Originally formed as an agency, Relume has evolved into a product company that provides tools and resources used by thousands of Figma designers \u0026 Webflow developers."
+      },
+      {
+        "url": "https://www.linkedin.com/company/impira",
+        "title": "LinkedInhttps://www.linkedin.com › company › impiraImpira (acquired by Figma) - LinkedIn",
+        "snippet": "Impira (acquired by Figma) | 2,536 followers on LinkedIn. Automatically extract data from all your documents in minutes. | Impira is on a mission to make work-life simpler, more productive and..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/moonchild-ai/",
+        "title": "LinkedInhttps://www.linkedin.com › company › moonchild-aiMoonchild - LinkedIn",
+        "snippet": "Design Services About us Website moonchild.ai Industry Design Services Company size 2-10 employees Type Privately Held"
+      },
+      {
+        "url": "https://www.linkedin.com/company/figma/",
+        "title": "LinkedInhttps://www.linkedin.com › company › figmaFigma - LinkedIn",
+        "snippet": "Figma | 2,062,992 followers on LinkedIn. brb going to Shaders Town you want anything? | Everything we announced at Config 2026"
+      },
+      {
+        "url": "https://gg.linkedin.com/company/tryprofound",
+        "title": "LinkedInhttps://gg.linkedin.com › company › tryprofoundProfound | LinkedIn",
+        "snippet": "Profound is the GenAI marketing intelligence platform that helps enterprise brands win in the age of AI-driven discovery. We help enterprise brands understand and optimize how they show up across ChatGPT, Perplexity, and other AI platforms where hundreds of millions of consumers now discover products. Our platform provides real-time visibility analytics, competitive intelligence, and ..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:39:44.006218Z"
+  },
+  "site:linkedin.com/company/ companies scaling creative automation": {
+    "results": [
+      {
+        "url": "https://in.linkedin.com/company/fuga-technologies",
+        "title": "Linkedinhttps://in.linkedin.com › company › fuga-technologiesFuga | LinkedIn",
+        "snippet": "Built for modern marketing teams and global brands, Fuga brings structure, scale, and discipline to creative operations without sacrificing design quality. Creative automation that protects..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/avenlab",
+        "title": "LinkedInhttps://www.linkedin.com › company › avenlabAVENLABS - LinkedIn",
+        "snippet": "We combine strategy, creative execution, AI-powered workflows, automation, and digital infrastructure to help companies scale with clarity and confidence."
+      },
+      {
+        "url": "https://in.linkedin.com/company/youngwebsolutions",
+        "title": "Linkedinhttps://in.linkedin.com › company › youngwebsolutionsYoung Web Solutions | LinkedIn",
+        "snippet": "We serve a wide range of clients from solo entrepreneurs to companies scaling toward IPO by building digital experiences that engage, convert, and streamline operations."
+      },
+      {
+        "url": "https://www.linkedin.com/company/bannerflow",
+        "title": "LinkedInhttps://www.linkedin.com › company › bannerflowBannerflow - LinkedIn",
+        "snippet": "Teams can scale content production, update live campaigns, act on real-time insights, and deliver high-performing creative with greater speed, efficiency, and transparency."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scalable-ltd",
+        "title": "LinkedInhttps://www.linkedin.com › company › scalable-ltdScalable - LinkedIn",
+        "snippet": "About us Scalable is your always-on AI marketing team — built to help brands and agencies scale creative testing, strategy, and optimization without the manual grind."
+      }
+    ],
+    "timestamp": "2026-07-01T12:42:12.924382Z"
+  },
+  "site:linkedin.com/company/ companies scaling creative teams": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/scalingcreative",
+        "title": "LinkedInhttps://www.linkedin.com › company › scalingcreativeScaling Creative - LinkedIn",
+        "snippet": "Let Scaling Creative help you create content that captures attention and drives results. Connect with us to learn more about how we can help you grow your business."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scale-creative-group-llc",
+        "title": "LinkedInhttps://www.linkedin.com › company › scale-creative-group-llcScale - LinkedIn",
+        "snippet": "Our team is comprised of agency pros with decades of combined experience in the creative, technology, digital, and entrepreneurial spaces."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scalecreativellc",
+        "title": "LinkedInhttps://www.linkedin.com › company › scalecreativellcScaleCreative - LinkedIn",
+        "snippet": "We help marketers scale growth through high speed, low cost, and creative enablement. | ScaleCreative enables brands, companies, and agencies of all sizes to profitably scale their..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scaling-com",
+        "title": "LinkedInhttps://www.linkedin.com › company › scaling-comScaling.com - LinkedIn",
+        "snippet": "At Scaling.com, our work is driven by the people behind it — a team of operators, advisors, and builders committed to helping entrepreneurs achieve extraordinary growth."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scalable-ltd",
+        "title": "LinkedInhttps://www.linkedin.com › company › scalable-ltdScalable - LinkedIn",
+        "snippet": "About us Scalable is your always-on AI marketing team — built to help brands and agencies scale creative testing, strategy, and optimization without the manual grind."
+      }
+    ],
+    "timestamp": "2026-07-01T12:47:10.358701Z"
+  },
+  "site:linkedin.com/company/ companies scaling marketing efforts": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/scale-marketing-growth-lab/",
+        "title": "LinkedInhttps://www.linkedin.com › company › scale-marketing-growth-labScale Marketing Growth Lab - LinkedIn",
+        "snippet": "We specialize in scaling customer acquisition and driving growth for tech-driven businesses, CPG, and DTC brands through bespoke growth and performance marketing strategies."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scale-marketing",
+        "title": "LinkedInhttps://www.linkedin.com › company › scale-marketingScale Marketing - LinkedIn",
+        "snippet": "Scale is a marketing laboratory. We’re businessmen and entrepreneurs guided by 20+ years of marketing and business success yet grounded enough to stay agile in today’s dynamic marketing arena."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scale-my-marketing",
+        "title": "LinkedInhttps://www.linkedin.com › company › scale-my-marketingScale My Marketing - LinkedIn",
+        "snippet": "With Scale My Marketing, Mart supports companies with a B2B focus to accelerate growth by providing strategic consultancy services and hands-on support within the Go-to-market and commercial..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scaling-com",
+        "title": "LinkedInhttps://www.linkedin.com › company › scaling-comScaling.com - LinkedIn",
+        "snippet": "At Scaling.com, our work is driven by the people behind it — a team of operators, advisors, and builders committed to helping entrepreneurs achieve extraordinary growth."
+      },
+      {
+        "url": "https://www.linkedin.com/company/scale-marketing-strategy",
+        "title": "LinkedInhttps://www.linkedin.com › company › scale-marketing-strategyScale Marketing \u0026 Strategy - LinkedIn",
+        "snippet": "Most firms we work with have deep expertise but lack the marketing strategy, positioning, or systems to turn that into consistent growth."
+      }
+    ],
+    "timestamp": "2026-07-01T09:53:13.782781Z"
+  },
+  "site:linkedin.com/company/ companies seeking design ideation tools": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=Awr9_g7XCkVqMgIAuA9XNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ad",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.bing.com/aclick?ld=e89DQWW5rFcRGe5h0uzedt7TVUCUyuPjOIi2vm_bJqf8tN0dNan04x6jNiYPhrAP6yhV1NE75h9iDWktAoPIGvDLluwjEBtAzTulTwyejBWw8fK5PbVlhTRClrULSaZDXKshSNY6lC6r29nxlwqQtM8mh4eeiBaBARg9jjKJnb_i-eGdGdWSE0AjjEddx5_oM8EDePmOs9AYCL6CbyThAgfcWsHy4\u0026u=aHR0cHMlM2ElMmYlMmZpZGVhd2FrZS5jb20lMmYlM2Z1dG1fdGVybSUzZGlkZWF3YWtlJTI2dXRtX2NhbXBhaWduJTNkJTI2dXRtX3NvdXJjZSUzZGJpbmclMjZ1dG1fbWVkaXVtJTNkcHBjJTI2aHNhX2FjYyUzZDM4MjcwMzk0NzglMjZoc2FfY2FtJTNkNjAyMTcyOTE3JTI2aHNhX2dycCUzZDEzNDI1MDU0MDQ1OTY3NjMlMjZoc2FfYWQlM2QlMjZoc2Ffc3JjJTNkbyUyNmhzYV90Z3QlM2Rrd2QtMjMzNTcwNjI5NTEwMDYxMyUzYWxvYy05MCUyNmhzYV9rdyUzZGlkZWF3YWtlJTI2aHNhX210JTNkcCUyNmhzYV9uZXQlM2RhZHdvcmRzJTI2aHNhX3ZlciUzZDMlMjZtc2Nsa2lkJTNkOTBiYTFlZjg5NzVjMWQ0MjI2Nzc3NGJkOWQ4YjM3YWQ\u0026rlid=90ba1ef8975c1d42267774bd9d8b37ad",
+        "title": "Ideawakeideawake.comIdea \u0026 Innovation Management - IdeaWake Innovation Platform",
+        "snippet": "Get in Touch with Us to Find Out How We Can Help Grow Your Company's Business. Discover the 5% of Ideas that Will Drive 95% of New Business Results."
+      },
+      {
+        "url": "https://www.linkedin.com/company/ideation",
+        "title": "LinkedInhttps://www.linkedin.com › company › ideationIdeation Inc. - LinkedIn",
+        "snippet": "Ideation is a creative product design and development firm, specializing in technology, training, and program management services for civilian government agencies."
+      },
+      {
+        "url": "https://in.linkedin.com/company/pixel-propx",
+        "title": "Linkedinhttps://in.linkedin.com › company › pixel-propxPixel PropX Solutions | LinkedIn",
+        "snippet": "Founded with a focus on innovation and practical problem-solving, Pixel PropX Solutions delivers end-to-end digital solutions across web, mobile, and custom software development. From ideation and design to development and deployment, we build cleanly engineered, user-centric applications aligned with real business objectives."
+      },
+      {
+        "url": "https://www.linkedin.com/company/ideation-consultancy-inc/",
+        "title": "LinkedInhttps://www.linkedin.com › company › ideation-consultancy-incIdeation Consultancy, Inc. - LinkedIn",
+        "snippet": "As an idea-execution company, we collaborate with visionary leaders to identify unique opportunities, develop innovative solutions, and drive meaningful impact."
+      }
+    ],
+    "timestamp": "2026-07-01T12:40:56.018817Z"
+  },
+  "site:linkedin.com/company/ content creation agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:30.864717Z"
+  },
+  "site:linkedin.com/company/ content marketing": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:58.563068Z"
+  },
   "site:linkedin.com/company/ creative agencies": {
     "results": [
       {
@@ -1258,6 +1904,94 @@
       }
     ],
     "timestamp": "2026-07-01T09:03:06.550978Z"
+  },
+  "site:linkedin.com/company/ creative agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:48.822762Z"
+  },
+  "site:linkedin.com/company/ creative agency small business": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:34.021918Z"
+  },
+  "site:linkedin.com/company/ creative studio small business": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:01.920163Z"
+  },
+  "site:linkedin.com/company/ design agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:48.825641Z"
+  },
+  "site:linkedin.com/company/ design consultancy freelance": {
+    "results": null,
+    "timestamp": "2026-07-01T13:40:59.358908Z"
+  },
+  "site:linkedin.com/company/ digital agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:55.247696Z"
   },
   "site:linkedin.com/company/ digital marketing agencies": {
     "results": [
@@ -1289,6 +2023,192 @@
     ],
     "timestamp": "2026-07-01T09:02:50.496279Z"
   },
+  "site:linkedin.com/company/ digital marketing agency": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrOqqJbFEVqswIASHVXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://in.linkedin.com/company/digitalmarketingrajasthan",
+        "title": "Linkedinhttps://in.linkedin.com › company › digitalmarketingrajasthanDigital Marketing Rajasthan | LinkedIn",
+        "snippet": "(DMR) Digital Marketing Rajasthan is a leading Digital Marketing Agency based in Jaipur, India. Our core competencies are digital marketing \u0026 technology solutions."
+      },
+      {
+        "url": "https://in.linkedin.com/company/raw-digital-digital-marketing-company",
+        "title": "Linkedinhttps://in.linkedin.com › company › raw-digital-digitalRaw Digital Digital Marketing Company | LinkedIn",
+        "snippet": "Based in Jaipur, we specialize in SEO, Social Media Marketing, Performance Ads, Web \u0026 App Development, and Content Creation, delivering tailored strategies that drive measurable results."
+      },
+      {
+        "url": "https://in.linkedin.com/company/jaipur-digital-marketing",
+        "title": "Linkedinhttps://in.linkedin.com › company › jaipur-digital-marketingJaipur Digital Marketing | LinkedIn",
+        "snippet": "Jaipur Digital Marketing | 59 followers on LinkedIn. Best Digital Marketing Company in Jaipur for your Business. A data-driven digital marketing agency in Jaipur. | Helping You With..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/attrock---digital-marketing-company",
+        "title": "LinkedInhttps://www.linkedin.com › company › attrock---digitalAttrock - Digital Marketing Agency - LinkedIn",
+        "snippet": "Partner with Attrock - the results-driven digital marketing company that big brands like HubSpot, BigCommerce, GetResponse, IMH, ShaneBarker.com, and Semrush trust."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:32.463575Z"
+  },
+  "site:linkedin.com/company/ digital marketing agency small business": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:32.235455Z"
+  },
+  "site:linkedin.com/company/ durable": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:38.375249Z"
+  },
+  "site:linkedin.com/company/ e-commerce": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:57.109772Z"
+  },
+  "site:linkedin.com/company/ ecommerce marketing": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrOsmZMFEVqQQIAGPpXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://in.linkedin.com/company/gautamizeecommerce",
+        "title": "Linkedinhttps://in.linkedin.com › company › gautamizeGautamize.ecommerce | LinkedIn",
+        "snippet": "Gautamize.ecommerce Marketing Services Kota, Rajasthan 16 followers 🚀 #E-Commerce Growth Expert | 4+ Yrs 📈 Scaling Brands on #Amazon, #Flipkart \u0026 #Meesho 🎯 Driving Sales, #Growth \u0026 Long About us Gautamize Ecommerce Services has been helping businesses grow on leading marketplaces since 2022."
+      },
+      {
+        "url": "https://www.linkedin.com/company/focusecommerce/",
+        "title": "LinkedInhttps://www.linkedin.com › company › focusecommerceFocus Ecommerce \u0026 Marketing - LinkedIn",
+        "snippet": "About us We are a leading Full Service Ecommerce Agency helping brands and retailers with their eCommerce services is our speciality."
+      },
+      {
+        "url": "https://www.linkedin.com/company/ecommerce/",
+        "title": "LinkedInhttps://www.linkedin.com › company › ecommercee-Commerce | LinkedIn",
+        "snippet": "Our Services E-commerce Strategy \u0026 Planning: We'll help you define your online sales goals, identify your target market, and develop a comprehensive plan to achieve your vision."
+      },
+      {
+        "url": "https://www.linkedin.com/company/ecommerce-marketing-agency",
+        "title": "LinkedInhttps://www.linkedin.com › company › ecommerce-marketing-agencyEcommerce Marketing Agency LLC - LinkedIn",
+        "snippet": "Creating a strong and effective Digital Marketing strategy has what kept us consistent since 2007. We will grow your customer base, brand loyalty and your bottom line."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:17.516941Z"
+  },
+  "site:linkedin.com/company/ figma": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:22.828865Z"
+  },
+  "site:linkedin.com/company/ fotor": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrjYutwREVqSQIAkGlXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.linkedin.com/company/fotor.com",
+        "title": "LinkedInhttps://www.linkedin.com › company › fotorFotor - LinkedIn",
+        "snippet": "Fotor | All-in-One Photo Editing \u0026 AI Creation Platform Fotor is a leading all-in-one photo editing and design platform, combining powerful creative tools with cutting-edge AI technology."
+      },
+      {
+        "url": "https://www.linkedin.com/company/fotor",
+        "title": "LinkedInhttps://www.linkedin.com › company › fotorChengdu Everimaging Ltd - LinkedIn",
+        "snippet": "Our products are driven by research, grounded in experience and inspired by you, our customers. Based on requests and feedback from users we launched the Fotor brand in 2012."
+      },
+      {
+        "url": "https://www.linkedin.com/company/snappr",
+        "title": "LinkedInhttps://www.linkedin.com › company › snapprSnappr - LinkedIn",
+        "snippet": "Snappr | 15,324 followers on LinkedIn. 📸 The one-stop-shop for visual content creation. | Founded in 2016, Snappr is the one-stop-shop for visual content creation. From on-demand photoshoots ..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/behance-inc-",
+        "title": "LinkedInhttps://www.linkedin.com › company › behance-inc-Behance - LinkedIn",
+        "snippet": "Behance | 150,693 followers on LinkedIn. Helping creatives discover inspiration, share their work, find new opportunities, and earn more. | Behance is the leading platform to for creative ..."
+      }
+    ],
+    "timestamp": "2026-07-01T16:46:41.712251Z"
+  },
+  "site:linkedin.com/company/ framer": {
+    "results": null,
+    "timestamp": "2026-07-01T14:18:31.772691Z"
+  },
+  "site:linkedin.com/company/ freelance design platform": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:54.338864Z"
+  },
+  "site:linkedin.com/company/ freelance designer": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:57.63082Z"
+  },
+  "site:linkedin.com/company/ freelance designer platform": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:25.958527Z"
+  },
   "site:linkedin.com/company/ freelance designers": {
     "results": [
       {
@@ -1318,6 +2238,10 @@
       }
     ],
     "timestamp": "2026-07-01T09:02:15.600965Z"
+  },
+  "site:linkedin.com/company/ gamma": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:35.50895Z"
   },
   "site:linkedin.com/company/ graphic design agencies": {
     "results": [
@@ -1349,6 +2273,70 @@
     ],
     "timestamp": "2026-07-01T09:01:53.578157Z"
   },
+  "site:linkedin.com/company/ graphic design service small business": {
+    "results": null,
+    "timestamp": "2026-07-01T13:40:57.10376Z"
+  },
+  "site:linkedin.com/company/ graphic design studio": {
+    "results": [
+      {
+        "url": "https://in.linkedin.com/company/white-graphite-studio",
+        "title": "Linkedinhttps://in.linkedin.com › company › white-graphite-studioWhiteGraphite - LinkedIn",
+        "snippet": "Specialties graphic design, animation, motion graphics, videography, photography, exhibitis, website, and 3D Modelling"
+      },
+      {
+        "url": "https://www.linkedin.com/company/studio-0141-jaipur",
+        "title": "LinkedInhttps://www.linkedin.com › company › studio-0141-jaipurStudio 0141 Jaipur - LinkedIn",
+        "snippet": "About us Jaipur-based brand and graphic design studio specializing in branding, packaging, illustration, and custom wedding stationery."
+      },
+      {
+        "url": "https://in.linkedin.com/company/kks-design-studio",
+        "title": "Linkedinhttps://in.linkedin.com › company › kks-design-studioKK's Design Studio | LinkedIn",
+        "snippet": "KK's Design Studio | 6 followers on LinkedIn. KK’s design studio specializing in design craftmanship and creative use of digital technology."
+      },
+      {
+        "url": "https://www.linkedin.com/company/gdspro",
+        "title": "LinkedInhttps://www.linkedin.com › company › gdsproGraphic Design Studio - LinkedIn",
+        "snippet": "Gosling Design Studio (GDS) is the #1 creative service agency for B2B marketing professionals We work as an extension of your team, handling tasks with incredible efficiency and accuracy."
+      },
+      {
+        "url": "https://in.linkedin.com/company/koolstudios",
+        "title": "Linkedinhttps://in.linkedin.com › company › koolstudiosKOOL STUDIOS PVT. LTD. | LinkedIn",
+        "snippet": "Kool Studios is a leading Brand \u0026 Space Design consulting firm which focuses on developing ideas that help brands connect with their audiences in the most creative, engaging and inspirational..."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:30.947576Z"
+  },
+  "site:linkedin.com/company/ looka": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/looka",
+        "title": "LinkedInhttps://www.linkedin.com › company › lookaLooka - LinkedIn",
+        "snippet": "By advancing the power of artificial intelligence and machine learning, Looka (formerly Logojoy) is on a mission is to make design accessible and delightful for everyone."
+      },
+      {
+        "url": "https://www.linkedin.com/company/looka/about/",
+        "title": "LinkedInhttps://www.linkedin.com › company › lookaLinkedIn",
+        "snippet": "LinkedIn"
+      },
+      {
+        "url": "https://www.linkedin.com/company/getlookaresearch",
+        "title": "LinkedInhttps://www.linkedin.com › company › getlookaresearchLOOKA Research - LinkedIn",
+        "snippet": "LOOKA combines the speed of survey platforms, with the service quality of consulting firms. We have 150 trained surveyors who use a mobile app to reach the informal sector and their own..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/toloka",
+        "title": "LinkedInhttps://www.linkedin.com › company › tolokaToloka - LinkedIn",
+        "snippet": "Toloka is the global leader in human-powered data solutions for AI development. We help businesses harness human intelligence at scale to generate high-quality data that powers breakthrough AI ..."
+      },
+      {
+        "url": "https://jo.linkedin.com/company/looka-agency",
+        "title": "LinkedIn الأردنhttps://jo.linkedin.com › company › looka-agency‏Looka agency‏ | LinkedIn",
+        "snippet": "‏ Looka agency‏ | ‏١٥٠‏ من المتابعين على LinkedIn. ‏ An startup agency specializing in marketing, design, account protection, and technology services by Jordanian hands | Advertising Company‏"
+      }
+    ],
+    "timestamp": "2026-07-01T16:46:41.831331Z"
+  },
   "site:linkedin.com/company/ marketing agencies using AI": {
     "results": [
       {
@@ -1378,6 +2366,166 @@
       }
     ],
     "timestamp": "2026-07-01T09:02:05.202244Z"
+  },
+  "site:linkedin.com/company/ marketing agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:48.828756Z"
+  },
+  "site:linkedin.com/company/ marketing agency small business": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:52.119021Z"
+  },
+  "site:linkedin.com/company/ marketing technology startup": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=Awr98XgcGUVqWwIAcJhXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.linkedin.com/company/cubehqai",
+        "title": "LinkedInhttps://www.linkedin.com › company › cubehqaiCube - LinkedIn",
+        "snippet": "The future of AI-powered digital marketing. | Designed for growth-focused teams, Cube helps you acquire new customers and retain loyal ones through real-time intelligent automation, competitive..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/marketopia",
+        "title": "LinkedInhttps://www.linkedin.com › company › marketopiaMarketopia - LinkedIn",
+        "snippet": "Marketopia was founded to provide innovative and powerful marketing and sales solutions for the technology industry."
+      },
+      {
+        "url": "https://www.linkedin.com/company/stealth-startup-community",
+        "title": "LinkedInhttps://www.linkedin.com › company › stealth-startup-communityStealth Startup - LinkedIn",
+        "snippet": "Stealth Startup | 1,635,722 followers on LinkedIn. A network for entrepreneurs building in stealth. Submit your information here so investors can find you: harmonic.ai/get-discovered"
+      },
+      {
+        "url": "https://www.linkedin.com/company/stealthaistartup",
+        "title": "LinkedInhttps://www.linkedin.com › company › stealthaistartupStealth AI Startup - LinkedIn",
+        "snippet": "About us Stealth AI Startup is a private community for founders, researchers, and engineers building next-generation AI companies before public launch."
+      }
+    ],
+    "timestamp": "2026-07-01T13:41:49.759464Z"
+  },
+  "site:linkedin.com/company/ midjourney": {
+    "results": null,
+    "timestamp": "2026-07-01T14:18:10.790063Z"
+  },
+  "site:linkedin.com/company/ penpot": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:49.523578Z"
+  },
+  "site:linkedin.com/company/ product design": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:50.752081Z"
+  },
+  "site:linkedin.com/company/ product design agency": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=Awr93BhbFEVqRAIAaEZXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ad",
+        "snippet": ""
+      },
+      {
+        "url": "https://in.linkedin.com/company/appitron-solutions",
+        "title": "Linkedinhttps://in.linkedin.com › company › appitron-solutionsAppitron Solutions | LinkedIn",
+        "snippet": "Since its inception, we are the leading global product development and digital transformation agency that’s empowering disruptive startups and fortune companies in bridging the gap between..."
+      },
+      {
+        "url": "https://in.linkedin.com/company/thefenixlabs",
+        "title": "Linkedinhttps://in.linkedin.com › company › thefenixlabsTheFenixLabs | LinkedIn",
+        "snippet": "TheFenixLabs is a product innovation studio that helps early-stage founders build, launch, and validate high-impact Minimum Viable Products (MVPs). We work at the intersection of design,..."
+      },
+      {
+        "url": "https://in.linkedin.com/company/fraxus3d",
+        "title": "Linkedinhttps://in.linkedin.com › company › fraxus3dFraxus3d | LinkedIn",
+        "snippet": "Fraxus 3D is a company providing 3D modelling, 3D printing and product prototyping services. We have a team of experienced designers who can create 3D models and a wide variety of projects, from..."
+      },
+      {
+        "url": "https://vu.linkedin.com/company/aurigait",
+        "title": "LinkedIn Vanuatuhttps://vu.linkedin.com › company › aurigaitAuriga IT | LinkedIn",
+        "snippet": "Auriga IT | 18,398 followers on LinkedIn. Creating a better tomorrow together | Founded in 2010 by IIT Roorkee Alumnus, Auriga is trusted digital solution partner for Startups, Corporates, Government and Unicorns of the world. Auriga bring together design, technology and data capabilities to help organisation launch new businesses and drive transformation to grow and thrive in the digital age ..."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:32.135056Z"
+  },
+  "site:linkedin.com/company/ product design agency small": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:43.794983Z"
+  },
+  "site:linkedin.com/company/ product design consultancy": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:33.89885Z"
+  },
+  "site:linkedin.com/company/ small business": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:53.572592Z"
+  },
+  "site:linkedin.com/company/ small business design agency": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:54.161334Z"
   },
   "site:linkedin.com/company/ small business design tools": {
     "results": [
@@ -1409,6 +2557,190 @@
     ],
     "timestamp": "2026-07-01T09:00:57.275521Z"
   },
+  "site:linkedin.com/company/ social media agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:50.757058Z"
+  },
+  "site:linkedin.com/company/ social media management": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/social-media-management",
+        "title": "LinkedInhttps://www.linkedin.com › company › social-media-managementSocial Media Management - LinkedIn",
+        "snippet": "SMM Helps companies 'Go Social' with hands-on, one-on-one and small group training, customized social media and email marketing strategies and campaign management and consultation."
+      },
+      {
+        "url": "https://in.linkedin.com/company/sage-media-official",
+        "title": "Linkedinhttps://in.linkedin.com › company › sage-media-officialSage Media | LinkedIn",
+        "snippet": "At Sage Media, we're the digital wizards you've been looking for. Picture this: killer content, social media vibes that make you go \"wow,\" and marketing strategies that actually work."
+      },
+      {
+        "url": "https://in.linkedin.com/company/centista-media-agency",
+        "title": "Linkedinhttps://in.linkedin.com › company › centista-media-agencyCentista Media Agency | LinkedIn",
+        "snippet": "Centista Media Agency | 53 followers on LinkedIn. we don't just shoot we convert | We specialize in: • Social Media Management • Content Creation (Shoot + Edit) • Meta \u0026 Google Ads •..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/socialyn/",
+        "title": "LinkedInhttps://www.linkedin.com › company › socialynSOCIALYN - LinkedIn",
+        "snippet": "We help businesses grow with services that combine aesthetics and analytics: Social Media Management (SMM) Content Creation \u0026 Copywriting Graphic Design \u0026 Video Production Meta Ads \u0026..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/advanzomedia",
+        "title": "LinkedInhttps://www.linkedin.com › company › advanzomediaAdvanzomedia - LinkedIn",
+        "snippet": "At Advanzo Media, we empower brands and businesses in Jaipur (and beyond) with data-driven digital marketing solutions that deliver measurable growth and long-term impact. 🏆 Our Mission: To..."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:17.123265Z"
+  },
+  "site:linkedin.com/company/ social media marketing agency": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:25.960105Z"
+  },
+  "site:linkedin.com/company/ social media marketing agency small": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=Awr90nQcGUVqKAIACFZXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ad",
+        "snippet": ""
+      },
+      {
+        "url": "https://in.linkedin.com/company/centista-media-agency",
+        "title": "Linkedinhttps://in.linkedin.com › company › centista-media-agencyCentista Media Agency | LinkedIn",
+        "snippet": "We specialize in: • Social Media Management • Content Creation (Shoot + Edit) • Meta \u0026 Google Ads • Performance Marketing • CFO-grade Accounting Support for Businesses From local startups to..."
+      },
+      {
+        "url": "https://in.linkedin.com/company/raw-digital-digital-marketing-company",
+        "title": "Linkedinhttps://in.linkedin.com › company › raw-digital-digitalRaw Digital Digital Marketing Company | LinkedIn",
+        "snippet": "Based in Jaipur, we specialize in SEO, Social Media Marketing, Performance Ads, Web \u0026 App Development, and Content Creation, delivering tailored strategies that drive measurable results."
+      },
+      {
+        "url": "https://in.linkedin.com/company/sage-media-official",
+        "title": "Linkedinhttps://in.linkedin.com › company › sage-media-officialSage Media | LinkedIn",
+        "snippet": "At Sage Media, we're the digital wizards you've been looking for. Picture this: killer content, social media vibes that make you go \"wow,\" and marketing strategies that actually work."
+      },
+      {
+        "url": "https://in.linkedin.com/company/merabrandadvisor",
+        "title": "Linkedinhttps://in.linkedin.com › company › merabrandadvisorAdshastree | LinkedIn",
+        "snippet": "Our social media marketing agency MERA BRAND ADVISER is dedicated to helping businesses of all sizes increase their online presence and reach their target audience through effective social..."
+      }
+    ],
+    "timestamp": "2026-07-01T13:41:49.61323Z"
+  },
+  "site:linkedin.com/company/ squarespace": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:25.221234Z"
+  },
+  "site:linkedin.com/company/ startup": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:57.080134Z"
+  },
+  "site:linkedin.com/company/ startup marketing": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrjZeRMFEVqawIAuIxXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.linkedin.com/company/startup-marketing-company",
+        "title": "LinkedInhttps://www.linkedin.com › company › startup-marketing-companyStartup Marketing - LinkedIn",
+        "snippet": "Startup Marketing | 26,335 followers on LinkedIn. // Marketing Agency's operations are currently in private mode."
+      },
+      {
+        "url": "https://www.linkedin.com/company/the-startup-marketer",
+        "title": "LinkedInhttps://www.linkedin.com › company › the-startup-marketerThe StartUp Marketer - LinkedIn",
+        "snippet": "It fuses accelerator muscle and community wisdom to elevate your startup marketing skills and help you accelerate your startup’s trajectory."
+      },
+      {
+        "url": "https://www.linkedin.com/company/startups-marketing",
+        "title": "LinkedInhttps://www.linkedin.com › company › startups-marketingStartups Marketing - LinkedIn",
+        "snippet": "From local restaurants to international startups, we’ve worked across diverse industries to deliver real results that drive engagement, visibility, and growth."
+      },
+      {
+        "url": "https://www.linkedin.com/company/vixaura-studios",
+        "title": "LinkedInhttps://www.linkedin.com › company › vixaura-studiosVixAura Studios - LinkedIn",
+        "snippet": "We work with startups and growing businesses to turn ideas into strong digital brands. From content and design to web/app development and marketing, we handle everything end to end."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:17.323141Z"
+  },
+  "site:linkedin.com/company/ uizard": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrjJrxxREVqKwIAgEJXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ad",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.linkedin.com/company/uizard/",
+        "title": "LinkedInhttps://www.linkedin.com › company › uizardUizard by Miro Labs - LinkedIn",
+        "snippet": "Packed with time-saving smart features, Uizard empowers consultants, project managers, marketers, and students alike to design wireframes, mockups, and prototypes rapidly and collaboratively."
+      },
+      {
+        "url": "https://in.linkedin.com/company/uizard",
+        "title": "Linkedinhttps://in.linkedin.com › company › uizardUizard by Miro Labs | LinkedIn",
+        "snippet": "Uizard is the AI-powered product design platform for product teams. Turn ideas into design proposals and interactive prototypes in minutes and handoff to your development team with smart export..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/wandrstudio",
+        "title": "LinkedInhttps://www.linkedin.com › company › wandrstudioWANDR - LinkedIn",
+        "snippet": "WANDR is a Product Strategy and UX Design firm based in Los Angeles. We are an agile, international team of experts with vast experience united under one common goal: help your business succeed ..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/lazard",
+        "title": "LinkedInhttps://www.linkedin.com › company › lazardLazard - LinkedIn",
+        "snippet": "Lazard | 519,208 followers on LinkedIn. A global financial advisory and asset management firm, built over generations on a foundation of client service | Founded in 1848, Lazard is the preeminent ..."
+      }
+    ],
+    "timestamp": "2026-07-01T16:46:41.768575Z"
+  },
   "site:linkedin.com/company/ web design agencies": {
     "results": [
       {
@@ -1438,6 +2770,182 @@
       }
     ],
     "timestamp": "2026-07-01T09:02:26.096471Z"
+  },
+  "site:linkedin.com/company/ web design agency": {
+    "results": [
+      {
+        "url": "https://in.linkedin.com/company/webmindsoftechcom",
+        "title": "Linkedinhttps://in.linkedin.com › company › webmindsoftechcomWebmind Softech - India\u0026#39;s Top Jaipur Based Web Design ...",
+        "snippet": "We are a team of professional graphic designers, mobile app developers, web developers \u0026 digital marketing experts, with different specialties in the development industry."
+      },
+      {
+        "url": "https://www.linkedin.com/company/webdesigncompanyjaipur",
+        "title": "LinkedInhttps://www.linkedin.com › company › webdesigncompanyjaipurWeb Design Company Jaipur - LinkedIn",
+        "snippet": "We are Jaipur based Web design company and developing best websites like eCommerce, Blogging Website for Daily update, property and real estate, Jewellery company, Hotel website and Hotel ..."
+      },
+      {
+        "url": "https://in.linkedin.com/company/renderx-agency",
+        "title": "Linkedinhttps://in.linkedin.com › company › renderx-agencyRenderX Agency | LinkedIn",
+        "snippet": "About us Looking for a creative agency that can help your brand grow, look premium, and convert better? That is exactly what RenderX is built for. We work with startups, founders, personal..."
+      },
+      {
+        "url": "https://www.linkedin.com/company/webmindsoftech/",
+        "title": "LinkedInhttps://www.linkedin.com › company › webmindsoftechwckd's Top Jaipur Based Multinational Technology \u0026 Digital ...",
+        "snippet": "Located in jaipur, delhi.We were named as the India's best web designing company in Jaipur."
+      },
+      {
+        "url": "https://in.linkedin.com/company/esitez",
+        "title": "Linkedinhttps://in.linkedin.com › company › esitezeSites Network Web Design \u0026 Consulting | LinkedIn",
+        "snippet": "eSites Network is boutique full service digital agency and consultancy specializing in web development and brand design, optimization, marketing and technology consulting; combining..."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:32.180926Z"
+  },
+  "site:linkedin.com/company/ web design agency small business": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:43.790278Z"
+  },
+  "site:linkedin.com/company/ webflow": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:31.903985Z"
+  },
+  "site:linkedin.com/company/ wix": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:42.655028Z"
+  },
+  "site:linkedin.com/posts/ AI creative automation": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=Awrgw0RNDEVqhwIACNNXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ad",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.linkedin.com/posts/ali-nabil-765a0121_aiautomation-n8n-aiengineer-activity-7476203992730087424-pbGy",
+        "title": "LinkedInhttps://www.linkedin.com › posts › ali-nabil-765a0121_aiCreative AI Automation Requires Human Ingenuity - LinkedIn",
+        "snippet": "# The Creative Paradox of AI Automation Here's what most people get wrong about AI Automation Engineering: they think it's purely technical work. Logic. Code. Repeatable processes. The reality? It ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/oysters-studio_creative-automation-is-becoming-one-of-the-activity-7458149394706595840-Nzcs",
+        "title": "LinkedInhttps://www.linkedin.com › posts › oysters-studio_creativeCreative automation is becoming one of the defining trends of ...",
+        "snippet": "The challenge for brands is no longer simply adopting AI tools, it’s building structured workflows that can orchestrate creative production efficiently across the media ecosystem."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/smartmaxai_smartmaxai-creativeai-marketingautomation-activity-7404097676075585536-Ji8v",
+        "title": "LinkedInhttps://www.linkedin.com › posts › smartmaxai_smartmaxaiAI Amplifies Creative Talent with Automation - LinkedIn",
+        "snippet": "Today, let's look at how AI is becoming an incredible partner for creative professionals. Think about all the time you spend on repetitive tasks: drafting basic emails, resizing images, or ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/innervatecx_automatedworkflows-ai-creative-activity-7432447017282355200-He2w",
+        "title": "LinkedInhttps://www.linkedin.com › posts › innervatecx_automatedMaximize AI with Automation for Creative Operations - LinkedIn",
+        "snippet": "Set your marketing, creative and media teams from from operational bottlenecks, and start driving speed, consistency, and confidence in your execution."
+      }
+    ],
+    "timestamp": "2026-07-01T12:47:10.306062Z"
+  },
+  "site:linkedin.com/posts/ AI design agent": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:27.886027Z"
+  },
+  "site:linkedin.com/posts/ AI design generation": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:52.62751Z"
+  },
+  "site:linkedin.com/posts/ AI design generator for": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:04.110689Z"
+  },
+  "site:linkedin.com/posts/ AI design generator for marketing": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=Awr98JNMFEVqOgIAcJhXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.linkedin.com/posts/kleza-solutions_the-5-best-ai-image-generators-for-your-marketing-activity-7474114197694373888-WNWr",
+        "title": "LinkedInhttps://www.linkedin.com › posts › kleza-solutions_the-5AI Image Tools Transform Marketing with Faster Visuals and ...",
+        "snippet": "AI image tools are changing how marketing works in 2026. What once took days can now be created in minutes, giving brands more space to experiment and move faster. Key changes are: • Faster ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/myassetai_best-ai-content-generators-for-marketing-activity-7475154300982304769-IRHB",
+        "title": "LinkedInhttps://www.linkedin.com › posts › myassetai_best-ai-contentAI Content Generators Compared: Which One Fits Your Team?",
+        "snippet": "Not every AI content generator is trying to solve the same problem. Some help marketers create content faster. Some help with ideation. Some focus on workflow and scale. Comparing them side by ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/faimbdgroup_aiimagegeneration-aidesign-ai2026-activity-7420012583853752320-trJl",
+        "title": "LinkedInhttps://www.linkedin.com › posts › faimbdgroup_aiimageTop 10 AI Image Generators for Design \u0026 Marketing - LinkedIn",
+        "snippet": "The 10 best AI image generators in 2026 AI image generation has moved far beyond “cool visuals.” In 2026, it’s a core tool for design, marketing, branding, and content creation."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/nlai-empowering-intelligent-interaction-208b6827a_aiadgenerators-marketingai-adtech-activity-7345310283269140481-5Ehm",
+        "title": "LinkedInhttps://www.linkedin.com › posts › nlai-empowering\"7 AI Ad Generators for 2025: Transforming Advertising\"",
+        "snippet": "Enter AI-powered ad generators. These platforms are redefining how brands create, test, and optimize ads across digital channels."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:17.589112Z"
+  },
+  "site:linkedin.com/posts/ AI design specialist": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/germandleono_the-ai-design-engineer-the-most-exciting-activity-7476166658018021377-FMyb",
+        "title": "LinkedInhttps://www.linkedin.com › posts › germandleono_the-aiThe AI Design Engineer: The Most Exciting New Professional in ...",
+        "snippet": "🎓 Today is a milestone day at ELISAVA. We're celebrating the Final Presentations of the Master's in Human Interaction \u0026 AI, the third generation of students who have spent a year exploring the ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/rahulkarnekar_productdesign-aidesign-b2bsaas-activity-7476197197924188160-mrrI",
+        "title": "LinkedInhttps://www.linkedin.com › posts › rahulkarnekar_productDesigning for AI: Context Over Intelligence - LinkedIn",
+        "snippet": "Lead Product Designer | B2B SaaS Specialist | AI-native Enterprise Design | Design Systems · UX Audits · Complex Dashboards"
+      },
+      {
+        "url": "https://www.linkedin.com/posts/shresthapk_attention-all-creative-folks-rajeev-mehta-activity-7429415893576777728-Ntxg",
+        "title": "LinkedInhttps://www.linkedin.com › posts › shresthapk_attention-allAIxDesign Lab in Jaipur with Rajeev Mehta - LinkedIn",
+        "snippet": "If you want to Learn, AI shift from creative perspective, GenAI tools, Real world exposure to Product shoot, Video shoot etc. Please reach out, I will share the Full brochure."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/peoplepool_hiring-aispecialist-artificialintelligence-activity-7475082620347797504-DBuI",
+        "title": "LinkedInhttps://www.linkedin.com › posts › peoplepool_hiring-ai#hiring #aispecialist #artificialintelligence #llm - LinkedIn",
+        "snippet": "🚀 Our client is hiring | AI Specialist Are you passionate about building real-world AI solutions that transform businesses? We are looking for an AI Specialist with hands-on experience in ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/naikkrish_ai-artificialintelligence-careergrowth-activity-7451864013954514944-cJWe",
+        "title": "LinkedInhttps://www.linkedin.com › posts › naikkrish_ai-artificialAI Career Roles: Specialists, Generalists, and Builders",
+        "snippet": "Everyone is talking about AI… but very few understand where the real opportunities are."
+      }
+    ],
+    "timestamp": "2026-07-01T12:32:35.455036Z"
   },
   "site:linkedin.com/posts/ AI design tool": {
     "results": [
@@ -1529,6 +3037,10 @@
     ],
     "timestamp": "2026-07-01T09:10:57.637939Z"
   },
+  "site:linkedin.com/posts/ Canva alternative": {
+    "results": null,
+    "timestamp": "2026-07-01T14:17:47.045167Z"
+  },
   "site:linkedin.com/posts/ affordable design tool": {
     "results": [
       {
@@ -1558,6 +3070,40 @@
       }
     ],
     "timestamp": "2026-07-01T09:11:33.911666Z"
+  },
+  "site:linkedin.com/posts/ affordable design tool for": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:06.958801Z"
+  },
+  "site:linkedin.com/posts/ affordable design tools": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/abrahamifeakam_instructionaldesign-elearning-scormstack-activity-7475669313312686080-EOi6",
+        "title": "LinkedInhttps://www.linkedin.com › posts › abrahamifeakamBusting Instructional Design Myths with Affordable Tools like ...",
+        "snippet": "Myth-Busting Myth: \"You need an expensive tool to build professional e-learning courses.\" Truth: You need the right tool. There's a common misconception in the instructional design space that ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/moses-olatunji-9502b821b_5-ai-tools-every-nigerian-founder-needs-right-activity-7473273619075371008-CFwK",
+        "title": "LinkedInhttps://www.linkedin.com › posts › moses-olatunji-9502b821b5 Affordable AI Tools for Nigerian Founders to Build a Brand",
+        "snippet": "5 AI tools every Nigerian founder needs right now to build a brand without hiring an expensive agency. Save this. Share it with someone building something. 1. CLAUDE AI — Your brand strategist ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/createposiitive_free-vs-paid-ai-tools-which-ones-are-activity-7475876605718876162-6PV6",
+        "title": "LinkedInhttps://www.linkedin.com › posts › createposiitive_free-vsFree vs Paid AI Tools: Choosing the Right One for Your ...",
+        "snippet": "Free AI tools are impressive. Paid AI tools are powerful. But the real advantage comes from knowing when to use each. Over the past few months, I’ve tested dozens of AI tools across different ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/alexdihel_designtools-motiondesign-figma-activity-7476277704313487360-88tB",
+        "title": "LinkedInhttps://www.linkedin.com › posts › alexdihel_designtools#designtools #motiondesign #figma #designsystems #designops ...",
+        "snippet": "Adobe still owns broadcast, compositing, and serious VFX, but it is probably only a matter of time until free or more affordable tools will catch up. #DesignTools #MotionDesign #Figma # ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/riley-kellner-4331a1346_really-proud-of-what-my-team-accomplished-activity-7451341847307874304-PMRJ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › riley-kellner-4331a1346Really proud of what my team accomplished at North Carolina ...",
+        "snippet": "We set out to tackle the lack of affordable STEM and physics learning tools in North Carolina public schools, and we developed a low-cost 3D-printed STEM lab kit for the Brachistochrone Curve..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:39:44.180505Z"
   },
   "site:linkedin.com/posts/ budget-friendly design": {
     "results": [
@@ -1589,6 +3135,134 @@
     ],
     "timestamp": "2026-07-01T09:11:53.391592Z"
   },
+  "site:linkedin.com/posts/ creative automation lead": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/lead-nerve_creative-ideas-build-a-brand-but-consistent-activity-7395808584149684224-BK6l",
+        "title": "LinkedInhttps://www.linkedin.com › posts › lead-nerve_creative-ideasHow Creative Automation Boosts Brand Growth | Lead Nerve ...",
+        "snippet": "Creative ideas build a brand but consistent systems scale it. When automation takes care of delivery, follow ups, and daily workflows, your creativity stops getting buried under manual tasks."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/alejandra-romero-aleharome_were-hiring-im-looking-for-a-creative-activity-7477716487064039424-7zCi",
+        "title": "LinkedInhttps://www.linkedin.com › posts › alejandra-romeroWe're hiring! I'm looking for a Creative ... - LinkedIn",
+        "snippet": "🎮 We're hiring! I'm looking for a Creative Operations \u0026 Automation Lead to join our amazing in-house creative team at Scopely (Barcelona, hybrid). If you're passionate about AI, automation, and ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/fahimjilani_aiautomation-emailautomation-leadgeneration-activity-7475797706356129792-zSHW",
+        "title": "LinkedInhttps://www.linkedin.com › posts › fahimjilani_aiautomationAutomate Outreach and Scale Lead Generation with AI",
+        "snippet": "If you're looking to automate your outreach, generate more qualified conversations, and build a scalable lead generation system, let's connect."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/fahimjilani_aiautomation-emailautomation-leadgeneration-activity-7474456370956791808-kM3t",
+        "title": "LinkedInhttps://www.linkedin.com › posts › fahimjilani_aiautomationAutomate Outreach for Predictable Business Growth | Fahim ...",
+        "snippet": "Most businesses don't have a lead problem. They have a consistency problem. One week they send outreach. The next week they're busy. Follow-ups get delayed. Conversations go cold. Opportunities ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/creatopy_6-challenges-of-creative-automation-and-activity-7283146118434017281-Ythq",
+        "title": "LinkedInhttps://www.linkedin.com › posts › creatopy_6-challenges-of6 Challenges of Creative Automation (and How to Solve Them ...",
+        "snippet": "That’s why we’re here to help you start the year strong! Our talented Derya Yildirim breaks down the 6 key challenges of creative automation and—more importantly—shares how to overcome them."
+      }
+    ],
+    "timestamp": "2026-07-01T12:34:00.67335Z"
+  },
+  "site:linkedin.com/posts/ creative block": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:53.440589Z"
+  },
+  "site:linkedin.com/posts/ creative block AI design": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:27.851513Z"
+  },
+  "site:linkedin.com/posts/ creative block design tool": {
+    "results": null,
+    "timestamp": "2026-07-01T13:41:04.91609Z"
+  },
+  "site:linkedin.com/posts/ cutting creative expenses": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/jeremy-greene-b7654328_heres-how-id-cut-expenses-and-waste-in-activity-7408159253896654848-uEUx",
+        "title": "LinkedInhttps://www.linkedin.com › posts › jeremy-greene-b7654328Cutting Creative Waste: 5 Key Areas to Target - LinkedIn",
+        "snippet": "Here’s how I’d cut expenses and waste in a creative operation immediately: Don’t start with headcount I’d start upstream where most of the money is lost in these 5 BIG areas. #1 - The ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/slava-finkeviz_what-if-cutting-your-creative-strategy-costs-activity-7437042354219556864-lM_g",
+        "title": "LinkedInhttps://www.linkedin.com › posts › slava-finkeviz_what-ifCut Creative Costs by 70% with Autonomous Strategy - LinkedIn",
+        "snippet": "What if cutting your creative strategy costs by 70% didn't mean sacrificing quality—just rethinking the model?"
+      },
+      {
+        "url": "https://www.linkedin.com/posts/michelle-roshanzamir-15a3b617_the-constant-pressure-to-do-more-with-activity-7378825262056030209-pJ6Z",
+        "title": "LinkedInhttps://www.linkedin.com › posts › michelle-roshanzamir-15a3Why cutting \"extra\" expenses can harm your nonprofit or ...",
+        "snippet": "It’s one of the biggest challenges I see with creative founders and nonprofit leaders - especially when budgets tighten. And when that happens, it’s tempting to slash anything that feels ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/brian-sung-9374552a6_cmo-generativeai-creativestrategy-activity-7420404678917582848-qC5a",
+        "title": "LinkedInhttps://www.linkedin.com › posts › brian-sung-9374552a6_cmoCutting Creative Costs with AI-Generated Visuals | Brian Sung ...",
+        "snippet": "I cut production costs by over 80% in a single cycle. Using AI tools anyone can access. Most companies still burn money on large creative teams and slow production pipelines. Weeks of work."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/adamtaylorl_client-came-to-us-spending-200kmo-on-meta-activity-7475482992245915648-qQ6i",
+        "title": "LinkedInhttps://www.linkedin.com › posts › adamtaylorl_client-cameCut Creative Waste with a 45-Minute Audit - LinkedIn",
+        "snippet": "Client came to us spending $200K/mo on Meta. They had a talented Creative Strategist, but absolutely zero feedback loop. They were optimizing for raw volume, churning out videos, and starting from ..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:43:30.536443Z"
+  },
+  "site:linkedin.com/posts/ design automation": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:52.654509Z"
+  },
+  "site:linkedin.com/posts/ design bottleneck": {
+    "results": null,
+    "timestamp": "2026-07-01T14:18:25.173079Z"
+  },
   "site:linkedin.com/posts/ design iteration": {
     "results": [
       {
@@ -1618,6 +3292,66 @@
       }
     ],
     "timestamp": "2026-07-01T09:12:49.973573Z"
+  },
+  "site:linkedin.com/posts/ expanding creative team": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/keith-amen-4320165_were-expanding-our-creative-team-if-you-activity-7391324063899705344-AFT7",
+        "title": "LinkedInhttps://www.linkedin.com › posts › keith-amen-4320165_wereWe’re expanding our creative team! If you thrive on ...",
+        "snippet": "Exciting news — we’re growing our team! Zinc USA is looking for a Graphic Designer who’s ready to collaborate, create, and make an impact. Know a talented designer who’d be a great fit?"
+      },
+      {
+        "url": "https://www.linkedin.com/posts/xminds-creative-agency_were-expanding-our-creative-team-if-you-activity-7436672759931281408-HihD?rcm=ACoAAEgVQF8B51a1m7BmR55N2bMxTerD2CCUDDE",
+        "title": "LinkedInhttps://www.linkedin.com › posts › xminds-creative-agencyWe’re expanding our creative team. If you’re passionate about ...",
+        "snippet": "We’re expanding our creative team. If you’re passionate about storytelling, visuals, and building strong digital presence, we’re currently hiring for the following roles: • Social Media ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/hagardsoliman_were-expanding-the-creative-team-at-bam-activity-7438278142554935296-DA7C",
+        "title": "LinkedInhttps://www.linkedin.com › posts › hagardsoliman_wereWe’re expanding the creative team at BAM! I’m looking for Mid ...",
+        "snippet": "If we’ve worked together or just get each other’s creative standards, I want to hear about who you’re vouching for through their strong agency background, portfolio and creative vision."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/whitneyheaden_were-expanding-our-creative-strategy-teams-activity-7447678674964787200-BZzg",
+        "title": "LinkedInhttps://www.linkedin.com › posts › whitneyheaden_wereWe're expanding our creative + strategy teams! If you're ...",
+        "snippet": "NYC preferred. —— both roles: you'll work across concept and execution, collaborate closely with a small tight-knit team, and bring your full cultural perspective to everything we build. this..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/amr-elsyoufi-94179b139_were-hiring-senior-creative-mwg-advertising-activity-7477014593265963009-eE-n",
+        "title": "LinkedInhttps://www.linkedin.com › posts › amr-elsyoufi-94179b139*We’re Hiring: Senior Creative* MWG Advertising Agency is ...",
+        "snippet": "*We’re Hiring: Senior Creative* MWG Advertising Agency is expanding its creative team! We are looking for a passionate and trend-savvy Content Creator who can transform ideas into engaging ..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:31:12.101452Z"
+  },
+  "site:linkedin.com/posts/ expanding design team": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/ukws-ltd_as-our-design-team-continues-to-grow-we-activity-7477284744297275392-JQ2s",
+        "title": "LinkedInhttps://www.linkedin.com › posts › ukws-ltd_as-our-designAs our Design team continues to grow, we are pleased to ...",
+        "snippet": "Amy brings with her over 20 years of experience in the construction industry, together with a degree in Architecture, adding a wealth of knowledge and expertise to our expanding Design team."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/emir-karabeg-53ab52196_were-expanding-our-designproduct-team-activity-7477909579285024768-yU4w",
+        "title": "LinkedInhttps://www.linkedin.com › posts › emir-karabeg-53ab52196We're expanding our design/product team. If you're looking ...",
+        "snippet": "We're expanding our design/product team. If you're looking for complete ownership over your work while building alongside one of the fastest growing teams in SF, DM me."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/gabriela-llanes-12528a157_eliseai-is-expanding-our-design-team-activity-7358219610619322370-ctOQ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › gabriela-llanes-12528a157EliseAI is expanding our Design Team! Join a small, ambitious ...",
+        "snippet": "From evolving our visual language to designing seamless experiences across brand, product, marketing and education – design at EliseAI defines how our AI shows up in the world: intentional ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/akshay-waghela-a20356120_expanding-the-design-team-for-trilok-at-collective-activity-7465653373011288064-mn03",
+        "title": "LinkedInhttps://www.linkedin.com › posts › akshay-waghela-a20356120Expanding the design team for Trilok at Collective Artists ...",
+        "snippet": "Expanding the design team for Trilok at Collective Artists Network. 🎶🎨 Looking for a Graphic Designer who’s deeply plugged into music, fashion, internet culture, visual storytelling \u0026 AI ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/christina-pimenta-39bb2855_we-are-expanding-the-team-again-there-are-activity-7429507549181239296-jwdj",
+        "title": "LinkedInhttps://www.linkedin.com › posts › christina-pimenta-39bbWe are expanding the team again! There are several openings ...",
+        "snippet": "Please check out some of our current openings. We are looking to add team members across the U.S. to our design, permitting and construction groups. Come join the fun 🤩"
+      }
+    ],
+    "timestamp": "2026-07-01T12:42:07.218353Z"
   },
   "site:linkedin.com/posts/ faster design workflow": {
     "results": [
@@ -1649,6 +3383,66 @@
     ],
     "timestamp": "2026-07-01T09:12:11.16646Z"
   },
+  "site:linkedin.com/posts/ growing design operations": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/jonfukuda_mapping-the-future-of-design-operations-activity-7187248354727223296-F049",
+        "title": "LinkedInhttps://www.linkedin.com › posts › jonfukuda_mapping-theMapping the Future of Design Operations | Jon Fukuda - LinkedIn",
+        "snippet": "This event also served to kick off the DesignOps Summit CFP (Call for Proposals) Here's an overview of what we discussed: 💥 The Strategic Impact of DesignOps: Beyond just support, DesignOps..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/lbeyers_design-operations-in-enterprise-organizations-activity-7064295846921580546-9rhZ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › lbeyers_design-operationsDesign Operations in Enterprise Organizations with Red Dolan ...",
+        "snippet": "Listen in on our DesignOps Lead, Red Dolan, give us the inside scoop on running successful Design Operations at scale here at VMware. #UX #ProductDesign #B2BDesign #Podcast #Designoperations"
+      },
+      {
+        "url": "https://www.linkedin.com/posts/architectural-digest-adpro_learn-how-to-maximize-your-business-operations-activity-7476318389657841664-hiIh",
+        "title": "LinkedInhttps://www.linkedin.com › posts › architectural-digestLearn how to maximize your business operations in the fourth ...",
+        "snippet": "Learn how to maximize your business operations in the fourth and final week of AD PRO’s Grow Your Business Month this July. Join senior editor Mel Studach on July 29 at 1p.m."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/higher-design-llc_operationsstrategy-smallbusiness-fractionalcoo-activity-7475896751032549376-2_br",
+        "title": "LinkedInhttps://www.linkedin.com › posts › higher-design-llc5 Signs You Need Fractional Operations Support - LinkedIn",
+        "snippet": "Feeling stretched thin running operations and strategy? Here are five clear signals it’s time for fractional strategic operations support — and how Higher Design helps fix them. 1) Missed ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/hs-creative-operations_design-operations-london-2025-activity-7247893355962011648-VPzf",
+        "title": "LinkedInhttps://www.linkedin.com › posts › hs-creative-operationsDesign Operations London 2025 | HS Creative Operations - LinkedIn",
+        "snippet": "Explore the future of DesignOps with sessions on AI-powered solutions, scaling design teams, leadership strategies, and more."
+      }
+    ],
+    "timestamp": "2026-07-01T12:42:12.746824Z"
+  },
+  "site:linkedin.com/posts/ hiring AI designer": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrOqYzWCkVqXwIAoJBXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.bing.com/aclick?ld=e8x9Xugv-lUBtTCc2AUfmKyTVUCUxwlAbcRC3qZyzce8u6Y4jsvMfC1eF8owwUq296SHOipHmSE0xOS-yKri9-N-awO61yW-yCiRFXPJ3TDihFYDW9qgxwilsQh76cEMEuUmvOz8r1BanrrpMtHGCxh3CSJiFprVX0fg_PKfVQFqPZkSXSQczIXkLKNhRsVWvJerKrJ1vLlM3lRIjQ9zOf1yvsT0c\u0026u=aHR0cHMlM2ElMmYlMmZvYnJhLmNvJTJmaGlyZSUyZiUzZmNhbXBhaWduJTNkYmluZyUyNnBhaWQlM2R0cnVlJTI2dXRtX3NvdXJjZSUzZGJpbmclMjZ1dG1fbWVkaXVtJTNkY3BjJTI2dXRtX2NhbXBhaWduJTNkcmVjcnVpdGVyX3Rvb2xzJTI2dXRtX3Rlcm0lM2RhaSUyNTIwcmVjcnVpdGluZyUyNTIwdG9vbCUyNnV0bV9jYW1wYWlnbiUzZFJlY3J1aXRlciUyYlRvb2xzJTJiLSUyYlNlYXJjaCUyNnV0bV9zb3VyY2UlM2RiaW5nJTI2dXRtX21lZGl1bSUzZHBwYyUyNnV0bV9pZCUzZDUyNDM1MzkwOCUyNmhzYV9hY2MlM2QxMTMwMDY2Mjk4JTI2aHNhX2NhbSUzZDIzNzQ1OTA4MzkxJTI2aHNhX2dycCUzZDEzMjE2MTU5MDM0Njg4MDglMjZoc2FfYWQlM2QlMjZoc2Ffc3JjJTNkbyUyNmhzYV90Z3QlM2Rrd2QtODI2MDI3NDE0MTUxMDQlM2Fsb2MtOTAlMjZoc2Ffa3clM2RhaSUyNTIwcmVjcnVpdGluZyUyNTIwdG9vbCUyNmhzYV9tdCUzZHAlMjZoc2FfbmV0JTNkYWR3b3JkcyUyNmhzYV92ZXIlM2QzJTI2bXNjbGtpZCUzZDY5ODI1MGY0MGI3MTExNTVmYTBkM2FiMTAxYTc2MDY2\u0026rlid=698250f40b711155fa0d3ab101a76066",
+        "title": "obra.coobra.coRecruit Smarter With AI - AI-Powered Candidate Search",
+        "snippet": "Find verified contact data instantly. Faster and cheaper than LinkedIn Recruiter. Stop waiting for fake applicants. Source real candidates directly with AI. Free to use."
+      },
+      {
+        "url": "https://www.bing.com/aclick?ld=e83mrw9T8LmE5PvBE2YRmY9zVUCUz7FnSMI9Iq3ft1sPkcpq8nBI_V5VU-ABixicq3GwyOw7DtR-Q31NQXGZgMhh2oeG8lgteKmx0MA9nSpWwsNVTsEZfGGiVcwajhekpuLSSNu-ySC0kbkCWsvkeWxB8eV4IQwmKU1oAtAbjgKDkSzM4AWbwluVgiL4C30sH_kDEqHNDkeS2P6SI-12df1xwZEoM\u0026u=aHR0cHMlM2ElMmYlMmZqb2JoaXJlLmFpJTJmZiUyZnVzLXdvcmstYWRhcHRpb24tYiUzZnV0bV9zb3VyY2UlM2Rtc2FkcyUyNnV0bV9tZWRpdW0lM2RjcGMlMjZ1dG1fY2FtcGFpZ24lM2RjaWQlN2M1MjM5MjM3NjAlN2NhaWQlN2M4Mjg3NjEwODQzNzA4OSUyNnV0bV9jb250ZW50JTNkZ2lkJTdjMTMyNjAxMzc4MTI5NjYwNCU3Y3BociU3Y2t3ZC04Mjg3NzQxOTQ3ODkzNCUzYWxvYy05MCU3Y2R2YyU3Y2MlN2NtY2glN2NwJTdjc3JjJTdjbyU3Y3JlZyU3YzE0OTc3MiU3Y3JpbiU3YyUyNm1zY2xraWQlM2RlYzJhZDI2ZmI3ZjgxMWNkNzA1Y2I4MmFiZDJlZWQ0YyUyNnV0bV90ZXJtJTNkam9icyUyNTIwaGlyZSUyNTIwYWk\u0026rlid=ec2ad26fb7f811cd705cb82abd2eed4c",
+        "title": "JobHire.AIjobhire.ai· DealJobs hire ai - Auto-Apply to Jobs with AI - One Click Apply",
+        "snippet": "JobHire.AI: Automate your job search—our AI finds and applies for relevant roles. Streamline your job search and find your next role faster with JobHire.AI's advanced tools"
+      },
+      {
+        "url": "https://www.linkedin.com/posts/sarangofficial_uiux-uxdesign-hiring-activity-7476977706602180608-8dk0",
+        "title": "LinkedInhttps://www.linkedin.com › posts › sarangofficial_uiux-uxUI/UX Hiring: AI Skills vs Design Decisions - LinkedIn",
+        "snippet": "Good design still needs research, UX thinking, creativity, and problem-solving. If you're hiring designers with AI skills, judge them by their design decisions, not by assuming AI did all the work."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/redshift-recruiting-llc_ai-art-in-creative-portfolios-how-hiring-activity-7382159077365260289-O6BS",
+        "title": "LinkedInhttps://www.linkedin.com › posts › redshift-recruiting-llcHiring a designer: How to spot AI-generated portfolios - LinkedIn",
+        "snippet": "But was it created by the candidate… or by an AI image generator? 🤖 For employers, that raises some tricky questions: 👉 How do you know if the candidate really has the skills you need ..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:40:54.916936Z"
+  },
   "site:linkedin.com/posts/ hiring UI designer": {
     "results": [
       {
@@ -1678,6 +3472,36 @@
       }
     ],
     "timestamp": "2026-07-01T09:04:35.271155Z"
+  },
+  "site:linkedin.com/posts/ hiring creative automation specialist": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/activity-7475128507161894912-Q7Fc",
+        "title": "LinkedInhttps://www.linkedin.com › posts › activity#hiring #internship #aijobs #jaipurjobs #techintern # ...",
+        "snippet": "Now, we need a creative and tech-savvy intern to help us build the future of automation. What you will do: • Create automation bots. • Train and work with AI Agents."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/activity-7453488300574580736-ukht",
+        "title": "LinkedInhttps://www.linkedin.com › posts › activityNew opportunities across sports, media and entertainment ...",
+        "snippet": "New opportunities across sports, media and entertainment: ️The Atlanta Hawks are hiring a Creative Automation \u0026 Production Specialist to support marketing campaigns and brand initiatives..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/ma-carmela-servando-730471338_%F0%9D%91%AF%F0%9D%91%B0%F0%9D%91%B9%F0%9D%91%B0%F0%9D%91%B5%F0%9D%91%AE-%F0%9D%90%80%F0%9D%90%88-%F0%9D%90%82%F0%9D%90%AB%F0%9D%90%9E%F0%9D%90%9A%F0%9D%90%AD%F0%9D%90%A2%F0%9D%90%AF%F0%9D%90%9E-activity-7469596582661750784-LU61",
+        "title": "LinkedInhttps://www.linkedin.com › posts › ma-carmela-servando𝑯𝑰𝑹𝑰𝑵𝑮 𝐀𝐈 𝐂𝐫𝐞𝐚𝐭𝐢𝐯𝐞 \u0026 𝐓𝐞𝐜𝐡𝐧𝐨𝐥𝐨𝐠𝐲 𝐒𝐩𝐞...",
+        "snippet": "This is a hybrid creative and technical role suited to someone who is passionate about emerging AI technologies and can translate them into practical solutions that improve client outcomes ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/nareshrao-_were-hiring-were-a-small-but-fast-growing-activity-7373327686267691009-lZ0L",
+        "title": "LinkedInhttps://www.linkedin.com › posts › nareshrao-_were-hiringWe’re Hiring! We’re a small but fast-growing company in ...",
+        "snippet": "We’re a small but fast-growing company in Jaipur, Rajasthan, looking to expand our team. If you're creative, driven, and eager to make an impact, we want you onboard."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/reena-yadavglitch_were-hiring-creative-digital-minds-activity-7388434210170089472-0X5H",
+        "title": "LinkedInhttps://www.linkedin.com › posts › reena-yadavglitch_wereWe’re Hiring – Creative \u0026 Digital Minds at GlitchProbe ...",
+        "snippet": "We’re looking for creative, passionate, and self-driven people who can help us grow our brand presence online — and also build engaging Instagram/YouTube pages that can generate organic reach ..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:40:54.682111Z"
   },
   "site:linkedin.com/posts/ hiring creative director": {
     "results": [
@@ -1709,6 +3533,26 @@
     ],
     "timestamp": "2026-07-01T09:05:54.73763Z"
   },
+  "site:linkedin.com/posts/ hiring freelance designer": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:25.956156Z"
+  },
   "site:linkedin.com/posts/ hiring graphic designer": {
     "results": [
       {
@@ -1738,6 +3582,66 @@
       }
     ],
     "timestamp": "2026-07-01T09:03:28.428689Z"
+  },
+  "site:linkedin.com/posts/ hiring marketing designer": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/dinesh-punjabi-39312a209_hiring-nowhiring-marketingdesigner-activity-7475778816905330688-faAJ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › dinesh-punjabi-39312a209#hiring #nowhiring #marketingdesigner #webflow # ... - LinkedIn",
+        "snippet": "We're Hiring | Marketing Designer \u0026 Webflow Specialist Are you passionate about creating stunning visual experiences and building engaging websites? We're looking for a talented Marketing Designer ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/sigalbareket_we-are-hiring-a-marketing-designer-activity-7422380687132897280-0rLN",
+        "title": "LinkedInhttps://www.linkedin.com › posts › sigalbareket_we-areWe are hiring a Marketing Designer ️ Breezy is an AI ...",
+        "snippet": "Design is not decoration at Breezy. It’s a core part of how we signal quality, clarity, and credibility. Email me at careers@breezy.com"
+      },
+      {
+        "url": "https://www.linkedin.com/posts/jagrati-mahawar-1b4896270_hiring-marketingexecutive-digitalmarketing-activity-7474810776638095361-mnhj",
+        "title": "LinkedInhttps://www.linkedin.com › posts › jagrati-mahawar-1b4896270#hiring #marketingexecutive #digitalmarketing #emailmarketing ...",
+        "snippet": "🚀 We're Hiring: Marketing Executive 📍 Location: Jaipur, Rajasthan 💼 Experience: 4–5 Years 🎓 Qualification: MBA in Marketing (Preferred) Are you a self-driven marketing professional ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/erinbrobertson_hiring-freelancedesigner-marketingdesign-activity-7435375878076944385-NUCc",
+        "title": "LinkedInhttps://www.linkedin.com › posts › erinbrobertson_hiring#hiring #freelancedesigner #marketingdesign #paidsocial # ...",
+        "snippet": "What you'd be doing: → Email campaigns, social ads, and general marketing design → Working hand-in-hand with our marketer on both strategy and execution → Moving fast in a startup ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/urja-rohilla-2054661b0_hiring-marketingcareers-creativecareers-activity-7446413843829882881-HuXk",
+        "title": "LinkedInhttps://www.linkedin.com › posts › urja-rohilla-2054661b0#hiring #marketingcareers #creativecareers #nowhiring # ...",
+        "snippet": "From Beauty and F\u0026B to Hospitality and Consumer brands, we’re looking for talented professionals across Marketing, Brand, Social Media, Content, and Design roles at various experience levels ..."
+      }
+    ],
+    "timestamp": "2026-07-01T11:28:45.398405Z"
+  },
+  "site:linkedin.com/posts/ launching AI product": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=Awr93BjWCkVqRAIA2F1XNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.bing.com/aclick?ld=e8Il7H9In5X0leFu8z_A7coTVUCUxC1onQ7i4n3VkiGiZAjC02R3hczwg9lIfTAA9J5-WxilkmLRQZwnzsEOxwNllqiHU19fcLEe3YBvMMvSlRyyS8Dh3YSBn-3mruhgnNIhTDlXB4SNGlBUt5v8qxqPdr1GDeyP1ExpO4XCnnzAzldmOvdWJ6qYzAFcoOljXrtSQ8BXIc-bU1d7DEz50kaDO64i0\u0026u=aHR0cHMlM2ElMmYlMmZwaXhlbC5ldmVyZXN0dGVjaC5uZXQlMmY0NDIyJTJmY3ElM2Zldl9zaWQlM2QxMCUyNmV2X2xuJTNkc3RhcnR1cCUyNTIwYXJ0aWZpY2lhbCUyNTIwaW50ZWxsaWdlbmNlJTI2ZXZfbHR4JTNkJTI2ZXZfbHglM2Rrd2QtNzEyNjI5NTU2MTE1MDUlM2Fsb2MtOTAlMjZldl9jcnglM2Q3MTI2MjM4NDY1MTcyMCUyNmV2X210JTNkcCUyNmV2X2R2YyUzZGMlMjZldl9waHklM2QxNDk3NzIlMjZldl9sb2MlM2QlMjZldl9jeCUzZDQ4Nzk2ODgwOSUyNmV2X2F4JTNkMTE0MDE5NTQ0MDY0OTkyMyUyNmV2X2V4JTNkJTI2ZXZfZWZpZCUzZGZhNjYxN2MxMGY2MjE3NDk1NjY5N2Q4NDA1YjRmYTA5JTNhRyUzYXMlMjZ1cmwlM2RodHRwcyUyNTNBJTI1MkYlMjUyRmF3cy5hbWF6b24uY29tJTI1MkZzdGFydHVwcyUyNTNGdHJrJTI1M0Q3OGY3ZjFmYi02NTRmLTQ2MDctYmMxMi04MGM3NjIzOTgzYzElMjUyNnNjX2NoYW5uZWwlMjUzRHBzJTI1MjZ0cmslMjUzRDc4ZjdmMWZiLTY1NGYtNDYwNy1iYzEyLTgwYzc2MjM5ODNjMSUyNTI2ZWZfaWQlMjUzRCUyNTNBRyUyNTNBcyUyNTI2c19rd2NpZCUyNTNEQUwhNDQyMiEzISFwISFvISFzdGFydHVwJTI1MjUyMGFydGlmaWNpYWwlMjUyNTIwaW50ZWxsaWdlbmNlITQ4Nzk2ODgwOSExMTQwMTk1NDQwNjQ5OTIzJTI2bXNjbGtpZCUzZGZhNjYxN2MxMGY2MjE3NDk1NjY5N2Q4NDA1YjRmYTA5\u0026rlid=fa6617c10f62174956697d8405b4fa09",
+        "title": "Amazon Web Servicesaws.amazon.comLaunch Your Startup on AWS - Build Your Startup",
+        "snippet": "aws.amazon.com has been visited by 1M+ users in the past month"
+      },
+      {
+        "url": "https://www.bing.com/aclick?ld=e8yQTWdT7J5GvaPp-lnK1PIzVUCUyt2C8W8p7payt2YeRG6r0FztO_1MQ1dM2ROM1jqd7gLfMxYowQ9sKiCHyVgang5OIuba3KaTPGexUMlAd-GMpSd7UTS4CQhrWvCGhs3RwdwLbEOUBEoAfSH4twIKjmGCuNK7TzmyhmXUZATX_fnKFsojFiK-TgoSsyGE3ykhn2eTNMjZfQTdwWnJh8sosQFKk\u0026u=aHR0cHMlM2ElMmYlMmZtb25pdG9yLmNsaWNrY2Vhc2UuY29tJTJmdHJhY2tlciUyZnRyYWNrZXIuYXNweCUzZmlkJTNkOWVxZXNUN3pRZEVzRjAlMjZhZHBvcyUzZCUyNmxvY3BoaXNpY2FsJTNkMTQ5NzcyJTI2bG9jaW50ZXJlc3QlM2QlMjZhZGdycCUzZDEzMDczMjA1NzE0NDcxNDclMjZrdyUzZGFpJTI1MjBmb3IlMjUyMHByb2R1Y3QlMjZudyUzZG8lMjZ1cmwlM2RodHRwcyUyNTNBJTI1MkYlMjUyRmluc2lnaHRzb2Z0d2FyZS5jb20lMjUyRnNpbWJhLWludGVsbGlnZW5jZSUyNTJGJTI1M0Z1dG1fc291cmNlJTI1M0RiaW5nJTI1MjZ1dG1fbWVkaXVtJTI1M0RjcGMlMjUyNnV0bV9jYW1wYWlnbiUyNTNEQklOLURpcmVjdC1TaW1iYS1JbnRlbGxpZ2VuY2UtTkEtTU9GVV81NTU2NTE1MDUlMjUyNnV0bV9jb250ZW50JTI1M0RTRUEtRGlyZWN0LVNpbWJhLUludGVsbGlnZW5jZS1PRU0lMjUyNTI2U3RydWN0dXJlZC1EYXRhLU1PRlVfMTMwNzMyMDU3MTQ0NzE0NyUyNTI2dXRtX3Rlcm0lMjUzRGFpJTI1MjUyMGZvciUyNTI1MjBwcm9kdWN0X3AlMjUyNmFkX2lkJTI1M0Q4MTcwNzU5NzY2NDAyNSUyNmNwbiUzZDU1NTY1MTUwNSUyNmRldmljZSUzZGMlMjZjY3B0dXJsJTNkaW5zaWdodHNvZnR3YXJlLmNvbSUyNnBsJTNkJTI2bXNjbGtpZCUzZGRlNTU2NzExMDZmMDFjMTc2NTM2MGQ1NDBjMjY1ZmQzJTI2dXRtX3NvdXJjZSUzZGJpbmclMjZ1dG1fbWVkaXVtJTNkY3BjJTI2dXRtX2NhbXBhaWduJTNkQklOLURpcmVjdC1TaW1iYS1JbnRlbGxpZ2VuY2UtTkEtTU9GVSUyNnV0bV90ZXJtJTNkYWklMjUyMGZvciUyNTIwcHJvZHVjdCUyNnV0bV9jb250ZW50JTNkU0VBLURpcmVjdC1TaW1iYS1JbnRlbGxpZ2VuY2UtT0VNJTI1MjZTdHJ1Y3R1cmVkLURhdGEtTU9GVQ\u0026rlid=de55671106f01c1765360d540c265fd3",
+        "title": "insightsoftwareinsightsoftware.comAI for Product Builders - Structured Data AI Platform",
+        "snippet": "On-prem AI for product builders. No vendor lock-in. Governed data access. Demo today. Build AI customers trust. Structured data with built-in governance. OEM-ready. Get a demo"
+      },
+      {
+        "url": "https://www.linkedin.com/posts/jahanvi-pratap_python-ai-productlaunch-activity-7477833097300926464-jPPp",
+        "title": "LinkedInhttps://www.linkedin.com › posts › jahanvi-pratap_python-ai#python #ai #productlaunch #aiengineering #generativeai # ...",
+        "snippet": "🚀 Day 58 ABTalksOnAI - 60DaysCodingChallenge Task: Launch my AI product publicly, make it accessible to real users, and gather genuine feedback from the community. What I worked on ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/futurestore-ai_ailaunchlab-futurestoreai-buildwithai-activity-7474461154560368640-wM8l",
+        "title": "LinkedInhttps://www.linkedin.com › posts › futurestore-ai_ailaunchLaunch AI Product in 5 Steps with FutureStore AI Lab - LinkedIn",
+        "snippet": "From learning the basics to launching a product — one connected path. 🚀 The FutureStore AI Launch Lab breaks the journey into 5 clear steps: 📖 Learn : Build your AI foundations, no prior ..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:40:55.224169Z"
   },
   "site:linkedin.com/posts/ leaving Figma": {
     "results": [
@@ -1769,6 +3673,96 @@
     ],
     "timestamp": "2026-07-01T09:07:44.76029Z"
   },
+  "site:linkedin.com/posts/ looking for AI design tool": {
+    "results": [
+      {
+        "url": "https://help.yahoo.com/kb/search/SLN2244.html;_ylt=AwrjJoZiFEVqTgIAyLNXNyoA;_ylu=Y29sbwNncTEEcG9zAzEEdnRpZAMEc2VjA292LWhkcg--?impressions=true",
+        "title": "Ads",
+        "snippet": ""
+      },
+      {
+        "url": "https://www.linkedin.com/posts/mohini-mishra-9349206b_designtools-aiforcreatives-productivityhack-activity-7475523997250625537-cROr",
+        "title": "LinkedInhttps://www.linkedin.com › posts › mohini-mishra-9349206bMulti AI Boosts Design Workflow with Concept Variations and ...",
+        "snippet": "🎨 Just discovered @GetMultiAI and it's been a game-changer for my design workflow! As a designer, I'm always looking for tools that help me create more impactful visuals. Multi AI has become my ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/imaarushi_designforai-productstrategy-activity-7477554106614710273-auoP",
+        "title": "LinkedInhttps://www.linkedin.com › posts › imaarushi_designforai#designforai #productstrategy | Arushi Agarwal - LinkedIn",
+        "snippet": "It's why what Kormoan - Design for AI has built with KAi makes complete sense to me. Not as another AI tool. As the starting point we've always believed every product decision deserves."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/designe-r_ai-aiworkflows-designworkflow-activity-7477108467028103169-fSzJ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › designe-r_ai-aiworkflowsAI Workflows for Designers: Tools, Systems \u0026 Use Cases - LinkedIn",
+        "snippet": "🚀 AI Workflows for Designers in 2026: Tools, Systems \u0026 Real Use Cases AI is no longer just a collection of tools—it's becoming the foundation of modern design workflows. 🎨🤖 The most ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/haxuco_which-ai-design-tool-is-the-best-for-designers-activity-7437570386285756416-S5rk",
+        "title": "LinkedInhttps://www.linkedin.com › posts › haxuco_which-ai-designWhich AI design tool is the best for designers? I’ve used ...",
+        "snippet": "For first time AI tooling users who don’t code, I think Figma Make and Magic Patterns are going to be the most familiar and easiest to pick up."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:39.833911Z"
+  },
+  "site:linkedin.com/posts/ migrating from Adobe": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/dishagupta2306_migrating-from-adobe-analytics-to-customer-activity-7442995369359331328-OL_M",
+        "title": "LinkedInhttps://www.linkedin.com › posts › dishagupta2306_migratingAdobe Analytics to CJA Migration: Mindset Shift Required",
+        "snippet": "I recently published an article on Adobe Perspectives where I break down what really changes when you move to Customer Journey Analytics and why many teams underestimate this shift."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/melodywalk_the-hard-truth-about-migrating-to-adobe-cja-activity-7463211985401200641-uuki",
+        "title": "LinkedInhttps://www.linkedin.com › posts › melodywalk_the-hard-truthThe hard truth about migrating to Adobe CJA: Most enterprise ...",
+        "snippet": "Most enterprise leaders treat the move from Adobe Analytics to Customer Journey Analytics (CJA) as a grueling technical migration."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/migrating-from-adobe-commerce-on-premise-activity-7465636042738667521-UuOb",
+        "title": "LinkedInhttps://www.linkedin.com › posts › migrating-from-adobeMigrating from Adobe Commerce on-premise to ACCS: What really ...",
+        "snippet": "Hello LinkedIn Adobe community friends, If you’re exploring migration from Adobe Commerce On-Premise/PaaS to a SaaS-based approach with ACCS, I recently wrote related Adobe documentation..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/gspann-technologies-inc_adobe-salesforce-commercecloud-activity-7477967594042580992-NxeE",
+        "title": "LinkedInhttps://www.linkedin.com › posts › gspann-technologies-inc#adobe #salesforce #commercecloud #gspann | GSPANN ... - LinkedIn",
+        "snippet": "Read how we helped the company migrate from Adobe Experience Manager (AEM) to Salesforce Commerce Cloud (SFCC) using SFRA to improve their customer experience. Link in the first comment."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/jake-winter-analytics_the-dos-and-donts-of-migrating-from-adobe-activity-7211122883475951618-uHTT",
+        "title": "LinkedInhttps://www.linkedin.com › posts › jake-winter-analytics_theHow to implement Adobe CJA: A Guide - LinkedIn",
+        "snippet": "Those starting out with Adobe CJA: Put down the Adobe Analytics Source Connector. 🚩🚩 Please read this blog before you kickstart your CJA implementation!"
+      }
+    ],
+    "timestamp": "2026-07-01T12:43:32.156723Z"
+  },
+  "site:linkedin.com/posts/ migrating from Figma": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/sander-karol-avarand-8b3814359_ive-been-forced-to-migrate-from-illustrator-activity-7477632612979798016-NpBR",
+        "title": "I've been forced to migrate from Illustrator to Figma for ... - LinkedIn",
+        "snippet": "I've been forced to migrate from Illustrator to Figma for two years now. Now I can justify it completely - we just released the Bilt plugin for Figma. All you have to do is drag your Figma frames ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/gabrielhidalgow_design-systems-in-figma-are-dead-i-recently-activity-7432198038682566657-j6nx",
+        "title": "Figma Design Systems Obsolete: Migrating to MCPs and Claude Code ...",
+        "snippet": "Design Systems in Figma are dead ⚰️ I recently migrated my portfolio from Framer using MCPs and Claude Code and the iteration speed is insane. 💎 Dark/light mode 💎 Design tokens 💎 A ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/alexalexhostetler_we-havent-been-using-figma-for-a-while-now-activity-7453415723835691008-80XR",
+        "title": "Migrating from Figma to Claude Design - LinkedIn",
+        "snippet": "We haven't been using figma for a while now. We've been protoypting frontends directly into our app behind a feature flag. But, today we're attempting to turn off our figma subscription and ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/anumharoon_while-everyones-weeping-over-claude-design-activity-7454072371541499905-S4I1",
+        "title": "Migrating Design System to Claude Code for 5x Faster Design ... - LinkedIn",
+        "snippet": "It looked correct.. until we actually used it. 😅 Here's the exact pipeline we landed on: Step 1: Design System migration from Figma → Claude We connected Claude to Figma via MCP to give it ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/niharib1_i-recently-tried-using-figma-slots-in-our-activity-7439367631821815808-TTgQ",
+        "title": "Migrating Figma Slots to Existing Design System - LinkedIn",
+        "snippet": "I recently tried using @Figma Slots in our design system and ran into a small issue. Slots are powerful. They let designers customize content inside components like modals, sheets, or accordions ..."
+      }
+    ],
+    "timestamp": "2026-07-01T16:46:40.957504Z"
+  },
   "site:linkedin.com/posts/ moving from Webflow": {
     "results": [
       {
@@ -1798,6 +3792,46 @@
       }
     ],
     "timestamp": "2026-07-01T09:09:51.07939Z"
+  },
+  "site:linkedin.com/posts/ need design help small business": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:27.884088Z"
+  },
+  "site:linkedin.com/posts/ need design inspiration": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:48.831773Z"
   },
   "site:linkedin.com/posts/ reduce design costs": {
     "results": [
@@ -1829,6 +3863,36 @@
     ],
     "timestamp": "2026-07-01T09:11:15.443896Z"
   },
+  "site:linkedin.com/posts/ reducing design costs": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/mohsin-bajwa-graphic-designer_struggling-with-high-design-costs-activity-7221831499807899648-w6yB",
+        "title": "LinkedInhttps://www.linkedin.com › posts › mohsin-bajwa-graphicMohsin Bajwa on LinkedIn: Struggling With High Design Costs ...",
+        "snippet": "🚀 Want to cut down your design costs and boost efficiency? Here are the top strategies you need to know! 1️⃣ Strategic Resource Use: ―Plan smartly to avoid costly revisions."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/mahammad-salman-562264151_biw-cost-assembly-activity-7374507121008291840-NODJ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › mahammad-salman-562264151How to reduce BIW design cost by 30-40% - LinkedIn",
+        "snippet": "Below are the #5 most points which help to reduce cost in BIW design. Topology \u0026 Section Optimization – Apply CAE-driven topology optimization to define load paths early, reducing unnecessary..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/pelumi-odujebe_replacing-a-designer-cost-more-than-keeping-activity-7396086458492719104-GQro",
+        "title": "LinkedInhttps://www.linkedin.com › posts › pelumi-odujebe_replacingReplacing a designer cost more than keeping them. High ...",
+        "snippet": "We integrate design deeply with business outcomes. This turns a revolving door into a stable, high-performing asset. Retaining top talent accelerates your product growth exponentially."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/pelumi-odujebe_hiring-the-wrong-designer-costs-more-than-activity-7377235278177939457-ghWf",
+        "title": "LinkedInhttps://www.linkedin.com › posts › pelumi-odujebe_hiring-theHiring the wrong designer costs more than you think Founders ...",
+        "snippet": "Product Designer | Helping startups ship scalable products faster by reducing redesign cycles and leveraging research-driven insights."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/nicole-tracey-lane-108b2051_plantdesign-cad-costsavings-activity-7458531174391418880-k0Oh",
+        "title": "LinkedInhttps://www.linkedin.com › posts › nicole-tracey-lane-108b#plantdesign #cad #costsavings #cpg #manufacturing ... - LinkedIn",
+        "snippet": "If you’re looking to reduce design costs and accelerate time to market, it might be time to consider the true CAD alternative."
+      }
+    ],
+    "timestamp": "2026-07-01T12:42:15.394771Z"
+  },
   "site:linkedin.com/posts/ replacing Adobe": {
     "results": [
       {
@@ -1858,6 +3922,96 @@
       }
     ],
     "timestamp": "2026-07-01T09:08:03.91088Z"
+  },
+  "site:linkedin.com/posts/ replacing Canva": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/seancrowe01_i-used-claude-design-instead-of-canva-on-activity-7454562987039862785-QOHz",
+        "title": "LinkedInhttps://www.linkedin.com › posts › seancrowe01_i-used-claudeReplacing Canva with Claude for Client Design Briefs | Sean ...",
+        "snippet": "I used Claude Design instead of Canva on a real client brief and I'm not going back. The old way: open Canva, hunt for a template, push 14 elements around, still end up with something off-brand."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/riteshkumarbhanu_goodbye-canva-pro-goodbye-figma-subscriptions-activity-7467042948883386368-SyVZ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › riteshkumarbhanu_goodbyeReplace Canva and Figma with AI Design Tools - LinkedIn",
+        "snippet": "GOODBYE CANVA PRO. GOODBYE FIGMA SUBSCRIPTIONS. I replaced my design stack with AI."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/jonathan-montoya-47073169_aitools-freeai-nocode-activity-7454553918224855040-uGC8",
+        "title": "LinkedInhttps://www.linkedin.com › posts › jonathan-montoya-47073169Free AI Tools: Replace Canva, Jasper, Descript, Midjourney ...",
+        "snippet": "There are free alternatives that are just as good… sometimes even better 👇 1️⃣ Canva Pro? → Use Photopea → Completely free 2️⃣ Jasper for writing? → Use Claude → Free tier is ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/thisisnickys_is-this-replacing-canva-i-just-tested-activity-7315448189170434048-MV2t",
+        "title": "LinkedInhttps://www.linkedin.com › posts › thisisnickys_is-thisIs this replacing Canva?? I just tested Kittl and I'm shook ...",
+        "snippet": "Is this replacing Canva?? I just tested Kittl and I'm shook. Listen, I've been a Canva ride-or-die for YEARS, but this new design tool just made me question everything."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/konark-vijay_aidesign-googlelabs-canva-activity-7443549330709524480-Gouz",
+        "title": "LinkedInhttps://www.linkedin.com › posts › konark-vijay_aidesignPomelli vs Canva: A New AI Design Tool Emerges - LinkedIn",
+        "snippet": "I tried [Pomelli] by Google Labs. Is this the end of Canva? 🤔 . . . . I've been a Canva loyalist for years. It's my go-to for quick designs, social posts, and presentations."
+      }
+    ],
+    "timestamp": "2026-07-01T12:35:15.323583Z"
+  },
+  "site:linkedin.com/posts/ replacing Figma": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/manoselvavijay_5-ai-tools-replacing-figma-in-2026-activity-7444257473806569472-dNbo",
+        "title": "LinkedInhttps://www.linkedin.com › posts › manoselvavijay_5-ai-toolsFigma Alternatives: 5 AI Tools for Faster Design - LinkedIn",
+        "snippet": "Not to replace Figma. Just to get ideas faster and finish work quicker. So I made a small list of 5 tools I personally tried and found interesting. Maybe all of them are old news for you."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/pkg_i-asked-claude-will-claude-design-eventually-activity-7451654186426974208-aRdt",
+        "title": "LinkedInhttps://www.linkedin.com › posts › pkg_i-asked-claude-willClaude Design Won't Replace Figma and Canva in 5 Years - LinkedIn",
+        "snippet": "What will happen to product designers will they still be needed?\" TL;DR: Product designers and Figma are safe, neither is going anywhere anytime soon."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/brosski_everyones-asking-which-tool-will-replace-activity-7452649121758310400-R-bo",
+        "title": "LinkedInhttps://www.linkedin.com › posts › brosski_everyones-askingEveryone\u0026#39;s asking which tool will replace Figma, but ...",
+        "snippet": "The real threat to Figma isn't AI. It's if Figma fails to embed AI deeply enough and even then, the switching cost is enormous."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/suketu-jivani_everyones-asking-the-same-question-right-activity-7452943459436441600-Uni0",
+        "title": "LinkedInhttps://www.linkedin.com › posts › suketu-jivani_everyonesAI Design Tools Won't Replace Figma, But Will Change Who ...",
+        "snippet": "Everyone’s asking the same question right now: “Is AI design going to replace tools like Figma?” Short answer: No. Not yet—and maybe not in the way you think."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/riteshkumarbhanu_goodbye-canva-pro-goodbye-figma-subscriptions-activity-7467042948883386368-SyVZ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › riteshkumarbhanu_goodbyeReplace Canva and Figma with AI Design Tools - LinkedIn",
+        "snippet": "GOODBYE FIGMA SUBSCRIPTIONS. I replaced my design stack with AI. Here are 8 Claude prompts to create designs faster 🧵👇 1️⃣ Design Idea Generator Act as a senior UI/UX designer."
+      }
+    ],
+    "timestamp": "2026-07-01T12:43:30.452019Z"
+  },
+  "site:linkedin.com/posts/ scaling design": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/design-systems-collective_navigating-the-realities-of-scaling-design-activity-7312511890805481472-9jxl",
+        "title": "LinkedInhttps://www.linkedin.com › posts › design-systems-collectiveScaling design systems: insights from Fred McHale - LinkedIn",
+        "snippet": "💡 Scaling design systems is not just about creating components—it's about fostering a culture of collaboration and change."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/falco-ux_what-scaling-design-really-looks-like-activity-7434223059039043584-MJkS",
+        "title": "LinkedInhttps://www.linkedin.com › posts › falco-ux_what-scalingScaling Design Beyond Tools: Decision-Making \u0026 Governance",
+        "snippet": "Scaling design is often mistaken for adding tools, processes, or frameworks. But what really makes design scale is much simpler and much harder. Clear decision-making by using the correct..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/daniel-barbosa-flavio_working-on-the-setup-of-a-global-creative-activity-7439774544304820224-knMJ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › daniel-barbosa-flavioScaling Design Without Losing Brand Control - LinkedIn",
+        "snippet": "It’s designing a system that allows creativity to scale without losing control of the brand. Still learning a lot through this process — but definitely a fascinating space to work in."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/sanjeekumarg_uxleadership-designsystems-aiworkflow-activity-7475223652838420481-Wl4j",
+        "title": "LinkedInhttps://www.linkedin.com › posts › sanjeekumarg_uxleadershipScaling Design with AI: My Strategic Workflow - LinkedIn",
+        "snippet": "🚀 Designing for Scale: My Strategic AI Workflow As a Senior UI/UX Lead and UX Engineer, my priority is ensuring our design ecosystem scales seamlessly. Velocity is useless without governance ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/sachinksawant_as-your-engineering-team-grows-does-your-activity-7476147333664051200-0W5G",
+        "title": "LinkedInhttps://www.linkedin.com › posts › sachinksawant_as-yourScaling Design Process with Reusable Assets - LinkedIn",
+        "snippet": "As your engineering team grows, does your design process scale with it? Without structured design reuse and IP management, scaling often means more inconsistency, more rework, and more time ..."
+      }
+    ],
+    "timestamp": "2026-07-01T12:47:10.369057Z"
   },
   "site:linkedin.com/posts/ speed up design": {
     "results": [
@@ -1889,6 +4043,36 @@
     ],
     "timestamp": "2026-07-01T09:12:31.13057Z"
   },
+  "site:linkedin.com/posts/ switching design tools": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/pickering-interfaces-ltd_check-out-this-video-from-ims-2026-with-activity-7477743256022384640-MakS",
+        "title": "LinkedInhttps://www.linkedin.com › posts › pickering-interfaces-ltd️ Check out this video from IMS 2026 with everything RF ...",
+        "snippet": "📽️ Check out this video from IMS 2026 with everything RF where our Business Development Manager, Tom Sarfi, details our custom RF switching solutions, and design tools for automated test and ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/everythingrf_ims2026-everythingrf-rf-activity-7477730254405640193-fTpE",
+        "title": "LinkedInhttps://www.linkedin.com › posts › everythingrf_ims2026#ims2026 #everythingrf #rf #switching #digital #software ...",
+        "snippet": "At IEEE International MTT Symposia (IMS) 2026, Pickering Interfaces showcased its expanding portfolio of RF and microwave switching solutions, combining hardware platforms with advanced digital ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/sam-jafari-93695a58_ansys-siwave-vs-cadence-sigrity-vs-keysight-activity-7305437385796829184-1xQa",
+        "title": "LinkedInhttps://www.linkedin.com › posts › sam-jafari-93695a58_ansysAnsys SIwave vs. Cadence Sigrity vs. Keysight PathWave: Which ...",
+        "snippet": "Ansys SIwave vs. Cadence Sigrity vs. Keysight PathWave: Which SI/PI Tool do you prefer to use? 🔎 1. Ansys SIwave Focus: SIwave is focused on high-speed PCB and IC package design analysis."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/yousef0_why-the-engineering-and-planning-tool-ept-activity-7308512578840793088-c_hu",
+        "title": "LinkedInhttps://www.linkedin.com › posts › yousef0_why-theWhy the Engineering and Planning Tool (EPT)? 1830 EPT is a ...",
+        "snippet": "The EPT Network Planning process goes through several steps, from the initial network design ending with network commissioning."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/nisshinbo-micro-devices-inc_how-to-use-prime-designer-online-tool-for-activity-7355914991255932928-dD1R",
+        "title": "LinkedInhttps://www.linkedin.com › posts › nisshinbo-micro-devicesPrime Designer is an online tool for designing DC/DC ...",
+        "snippet": "Prime Designer is an online tool for designing DC/DC switching regulator circuits. It supports searching for appropriate ICs and selecting recommended part constants."
+      }
+    ],
+    "timestamp": "2026-07-01T12:43:32.812906Z"
+  },
   "site:linkedin.com/posts/ switching from Canva": {
     "results": [
       {
@@ -1918,6 +4102,76 @@
       }
     ],
     "timestamp": "2026-07-01T09:07:06.192843Z"
+  },
+  "site:linkedin.com/posts/ switching from Figma": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:44:48.819816Z"
+  },
+  "site:linkedin.com/posts/ switching from Figma to AI": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/company/parallel-ai",
+        "title": "Parallel AI: About | LinkedIn",
+        "snippet": "Parallel AI is a Developer Tools startup simplifying model hosting."
+      },
+      {
+        "url": "https://www.linkedin.com/company/clerk",
+        "title": "Clerk | LinkedIn",
+        "snippet": "Clerk is a developer-first authentication platform built for Next.js."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/clerk-hiring-designers",
+        "title": "Clerk on LinkedIn",
+        "snippet": "We migrated from Canva to Figma and we are hiring designers!"
+      }
+    ],
+    "timestamp": "2026-07-01T13:46:32.391812Z"
+  },
+  "site:linkedin.com/posts/ tired of creative block": {
+    "results": [
+      {
+        "url": "https://www.linkedin.com/posts/gyaansetu-ai_tired-of-creative-block-how-i-reignited-activity-7388786696835747840-7J_p",
+        "title": "LinkedInhttps://www.linkedin.com › posts › gyaansetu-ai_tired-ofOvercoming Creative Block in Ad Campaigns - LinkedIn",
+        "snippet": "Before diving into solutions, it’s crucial to recognize the problem. Creative fatigue isn't just a feeling; it shows up in your metrics."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/daneoleary_the-7-types-of-creative-block-how-to-overcome-activity-7380270399265144832-wIOK",
+        "title": "LinkedInhttps://www.linkedin.com › posts › daneoleary_the-7-types-ofThe 7 Types of Creative Block \u0026amp; How to Overcome Them ...",
+        "snippet": "Here are the blocks you need to be aware of: Mental Block → Rigid assumptions. Repetitive thinking. Emotional Block → Fear of judgment, failure, or vulnerability. Workflow Block → Bad routines."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/jessie-kate-bui-1141a363_the-problem-my-mentees-often-come-in-with-activity-7474888463037865984-TZ14",
+        "title": "LinkedInhttps://www.linkedin.com › posts › jessie-kate-bui-1141a363Overcoming Creative Block with Choice and Resourcefulness",
+        "snippet": "The problem my mentees often come in with: \"I feel blocked and I struggle to come up with ideas\" The problem it evolves into as we work together: \"I'm overwhelmed with the amount of ideas or ..."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/dennis-kanife-9ab328222_i-battled-creative-block-for-awhile-these-activity-7417113354240057344-Q88v",
+        "title": "LinkedInhttps://www.linkedin.com › posts › dennis-kanife-9ab328222_iI battled creative block for awhile… These were some designs ...",
+        "snippet": "As a creative, you must understand yourself from a psychological and mental point of view. You need to know what generates that spark for you and build a system around it."
+      },
+      {
+        "url": "https://www.linkedin.com/posts/lateefsolomon_how-to-stay-out-of-creative-block-have-you-activity-7288087682830725120-8fcJ",
+        "title": "LinkedInhttps://www.linkedin.com › posts › lateefsolomon_how-to-stayHow to Stay Out of Creative Block Have you ever found ...",
+        "snippet": "These steps not only helped me overcome creative block but also allowed me to produce a design solution that met the brand’s needs and exceeded expectations. Have you ever experienced creative..."
+      }
+    ],
+    "timestamp": "2026-07-01T13:21:17.113098Z"
   },
   "site:producthunt.com/products AI design generation": {
     "results": [
