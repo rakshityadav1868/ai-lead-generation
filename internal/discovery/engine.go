@@ -629,6 +629,10 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 		for _, page := range rawPages {
 			if page.Type == "company" {
 				entity := parser.ParseCompany(page)
+				nameClean := strings.ToLower(strings.TrimSpace(entity.Name))
+				if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
+					continue
+				}
 				candidatesList = append(candidatesList, merge.CandidateCompany{
 					Name:                entity.Name,
 					LinkedInURL:         entity.LinkedInURL,
@@ -659,6 +663,10 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 				pubCompany := entity.Company
 				if pubCompany == "" || strings.ToLower(pubCompany) == "unknown" {
 					pubCompany = entity.Publisher
+				}
+				nameClean := strings.ToLower(strings.TrimSpace(pubCompany))
+				if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
+					continue
 				}
 
 				candidatesList = append(candidatesList, merge.CandidateCompany{

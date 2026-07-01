@@ -33,6 +33,12 @@ func ParsePost(page types.RawPage) *PostEntity {
 	// Parsing actual HTML details via basic string scanning and regex
 	title := extractRegex(html, `<title>([^<]+)</title>`)
 	publisher := title
+	if publisher == "Post | LinkedIn" || publisher == "" {
+		ogTitle := extractRegex(html, `<meta property="og:title" content="([^"]+)"`)
+		if ogTitle != "" {
+			publisher = ogTitle
+		}
+	}
 	if idx := strings.Index(publisher, "on LinkedIn:"); idx >= 0 {
 		publisher = publisher[:idx]
 	}
