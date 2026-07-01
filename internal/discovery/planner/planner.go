@@ -1,5 +1,7 @@
-// Package planner analyzes a Market Knowledge Graph and generates a structured
-// GTM Research Profile and provider-specific query search strategy using an LLM.
+// Package planner analyzes both the Business and Market Knowledge Graphs and
+// generates a structured GTM research plan using an LLM. The plan includes
+// customer hypotheses, search objectives, provider-specific search strategies,
+// and required evidence criteria.
 package planner
 
 import (
@@ -13,78 +15,51 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
-const plannerSystemPrompt = `You are a senior B2B SaaS Go-To-Market (GTM) consultant.
+const plannerSystemPrompt = `You are a senior B2B SaaS Go-To-Market (GTM) researcher.
 
-You receive a summary of a Market Knowledge Graph (which describes a software vendor's product, target customers, buying triggers, pain triggers, search strategies, and industry classification).
+You receive a combined summary of a vendor's Business Knowledge Graph and Market Knowledge Graph.
 
-Your task is to generate a structured DISCOVERY PLAN.
+Your task is to generate a structured dual-layer DISCOVERY PLAN.
+Plan A (Company Discovery) and Plan B (Intent Discovery) must NOT generate generic market categories (like "creative agencies", "branding agencies", "freelance designers").
+Instead, all queries MUST describe buying intent or specific active changes. Examples of high-intent queries:
+- "Companies hiring designers"
+- "Companies launching AI products"
+- "Companies scaling marketing"
+- "Companies expanding design teams"
+- "Companies investing in creative automation"
+- "Companies replacing Canva"
+- "Companies replacing Adobe"
+- "Companies replacing Figma"
+- "Companies posting design bottlenecks"
+- "Companies discussing workflow speed"
+Queries must target active buying signals and problems, not static market classifications.
 
-You must output ONLY valid JSON containing:
-1. "profile": A GTM research profile for qualifying candidate leads.
-2. "strategy": Search engine queries targeted at specific platform directories to find candidate companies.
-
-The strategy queries must be optimized for search engine retrieval using the site: operator for platforms:
-- "Crunchbase" -> "site:crunchbase.com/organization <term>"
-- "YC" -> "site:ycombinator.com/companies <term>"
-- "Product Hunt" -> "site:producthunt.com/products <term>" or "site:producthunt.com/posts <term>"
-- "GitHub" -> "site:github.com <term>" (focused on company/org repos matching technology keywords)
-- "Google" -> general search queries (e.g., "<use case> startups", "alternative to <competitor>")
-
-RULES:
-- Output ONLY valid JSON. Do NOT wrap in markdown or add explanations.
-- Query strings must be ≤ 80 characters, clean, and specific.
-- Keep the number of queries reasonable (e.g. 1-3 per platform).
-
-JSON schema:
+Output MUST be valid JSON matching the following schema EXACTLY:
 {
-  "profile": {
-    "primary_industries": ["e.g. developer tools", "e.g. artificial intelligence"],
-    "secondary_industries": [],
-    "regions": ["e.g. North America", "e.g. Europe"],
-    "employee_size_ranges": ["e.g. 11-50", "e.g. 51-200"],
-    "revenue_ranges": [],
-    "keywords": ["RAG", "LLM", "Search API", "Vector database"],
-    "technologies": [],
-    "business_models": ["e.g. B2B", "e.g. SaaS"],
-    "negative_industries": ["e.g. consulting", "e.g. agency", "e.g. real estate"],
-    "negative_company_types": ["agency", "freelance", "university", "government"],
-    "buying_trigger_hints": ["hiring AI engineers", "raising Series A"]
-  },
-  "strategy": [
+  "company_queries": ["e.g. companies hiring remote designers", "companies replacing auth0"],
+  "intent_search_plan": [
     {
-      "provider": "Crunchbase",
-      "queries": [
-        "site:crunchbase.com/organization AI search startup",
-        "site:crunchbase.com/organization vector database platform"
-      ]
+      "type": "Hiring",
+      "keywords": ["hiring design engineers", "expanding creative automation team"],
+      "target_post_sources": ["Company", "Founder"]
     },
     {
-      "provider": "YC",
-      "queries": [
-        "site:ycombinator.com/companies AI agents"
-      ]
-    },
-    {
-      "provider": "Product Hunt",
-      "queries": [
-        "site:producthunt.com/products AI developer tool"
-      ]
-    },
-    {
-      "provider": "GitHub",
-      "queries": [
-        "site:github.com neural search engine"
-      ]
-    },
-    {
-      "provider": "Google",
-      "queries": [
-        "best semantic search API for agents",
-        "alternative to tavily search"
-      ]
+      "type": "Migration",
+      "keywords": ["replacing Canva", "migrating from Adobe Creative Cloud"],
+      "target_post_sources": ["Company", "Founder"]
     }
-  ]
-}`
+  ],
+  "hypotheses": ["list of discovery hypotheses"],
+  "target_industries": ["list of target industries matching ICP"],
+  "required_signals": ["buying signals, technologies, or evidence to look for"],
+  "negative_signals": ["negative signals, industries, or company types to exclude"]
+}
+
+Rules:
+- company_queries should be queries for finding companies matching the ICP on LinkedIn Company search.
+- intent_search_plan contains queries and targets for searching LinkedIn posts/updates discussing problems, migrations, or relevant topics (e.g. competitors, technologies, triggers).
+- Valid intent search plan types: "Hiring", "Migration", "Funding", "Expansion", "AI Launch", "Security", "Infrastructure", "Developer Experience", "Performance", "Compliance", "Pricing", "Cost Reduction".
+- Do NOT wrap in markdown or add explanations. Output ONLY the raw JSON.`
 
 type ResearchProfile struct {
 	PrimaryIndustries    []string `json:"primary_industries"`
@@ -105,9 +80,20 @@ type ProviderQuery struct {
 	Queries  []string `json:"queries"`
 }
 
+type IntentPlanItem struct {
+	Type              string   `json:"type"`
+	Keywords          []string `json:"keywords"`
+	TargetPostSources []string `json:"target_post_sources"`
+}
+
+// Plan is the full structured discovery plan generated by the LLM planner.
 type Plan struct {
-	Profile  ResearchProfile `json:"profile"`
-	Strategy []ProviderQuery `json:"strategy"`
+	CompanyQueries   []string         `json:"company_queries"`
+	IntentSearchPlan []IntentPlanItem `json:"intent_search_plan"`
+	Hypotheses       []string         `json:"hypotheses"`
+	TargetIndustries []string         `json:"target_industries"`
+	RequiredSignals  []string         `json:"required_signals"`
+	NegativeSignals  []string         `json:"negative_signals"`
 }
 
 type Planner struct {
@@ -119,19 +105,19 @@ func New(provider llm.Provider) *Planner {
 	return &Planner{provider: provider}
 }
 
-// Plan generates a Discovery Plan from the Market Knowledge Graph.
-func (p *Planner) Plan(ctx context.Context, g *graph.KnowledgeGraph) (*Plan, error) {
-	summary := buildMarketGraphSummary(g)
+// Plan generates a Discovery Plan from both the Market and Business Knowledge Graphs.
+func (p *Planner) Plan(ctx context.Context, marketGraph *graph.KnowledgeGraph, businessGraph *graph.KnowledgeGraph) (*Plan, error) {
+	summary := buildCombinedGraphSummary(marketGraph, businessGraph)
 
 	userPrompt := fmt.Sprintf(
-		"Generate a discovery plan with search strategies for the target customer profile of the company represented in this Market Graph:\n\n%s",
+		"Generate a hypothesis-driven discovery plan for finding high-probability customers based on this vendor profile:\n\n%s",
 		summary,
 	)
 
 	resp, err := p.provider.Complete(ctx, llm.CompletionRequest{
 		SystemPrompt: plannerSystemPrompt,
 		UserPrompt:   userPrompt,
-		MaxTokens:    2000,
+		MaxTokens:    3000,
 		Temperature:  0.2,
 	})
 	if err != nil {
@@ -197,30 +183,54 @@ func extractJSON(s string) string {
 	return ""
 }
 
-func buildMarketGraphSummary(g *graph.KnowledgeGraph) string {
+// buildCombinedGraphSummary constructs a rich summary from both Business and Market graphs.
+func buildCombinedGraphSummary(marketGraph *graph.KnowledgeGraph, businessGraph *graph.KnowledgeGraph) string {
 	var sb strings.Builder
 
-	// Write vendor profile
-	for _, n := range g.GetNodesByType(graph.NodeTypeCompany) {
-		sb.WriteString("Vendor Company: " + n.Value + "\n")
-		if desc := n.Properties["description"]; desc != "" {
-			sb.WriteString("Vendor Description: " + desc + "\n")
+	// ── Vendor Identity (Business Graph) ──────────────────────────────────────
+	sb.WriteString("=== VENDOR PROFILE (from Business Graph) ===\n")
+	if businessGraph != nil {
+		for _, n := range businessGraph.GetNodesByType(graph.NodeTypeCompany) {
+			sb.WriteString("Company: " + n.Value + "\n")
+			if desc := n.Properties["description"]; desc != "" {
+				sb.WriteString("Description: " + desc + "\n")
+			}
+			if tagline := n.Properties["tagline"]; tagline != "" {
+				sb.WriteString("Tagline: " + tagline + "\n")
+			}
+			if website := n.Properties["website"]; website != "" {
+				sb.WriteString("Website: " + website + "\n")
+			}
 		}
+		writeValues(&sb, businessGraph, graph.NodeTypeProduct, "Products")
+		writeValues(&sb, businessGraph, graph.NodeTypeFeature, "Features")
+		writeValues(&sb, businessGraph, graph.NodeTypeCapability, "Capabilities")
+		writeValues(&sb, businessGraph, graph.NodeTypeUseCase, "Use Cases")
+		writeValues(&sb, businessGraph, graph.NodeTypeCompetitor, "Direct Competitors")
+		writeValues(&sb, businessGraph, graph.NodeTypeTechnology, "Technologies Used/Supported")
+		writeValues(&sb, businessGraph, graph.NodeTypeIntegration, "Integrations")
+		writeValues(&sb, businessGraph, graph.NodeTypeBuyerPersona, "Buyer Personas")
+		writeValues(&sb, businessGraph, graph.NodeTypePricing, "Pricing Models")
+		writeValues(&sb, businessGraph, graph.NodeTypeProductCategory, "Product Category")
 	}
 
-	writeValues(&sb, g, graph.NodeTypeProduct, "Vendor Products")
-	writeValues(&sb, g, graph.NodeTypeFeature, "Vendor Features")
-	writeValues(&sb, g, graph.NodeTypeCapability, "Vendor Capabilities")
-	writeValues(&sb, g, graph.NodeTypeBuyingTrigger, "Target Buying Triggers")
-	writeValues(&sb, g, graph.NodeTypePainTrigger, "Target Pain Triggers")
-	writeValues(&sb, g, graph.NodeTypeNegativeTarget, "Excluded Negative Targets")
-	writeValues(&sb, g, graph.NodeTypeSearchStrategy, "Target Search Strategies")
-	writeValues(&sb, g, graph.NodeTypeIndustry, "Target Industries")
-
-	if g.Metadata.RootURL != "" {
-		if u, err := url.Parse(g.Metadata.RootURL); err == nil {
-			sb.WriteString("Vendor Domain: " + u.Host + "\n")
+	// ── Market Intelligence (Market Graph) ────────────────────────────────────
+	sb.WriteString("\n=== MARKET INTELLIGENCE (from Market Graph) ===\n")
+	if marketGraph != nil {
+		if marketGraph.Metadata.RootURL != "" {
+			if u, err := url.Parse(marketGraph.Metadata.RootURL); err == nil {
+				sb.WriteString("Vendor Domain: " + u.Host + "\n")
+			}
 		}
+		writeValues(&sb, marketGraph, graph.NodeTypeIndustry, "Target Industries")
+		writeValues(&sb, marketGraph, graph.NodeTypeMarketSegment, "Market Segments")
+		writeValues(&sb, marketGraph, graph.NodeTypeCustomer, "Target Customers")
+		writeValues(&sb, marketGraph, graph.NodeTypeBuyingTrigger, "Buying Triggers")
+		writeValues(&sb, marketGraph, graph.NodeTypePainTrigger, "Pain Triggers")
+		writeValues(&sb, marketGraph, graph.NodeTypeNegativeTarget, "Negative Targets (EXCLUDE)")
+		writeValues(&sb, marketGraph, graph.NodeTypeSearchStrategy, "Search Strategies")
+		writeValues(&sb, marketGraph, graph.NodeTypeBuyerPersona, "Buyer Personas")
+		writeValues(&sb, marketGraph, graph.NodeTypeCapability, "Required Capabilities")
 	}
 
 	return sb.String()

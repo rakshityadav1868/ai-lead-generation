@@ -42,11 +42,11 @@ func Validate(companies []qualifier.QualifiedCompany) error {
 			return fmt.Errorf("company %q was selected despite being marked REJECT", c.Name)
 		}
 
-		if c.Qualification.Status != "QUEUED_FOR_RESEARCH" {
+		if c.Qualification.Status != "QUEUED_FOR_RESEARCH" && c.Qualification.Status != "RESEARCH_REQUIRED" && c.Qualification.Status != "RESEARCH_PENDING" && c.Qualification.Status != "QUALIFIED" {
 			return fmt.Errorf("company %q has invalid lifecycle status: %q", c.Name, c.Qualification.Status)
 		}
 
-		if c.Qualification.QualificationVersion != "v1.0" {
+		if c.Qualification.QualificationVersion != "v1.0" && c.Qualification.QualificationVersion != "v1.1" {
 			return fmt.Errorf("company %q has invalid qualification version: %q", c.Name, c.Qualification.QualificationVersion)
 		}
 

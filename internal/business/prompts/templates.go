@@ -259,7 +259,7 @@ For example, on a design tool's showcase page, "Minimal Portfolio Template" is N
 Return a JSON object with this exact structure:
 {
   "entities": [
-    {
+    {cus
       "type": "customer",
       "value": "Customer Segment or Named Customer",
       "properties": {

@@ -40,6 +40,21 @@ type PipelineMetrics struct {
 	ValidationDuration     time.Duration            `json:"validation_duration"`
 	TotalDuration          time.Duration            `json:"total_duration"`
 	ProviderStats          map[string]ProviderStats `json:"provider_stats"`
+
+	// Discovery Engine 2.2 metrics
+	SearchResults             int     `json:"search_results"`
+	PagesParsed               int     `json:"pages_parsed"`
+	PublishersResolved        int     `json:"publishers_resolved"`
+	PeopleFiltered            int     `json:"people_filtered"`
+	CompaniesFiltered         int     `json:"companies_filtered"`
+	CandidatesCreated         int     `json:"candidates_created"`
+	CandidatesRejected        int     `json:"candidates_rejected"`
+	DomainsResolved           int     `json:"domains_resolved"`
+	IntentPostsParsed         int     `json:"intent_posts_parsed"`
+	MentionedCompaniesCount   int     `json:"mentioned_companies_count"`
+	EvidenceCount             int     `json:"evidence_count"`
+	AvgResolutionConfidence   float64 `json:"avg_resolution_confidence"`
+	PublisherResolutionRate   float64 `json:"publisher_resolution_rate"`
 }
 
 type DiscoveryContext struct {

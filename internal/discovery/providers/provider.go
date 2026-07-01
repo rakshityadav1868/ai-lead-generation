@@ -5,23 +5,77 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/search"
 )
 
+// ResolvedDomain represents a domain with a resolution confidence.
+type ResolvedDomain struct {
+	Domain     string `json:"domain"`
+	Confidence int    `json:"confidence"`
+}
+
+// SignalInfo represents GTM timeline signals extracted from posts or sites.
+type SignalInfo struct {
+	Type        string `json:"type"`        // e.g. "Migration", "Hiring", "Funding" etc.
+	Description string `json:"description"` // e.g. "Migrated from Auth0"
+	Date        string `json:"date"`        // e.g. "June", "2026-07"
+}
+
+// EvidenceInfo represents rich metadata about a piece of evidence.
+type EvidenceInfo struct {
+	URL                 string       `json:"url"`
+	Title               string       `json:"title"`
+	Snippet             string       `json:"snippet"`
+	Provider            string       `json:"provider"`
+	PageType            string       `json:"page_type"`
+	Timestamp           time.Time    `json:"timestamp"`
+	Authority           int          `json:"authority"`
+	Confidence          int          `json:"confidence"`
+	ExtractedEntities   []string     `json:"extracted_entities"`
+	QueryString         string       `json:"query_string"`
+	Author              string       `json:"author,omitempty"`
+	PostDate            string       `json:"post_date,omitempty"`
+	ReactionCount       int          `json:"reaction_count,omitempty"`
+	CommentCount        int          `json:"comment_count,omitempty"`
+	CompanyLinkedInURL  string       `json:"company_linkedin_url,omitempty"`
+	ReferencedCompanies []string     `json:"referenced_companies,omitempty"`
+	Signals             []SignalInfo `json:"signals,omitempty"`
+	PublisherCompany    string       `json:"publisher_company,omitempty"`
+	MentionedCompanies  []string     `json:"mentioned_companies,omitempty"`
+}
+
 // CandidateCompany represents raw metadata about a discovered company.
 type CandidateCompany struct {
-	Name        string   `json:"name"`
-	Website     string   `json:"website"`
-	Description string   `json:"description"`
-	Industry    string   `json:"industry"`
-	Employees   string   `json:"employees"`
-	Funding     string   `json:"funding"`
-	Location    string   `json:"location"`
-	Confidence  float64  `json:"confidence"`
-	Provider    string   `json:"provider"`
-	ProviderURL string   `json:"provider_url"`
-	Aliases     []string `json:"aliases,omitempty"`
+	Name                 string           `json:"name"`
+	Website              string           `json:"website"`
+	Description          string           `json:"description"`
+	Industry             string           `json:"industry"`
+	Employees            string           `json:"employees"`
+	Funding              string           `json:"funding"`
+	Location             string           `json:"location"`
+	Confidence           float64          `json:"confidence"`
+	Provider             string           `json:"provider"`
+	ProviderURL          string           `json:"provider_url"`
+	Aliases              []string         `json:"aliases,omitempty"`
+	Evidences            []EvidenceInfo   `json:"evidences,omitempty"`
+	ResolvedDomains      []ResolvedDomain `json:"resolved_domains,omitempty"`
+	EntityConfidence     int              `json:"entity_confidence,omitempty"`
+	DiscoveryRelevance   int              `json:"discovery_relevance,omitempty"`
+	DiscoveredFrom       []string         `json:"discovered_from,omitempty"`
+	DiscoveryStage       string           `json:"discovery_stage,omitempty"`
+	DiscoveryStatus      string           `json:"discovery_status,omitempty"`
+	RejectionStage       string           `json:"rejection_stage,omitempty"`
+	RejectionReasons     []string         `json:"rejection_reasons,omitempty"`
+	DiscoverySources     []string         `json:"discovery_sources,omitempty"`
+	DiscoveryConfidence  int              `json:"discovery_confidence,omitempty"`
+	Signals              []SignalInfo     `json:"signals,omitempty"`
+	PublisherCompany     string           `json:"publisher_company,omitempty"`
+	MentionedCompanies   []string         `json:"mentioned_companies,omitempty"`
+	ResolutionConfidence int              `json:"resolution_confidence,omitempty"`
+	CompanyType          string           `json:"company_type,omitempty"`
+	ExplainReason        string           `json:"explain_reason,omitempty"`
 }
 
 // CandidateProvider defines the parsing capability for each source platform.

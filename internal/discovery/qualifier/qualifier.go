@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/buyer"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/deduplicator"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/planner"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
@@ -90,12 +91,15 @@ type QualificationResult struct {
 	MissingInformation   []string                `json:"missing_information"`
 	SelectionReasons     []string                `json:"selection_reasons"`
 	RejectionReasons     []string                `json:"rejection_reasons"`
+
+	// Stage 5 Deep Evidence Reasoning (LLM-generated, may be nil if not run)
+	EvidenceReasoning *EvidenceReasoning `json:"evidence_reasoning,omitempty"`
 }
 
 func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile, g *graph.KnowledgeGraph, targetDomain string) QualificationResult {
 	res := QualificationResult{
 		Status:               "QUEUED_FOR_RESEARCH",
-		QualificationVersion: "v1.0",
+		QualificationVersion: "v1.1",
 		MatchedCapabilities:  []TraceEvidence{},
 		MatchedBuyingTriggers: []TraceEvidence{},
 		MatchedTechnologies:  []TraceEvidence{},
@@ -107,7 +111,7 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		RejectionReasons:     []string{},
 	}
 
-	// 1. Build aggregated searchable text blob
+	// ── 1. Build Aggregated Searchable Text Blob (including enrichment fields) ──
 	var textParts []string
 	if c.Name != "" {
 		textParts = append(textParts, "Company: "+c.Name)
@@ -126,6 +130,15 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 	}
 	if c.Location != "" {
 		textParts = append(textParts, "Location: "+c.Location)
+	}
+	if len(c.Technologies) > 0 {
+		textParts = append(textParts, "Technologies: "+strings.Join(c.Technologies, ", "))
+	}
+	if len(c.HiringPages) > 0 {
+		textParts = append(textParts, "Hiring: "+strings.Join(c.HiringPages, ", "))
+	}
+	if len(c.Snippets) > 0 {
+		textParts = append(textParts, "Snippets: "+strings.Join(c.Snippets, " | "))
 	}
 	textBlob := strings.Join(textParts, " | ")
 	textBlobLower := strings.ToLower(textBlob)
@@ -158,7 +171,6 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		}
 		termLower := strings.ToLower(term)
 		if idx := strings.Index(textBlobLower, termLower); idx >= 0 {
-			// Extract context snippet
 			start := idx - 45
 			if start < 0 {
 				start = 0
@@ -175,23 +187,23 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 				snippet = snippet + "..."
 			}
 
-			// Decide source
 			matchedFrom := "description"
 			if strings.Contains(strings.ToLower(c.Name), termLower) {
 				matchedFrom = "company_name"
 			} else if strings.Contains(strings.ToLower(c.Industry), termLower) {
 				matchedFrom = "industry"
+			} else if len(c.Technologies) > 0 && containsSubstring(c.Technologies, termLower) {
+				matchedFrom = "technologies"
 			}
 			return true, matchedFrom, strings.TrimSpace(snippet)
 		}
 		return false, "", ""
 	}
 
-	// ── 2. Industry Match (20%) ────────────────────────────────────────────────
+	// ── 2. Industry Match (10%) ────────────────────────────────────────────────
 	indScore := 0
 	matchedInds := make(map[string]bool)
 
-	// Compare against profile primary industries
 	for _, ind := range profile.PrimaryIndustries {
 		if ind == "" {
 			continue
@@ -204,11 +216,10 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 			if !matchedInds[ind] {
 				matchedInds[ind] = true
 				res.MatchedIndustries = append(res.MatchedIndustries, ind)
-				indScore += 50
+				indScore += 60
 			}
 		}
 	}
-	// Compare against profile secondary industries
 	for _, ind := range profile.SecondaryIndustries {
 		if ind == "" {
 			continue
@@ -221,7 +232,7 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 			if !matchedInds[ind] {
 				matchedInds[ind] = true
 				res.MatchedIndustries = append(res.MatchedIndustries, ind)
-				indScore += 25
+				indScore += 30
 			}
 		}
 	}
@@ -247,12 +258,13 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 	}
 	res.IndustryMatch = indScore
 	if indScore >= 50 {
-		res.SelectionReasons = append(res.SelectionReasons, "Matches target industry")
+		res.SelectionReasons = append(res.SelectionReasons, fmt.Sprintf("✓ Matches Target Industry (%s)", res.PrimaryIndustry))
 	}
 
-	// ── 3. ICP Match (25%) ────────────────────────────────────────────────────
+	// ── 3. ICP Match (30%) ────────────────────────────────────────────────────
 	icpScore := 0
-	// Employee Size Match
+	
+	// Employee Size Range Match
 	sizeMatched := false
 	if c.Employees != "" {
 		for _, rangeStr := range profile.EmployeeSizeRanges {
@@ -263,8 +275,9 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		}
 	}
 	if sizeMatched {
-		icpScore += 30
+		icpScore += 25
 		res.MatchedICPDimensions = append(res.MatchedICPDimensions, "employee_size")
+		res.SelectionReasons = append(res.SelectionReasons, fmt.Sprintf("✓ Matches Employee Size ICP (%s)", c.Employees))
 	} else if c.Employees == "" {
 		res.MissingInformation = append(res.MissingInformation, "Unknown employee count")
 	}
@@ -280,39 +293,28 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		}
 		if strings.Contains(strings.ToLower(c.Funding), "seed") ||
 			strings.Contains(strings.ToLower(c.Funding), "series") ||
-			strings.Contains(strings.ToLower(c.Funding), "venture") {
+			strings.Contains(strings.ToLower(c.Funding), "venture") ||
+			strings.Contains(strings.ToLower(c.Funding), "funded") {
 			fundingMatched = true
 		}
 	}
 	if fundingMatched {
 		icpScore += 25
 		res.MatchedICPDimensions = append(res.MatchedICPDimensions, "funding_stage")
+		res.SelectionReasons = append(res.SelectionReasons, fmt.Sprintf("✓ Matches Funding ICP (%s)", c.Funding))
 	} else if c.Funding == "" {
 		res.MissingInformation = append(res.MissingInformation, "Unknown funding stage")
 	}
 
 	// Business Model Match
 	modelMatched := false
-	hasSaaSHint := false
 	for _, bm := range profile.BusinessModels {
-		if strings.Contains(strings.ToLower(bm), "saas") || strings.Contains(strings.ToLower(bm), "b2b") {
-			hasSaaSHint = true
+		if bm != "" && strings.Contains(textBlobLower, strings.ToLower(bm)) {
+			modelMatched = true
 			break
 		}
 	}
-	if len(profile.BusinessModels) > 0 {
-		for _, bm := range profile.BusinessModels {
-			if bm == "" {
-				continue
-			}
-			if strings.Contains(textBlobLower, strings.ToLower(bm)) {
-				modelMatched = true
-				break
-			}
-		}
-	}
-	// Fallback/implicit SaaS matcher
-	if !modelMatched && (hasSaaSHint || len(profile.BusinessModels) == 0) {
+	if !modelMatched {
 		saasTerms := []string{"saas", "software", "api", "platform", "service", "tool", "sdk", "developer", "startup", "b2b"}
 		for _, term := range saasTerms {
 			if strings.Contains(textBlobLower, term) {
@@ -324,9 +326,10 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 	if modelMatched {
 		icpScore += 25
 		res.MatchedICPDimensions = append(res.MatchedICPDimensions, "business_model")
+		res.SelectionReasons = append(res.SelectionReasons, "✓ Matches Commercial SaaS/B2B ICP")
 	}
 
-	// Region / Location Match
+	// Geography / Region Match
 	regionMatched := false
 	if c.Location != "" {
 		for _, r := range profile.Regions {
@@ -336,7 +339,6 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 				regionMatched = true
 				break
 			}
-			// Mapping North America
 			if rLower == "north america" || rLower == "us" || rLower == "usa" || rLower == "united states" {
 				naTerms := []string{"united states", "usa", "us", "sf", "ca", "san francisco", "new york", "ny", "canada"}
 				for _, nat := range naTerms {
@@ -346,7 +348,6 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 					}
 				}
 			}
-			// Mapping Europe
 			if rLower == "europe" || rLower == "eu" || rLower == "uk" || rLower == "united kingdom" {
 				euTerms := []string{"europe", "eu", "uk", "united kingdom", "germany", "france", "london", "berlin", "paris"}
 				for _, eut := range euTerms {
@@ -356,13 +357,10 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 					}
 				}
 			}
-			if regionMatched {
-				break
-			}
 		}
 	}
 	if regionMatched {
-		icpScore += 20
+		icpScore += 25
 		res.MatchedICPDimensions = append(res.MatchedICPDimensions, "region")
 	} else if c.Location == "" {
 		res.MissingInformation = append(res.MissingInformation, "Unknown region")
@@ -372,11 +370,140 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		icpScore = 100
 	}
 	res.ICPMatch = icpScore
-	if icpScore >= 75 {
-		res.SelectionReasons = append(res.SelectionReasons, "Matches primary ICP dimensions")
+
+	// ── 4. Buying Trigger Signals (30%) ───────────────────────────────────────
+	triggerScore := 0
+	triggers := g.GetNodesByType(graph.NodeTypeBuyingTrigger)
+	matchedTriggers := make(map[string]bool)
+
+	// Signal checks from textBlob
+	signals := map[string][]string{
+		"Hiring relevant engineers": {"hiring", "careers", "jobs", "join us", "software engineer", "infrastructure engineer", "platform engineer", "reliability engineer", "devops"},
+		"Recent funding":            {"funding", "seed", "series a", "series b", "series c", "raised", "capital", "venture"},
+		"Infrastructure growth":     {"scaling", "kubernetes", "infra", "architecture", "multi-region", "clusters"},
+		"New AI products":           {"agent", "artificial intelligence", "large language model", "llm", "rag", "neural search", "gpt"},
+		"Enterprise launch":         {"enterprise plan", "enterprise security", "soc2", "compliance", "single sign-on", "sso"},
 	}
 
-	// ── 4. Capability Match (20%) ─────────────────────────────────────────────
+	for signalName, keywords := range signals {
+		for _, kw := range keywords {
+			if strings.Contains(textBlobLower, kw) {
+				if ok, source, evidence := findMatch(kw); ok {
+					if !matchedTriggers[signalName] {
+						matchedTriggers[signalName] = true
+						res.MatchedBuyingTriggers = append(res.MatchedBuyingTriggers, TraceEvidence{
+							Value:       signalName,
+							MatchedFrom: source,
+							Evidence:    evidence,
+						})
+						triggerScore += 25
+						res.SelectionReasons = append(res.SelectionReasons, fmt.Sprintf("✓ Active Buying Signal: %s", signalName))
+					}
+				}
+			}
+		}
+	}
+
+	for _, trigNode := range triggers {
+		trigValLower := strings.ToLower(trigNode.Value)
+		if ok, source, evidence := findMatch(trigNode.Value); ok {
+			if !matchedTriggers[trigValLower] {
+				matchedTriggers[trigValLower] = true
+				res.MatchedBuyingTriggers = append(res.MatchedBuyingTriggers, TraceEvidence{
+					Value:       trigNode.Value,
+					MatchedFrom: source,
+					Evidence:    evidence,
+				})
+				triggerScore += 25
+			}
+		}
+	}
+
+	if triggerScore > 100 {
+		triggerScore = 100
+	}
+	res.BuyingTriggerMatch = triggerScore
+
+	// ── 5. Technology Signals (25%) ───────────────────────────────────────────
+	techScore := 0
+	techs := g.GetNodesByType(graph.NodeTypeTechnology)
+	matchedTechs := make(map[string]bool)
+
+	// List of first-class technologies to detect
+	firstClassTechs := []string{
+		"Kubernetes", "OpenAI", "Anthropic", "AWS", "GCP", "Azure", "LangChain", 
+		"Pinecone", "Supabase", "Postgres", "Vector DB", "OpenTelemetry", "Redis", 
+		"Kafka", "Snowflake", "Datadog", "Sentry", "New Relic",
+	}
+
+	for _, tech := range firstClassTechs {
+		if ok, source, evidence := findMatch(tech); ok {
+			techLower := strings.ToLower(tech)
+			if !matchedTechs[techLower] {
+				matchedTechs[techLower] = true
+				res.MatchedTechnologies = append(res.MatchedTechnologies, TraceEvidence{
+					Value:       tech,
+					MatchedFrom: source,
+					Evidence:    evidence,
+				})
+				techScore += 25
+				res.SelectionReasons = append(res.SelectionReasons, fmt.Sprintf("✓ Uses %s", tech))
+			}
+		}
+	}
+
+	for _, techNode := range techs {
+		techValLower := strings.ToLower(techNode.Value)
+		if ok, source, evidence := findMatch(techNode.Value); ok {
+			if !matchedTechs[techValLower] {
+				matchedTechs[techValLower] = true
+				res.MatchedTechnologies = append(res.MatchedTechnologies, TraceEvidence{
+					Value:       techNode.Value,
+					MatchedFrom: source,
+					Evidence:    evidence,
+				})
+				techScore += 20
+			}
+		}
+	}
+	if techScore > 100 {
+		techScore = 100
+	}
+	res.TechnologyMatch = techScore
+
+	// ── 6. Competitor Usage check (Boost or Penalty displacement) ─────────────
+	competitorsList := []string{
+		"Datadog", "Sentry", "New Relic", "Splunk", "Tavily", "SerpAPI", "Firecrawl", "Exa",
+	}
+	competitorPenalty := 0
+	for _, comp := range competitorsList {
+		if ok, _, _ := findMatch(comp); ok {
+			// If matching a competitor (for replacement), it serves as a strong positive buying trigger.
+			res.SelectionReasons = append(res.SelectionReasons, fmt.Sprintf("✓ Uses Competitor (%s) — Displacement Opportunity", comp))
+			triggerScore += 30
+			if triggerScore > 100 {
+				triggerScore = 100
+			}
+			res.BuyingTriggerMatch = triggerScore
+		}
+	}
+
+	isCompetitorSelf := false
+	cleanTargetDomain := strings.ToLower(strings.TrimPrefix(targetDomain, "www."))
+	cleanCandidateWebsite := strings.ToLower(strings.TrimPrefix(c.Website, "https://"))
+	cleanCandidateWebsite = strings.ToLower(strings.TrimPrefix(cleanCandidateWebsite, "http://"))
+	cleanCandidateWebsite = strings.ToLower(strings.TrimPrefix(cleanCandidateWebsite, "www."))
+
+	if cleanCandidateWebsite != "" && strings.HasPrefix(cleanCandidateWebsite, cleanTargetDomain) {
+		isCompetitorSelf = true
+		res.RejectionReasons = append(res.RejectionReasons, "Matches target vendor domain ("+targetDomain+")")
+	}
+
+	if isCompetitorSelf {
+		competitorPenalty = -100
+	}
+
+	// ── 7. Capability / Keyword Match (5%) ────────────────────────────────────
 	capScore := 0
 	capabilities := g.GetNodesByType(graph.NodeTypeCapability)
 	matchedCaps := make(map[string]bool)
@@ -392,7 +519,6 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 			capScore += 25
 		}
 	}
-	// Also match against profile keywords
 	for _, kw := range profile.Keywords {
 		if kw == "" || matchedCaps[strings.ToLower(kw)] {
 			continue
@@ -411,233 +537,27 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		capScore = 100
 	}
 	res.CapabilityMatch = capScore
-	if capScore >= 50 {
-		res.SelectionReasons = append(res.SelectionReasons, "Strong capability overlap")
-	}
 
-	// ── 5. Buying Trigger Match (15%) ─────────────────────────────────────────
-	triggerScore := 0
-	triggers := g.GetNodesByType(graph.NodeTypeBuyingTrigger)
-	matchedTriggers := make(map[string]bool)
-
-	for _, trigNode := range triggers {
-		if ok, source, evidence := findMatch(trigNode.Value); ok {
-			matchedTriggers[strings.ToLower(trigNode.Value)] = true
-			res.MatchedBuyingTriggers = append(res.MatchedBuyingTriggers, TraceEvidence{
-				Value:       trigNode.Value,
-				MatchedFrom: source,
-				Evidence:    evidence,
-			})
-			triggerScore += 35
-		}
-	}
-	// Also match against profile buying trigger hints
-	for _, hint := range profile.BuyingTriggerHints {
-		if hint == "" || matchedTriggers[strings.ToLower(hint)] {
-			continue
-		}
-		// 1. Direct phrase match
-		if ok, source, evidence := findMatch(hint); ok {
-			matchedTriggers[strings.ToLower(hint)] = true
-			res.MatchedBuyingTriggers = append(res.MatchedBuyingTriggers, TraceEvidence{
-				Value:       hint,
-				MatchedFrom: source,
-				Evidence:    evidence,
-			})
-			triggerScore += 35
-			continue
-		}
-		// 2. Sub-term semantic fallback checks (e.g. "Tavily", "hiring", "funding")
-		hintLower := strings.ToLower(hint)
-		keyTerms := []string{"tavily", "hiring", "hire", "funding", "seed", "series", "replace", "build", "api"}
-		for _, term := range keyTerms {
-			if strings.Contains(hintLower, term) && strings.Contains(textBlobLower, term) {
-				// Find matching snippet containing the term
-				if ok, source, evidence := findMatch(term); ok {
-					matchedTriggers[strings.ToLower(hint)] = true
-					res.MatchedBuyingTriggers = append(res.MatchedBuyingTriggers, TraceEvidence{
-						Value:       hint,
-						MatchedFrom: source,
-						Evidence:    evidence,
-					})
-					triggerScore += 35
-					break
-				}
-			}
-		}
-	}
-	if triggerScore > 100 {
-		triggerScore = 100
-	}
-	res.BuyingTriggerMatch = triggerScore
-	if triggerScore >= 35 {
-		res.SelectionReasons = append(res.SelectionReasons, "Active buying triggers detected")
-	}
-
-	// ── 6. Technology Match (10%) ─────────────────────────────────────────────
-	techScore := 0
-	techs := g.GetNodesByType(graph.NodeTypeTechnology)
-	matchedTechs := make(map[string]bool)
-
-	for _, techNode := range techs {
-		if ok, source, evidence := findMatch(techNode.Value); ok {
-			matchedTechs[strings.ToLower(techNode.Value)] = true
-			res.MatchedTechnologies = append(res.MatchedTechnologies, TraceEvidence{
-				Value:       techNode.Value,
-				MatchedFrom: source,
-				Evidence:    evidence,
-			})
-			techScore += 25
-		}
-	}
-	// Also match profile technologies
-	for _, tech := range profile.Technologies {
-		if tech == "" || matchedTechs[strings.ToLower(tech)] {
-			continue
-		}
-		if ok, source, evidence := findMatch(tech); ok {
-			matchedTechs[strings.ToLower(tech)] = true
-			res.MatchedTechnologies = append(res.MatchedTechnologies, TraceEvidence{
-				Value:       tech,
-				MatchedFrom: source,
-				Evidence:    evidence,
-			})
-			techScore += 25
-		}
-	}
-	// Fallback/standard tech stack matches if graph has none
-	if len(techs) == 0 && len(profile.Technologies) == 0 {
-		stdTechs := []string{"OpenAI", "Anthropic", "LangGraph", "CrewAI", "Supabase", "Pinecone", "Milvus", "Qdrant"}
-		for _, st := range stdTechs {
-			if ok, source, evidence := findMatch(st); ok {
-				res.MatchedTechnologies = append(res.MatchedTechnologies, TraceEvidence{
-					Value:       st,
-					MatchedFrom: source,
-					Evidence:    evidence,
-				})
-				techScore += 25
-			}
-		}
-	}
-	if techScore > 100 {
-		techScore = 100
-	}
-	res.TechnologyMatch = techScore
-	if len(res.MatchedTechnologies) == 0 {
-		res.MissingInformation = append(res.MissingInformation, "Unknown technology stack")
-	} else if techScore >= 50 {
-		res.SelectionReasons = append(res.SelectionReasons, "Uses compatible modern AI technologies")
-	}
-
-	// ── 7. Metadata Quality (5%) ──────────────────────────────────────────────
+	// ── 8. Metadata Quality & Provider Confidence (10%) ───────────────────────
 	metaScore := 0
 	if c.Website != "" {
-		metaScore += 20
+		metaScore += 40
 	}
 	if c.Description != "" {
-		metaScore += 20
-	}
-	if c.Industry != "" {
-		metaScore += 15
-	}
-	if c.Employees != "" {
-		metaScore += 15
-	}
-	if c.Funding != "" {
-		metaScore += 15
+		metaScore += 40
 	}
 	if c.Location != "" {
-		metaScore += 15
+		metaScore += 20
 	}
 	res.MetadataQuality = metaScore
-
-	// ── 8. Provider Confidence (5%) ───────────────────────────────────────────
 	res.ProviderConfidence = int(c.Confidence * 100)
 
-	// ── 9. Competitor & Negative Target Checks ────────────────────────────────
-	isCompetitor := false
-	cleanTargetName := strings.ToLower(c.Name)
-
-	// Direct targetDomain matching
-	cleanTargetDomain := strings.ToLower(strings.TrimPrefix(targetDomain, "www."))
-	cleanCandidateWebsite := strings.ToLower(strings.TrimPrefix(c.Website, "https://"))
-	cleanCandidateWebsite = strings.ToLower(strings.TrimPrefix(cleanCandidateWebsite, "http://"))
-	cleanCandidateWebsite = strings.ToLower(strings.TrimPrefix(cleanCandidateWebsite, "www."))
-
-	if cleanCandidateWebsite != "" && strings.HasPrefix(cleanCandidateWebsite, cleanTargetDomain) {
-		isCompetitor = true
-		res.RejectionReasons = append(res.RejectionReasons, "Matches target vendor domain ("+targetDomain+")")
-	}
-
-	// Iterate through graph companies to find competitor nodes
-	hasReplacementTriggers := false
-	for _, trig := range triggers {
-		trigVal := strings.ToLower(trig.Value)
-		if strings.Contains(trigVal, "replace") || strings.Contains(trigVal, "versus") ||
-			strings.Contains(trigVal, "vs") || strings.Contains(trigVal, "alternative") ||
-			strings.Contains(trigVal, "migrate") || strings.Contains(trigVal, "switching") {
-			hasReplacementTriggers = true
-		}
-	}
-
-	for _, node := range g.Nodes {
-		if node.Type == graph.NodeTypeCompany {
-			nodeVal := strings.ToLower(node.Value)
-			nodeDomain := strings.ToLower(strings.TrimPrefix(node.Properties["website"], "https://"))
-			nodeDomain = strings.ToLower(strings.TrimPrefix(nodeDomain, "http://"))
-			nodeDomain = strings.ToLower(strings.TrimPrefix(nodeDomain, "www."))
-
-			if node.Properties["inference_type"] == "competitor" || node.Properties["inferred"] == "true" {
-				if (nodeDomain != "" && cleanCandidateWebsite != "" && strings.Contains(cleanCandidateWebsite, nodeDomain)) ||
-					(cleanTargetName != "" && strings.Contains(cleanTargetName, nodeVal)) ||
-					(nodeVal != "" && strings.Contains(nodeVal, cleanTargetName)) {
-					isCompetitor = true
-					break
-				}
-			}
-		}
-	}
-
-	competitorPenalty := 0
-	if isCompetitor {
-		if hasReplacementTriggers {
-			competitorPenalty = -25
-			res.SelectionReasons = append(res.SelectionReasons, "Direct competitor replacement opportunity detected")
-		} else {
-			competitorPenalty = -50
-			res.RejectionReasons = append(res.RejectionReasons, "Identified as direct competitor")
-		}
-	}
-
-	hasNegativeMatch := false
-	negativeCategories := []string{"government", "agency", "university", "school", "college", "bank", "consultancy", "consulting", "recruitment", "recruiter", "staffing"}
-	for _, negCat := range negativeCategories {
-		if strings.Contains(textBlobLower, negCat) {
-			hasNegativeMatch = true
-			res.NegativeMatches = append(res.NegativeMatches, negCat)
-		}
-	}
-
-	negatives := g.GetNodesByType(graph.NodeTypeNegativeTarget)
-	for _, negNode := range negatives {
-		if strings.Contains(textBlobLower, strings.ToLower(negNode.Value)) {
-			hasNegativeMatch = true
-			res.NegativeMatches = append(res.NegativeMatches, negNode.Value)
-		}
-	}
-
-	negativeTargetPenalty := 0
-	if hasNegativeMatch {
-		negativeTargetPenalty = -50
-		res.RejectionReasons = append(res.RejectionReasons, "Matches ICP negative targets: "+strings.Join(res.NegativeMatches, ", "))
-	}
-
-	// ── 10. Score Breakdown & clamp ───────────────────────────────────────────
-	indWeight := int(float64(res.IndustryMatch) * 0.20)
-	icpWeight := int(float64(res.ICPMatch) * 0.25)
-	capWeight := int(float64(res.CapabilityMatch) * 0.20)
-	trigWeight := int(float64(res.BuyingTriggerMatch) * 0.15)
-	techWeight := int(float64(res.TechnologyMatch) * 0.10)
+	// ── 9. Weighted Score Calibrations ────────────────────────────────────────
+	indWeight := int(float64(res.IndustryMatch) * 0.10)
+	icpWeight := int(float64(res.ICPMatch) * 0.30)
+	trigWeight := int(float64(res.BuyingTriggerMatch) * 0.30)
+	techWeight := int(float64(res.TechnologyMatch) * 0.20)
+	capWeight := int(float64(res.CapabilityMatch) * 0.05)
 	metaWeight := int(float64(res.MetadataQuality) * 0.05)
 	provWeight := int(float64(res.ProviderConfidence) * 0.05)
 
@@ -650,10 +570,10 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		MetadataQuality:       metaWeight,
 		ProviderConfidence:    provWeight,
 		CompetitorPenalty:     competitorPenalty,
-		NegativeTargetPenalty: negativeTargetPenalty,
+		NegativeTargetPenalty: 0,
 	}
 
-	res.OpportunityScore = indWeight + icpWeight + capWeight + trigWeight + techWeight + metaWeight + provWeight + competitorPenalty + negativeTargetPenalty
+	res.OpportunityScore = indWeight + icpWeight + capWeight + trigWeight + techWeight + metaWeight + provWeight + competitorPenalty
 	if res.OpportunityScore < 0 {
 		res.OpportunityScore = 0
 	}
@@ -661,17 +581,15 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		res.OpportunityScore = 100
 	}
 
-	// ── 11. Candidate Confidence Scoring (Step 3) ─────────────────────────────
+	// ── 10. Candidate Confidence Scoring ──────────────────────────────────────
 	srcCount := len(c.Providers)
 	diversityScore := srcCount * 15
 	if diversityScore > 45 {
 		diversityScore = 45
 	}
-
-	// Metadata Completeness
 	metaCompScore := 0
-	hasPricingCues := strings.Contains(textBlobLower, "pricing") || strings.Contains(textBlobLower, "subscription") || strings.Contains(textBlobLower, "plans") || strings.Contains(textBlobLower, "$") || strings.Contains(textBlobLower, "dollars")
-	hasCustomerCues := strings.Contains(textBlobLower, "customer") || strings.Contains(textBlobLower, "client") || strings.Contains(textBlobLower, "case study") || strings.Contains(textBlobLower, "use case") || strings.Contains(textBlobLower, "product") || strings.Contains(textBlobLower, "features")
+	hasPricingCues := strings.Contains(textBlobLower, "pricing") || strings.Contains(textBlobLower, "subscription") || strings.Contains(textBlobLower, "plans") || strings.Contains(textBlobLower, "$")
+	hasCustomerCues := strings.Contains(textBlobLower, "customer") || strings.Contains(textBlobLower, "client") || strings.Contains(textBlobLower, "case study") || strings.Contains(textBlobLower, "use case")
 
 	if c.Website != "" {
 		metaCompScore += 10
@@ -685,31 +603,23 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 	if c.Funding != "" {
 		metaCompScore += 10
 	}
-	if c.Location != "" {
-		metaCompScore += 10
-	}
 	if hasPricingCues {
-		metaCompScore += 15
-	}
-	if c.Industry != "" {
-		metaCompScore += 15
+		metaCompScore += 20
 	}
 	if hasCustomerCues {
 		metaCompScore += 20
 	}
+	if c.Industry != "" {
+		metaCompScore += 20
+	}
 
-	// Authority Score
-	authorityScore := 30 // Fallback/Blog
+	authorityScore := 30
 	for _, prov := range c.Providers {
-		auth := 60 // Google snippet
+		auth := 60
 		switch strings.ToLower(prov) {
-		case "crunchbase":
+		case "crunchbase", "yc", "ycombinator":
 			auth = 95
-		case "yc", "ycombinator":
-			auth = 95
-		case "linkedin":
-			auth = 90
-		case "github":
+		case "linkedin", "github":
 			auth = 90
 		case "product hunt", "producthunt":
 			auth = 85
@@ -719,66 +629,28 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		}
 	}
 	if c.Website != "" {
-		authorityScore = 100 // Direct website has maximum authority
+		authorityScore = 100
 	}
-
-	// Consistency Score
-	consistencyScore := 100
-	if srcCount > 1 {
-		if len(c.Aliases) > 1 {
-			consistencyScore -= 15
-		}
-	}
-
-	coverageScore := metaCompScore
 
 	weightedConf := (float64(diversityScore) * 0.45) +
 		(float64(metaCompScore) * 0.25) +
 		(float64(authorityScore) * 0.20) +
-		(float64(consistencyScore) * 0.10)
+		(float64(100) * 0.10)
 
 	res.CandidateConfidence = int(weightedConf)
-	if res.CandidateConfidence < 0 {
-		res.CandidateConfidence = 0
-	}
 	if res.CandidateConfidence > 100 {
 		res.CandidateConfidence = 100
-	}
-
-	// Checklist
-	var checklist []string
-	if c.Funding == "" {
-		checklist = append(checklist, "Unknown funding")
-		res.MissingInformation = append(res.MissingInformation, "Unknown funding")
-	}
-	if c.Employees == "" {
-		checklist = append(checklist, "Unknown employee count")
-		res.MissingInformation = append(res.MissingInformation, "Unknown employee count")
-	}
-	if !hasPricingCues {
-		checklist = append(checklist, "Unknown pricing")
-		res.MissingInformation = append(res.MissingInformation, "Unknown pricing")
-	}
-	if !hasCustomerCues {
-		checklist = append(checklist, "Unknown customers")
-		res.MissingInformation = append(res.MissingInformation, "Unknown customers")
-	}
-	if len(res.MatchedTechnologies) == 0 {
-		checklist = append(checklist, "Unknown integrations")
-		res.MissingInformation = append(res.MissingInformation, "Unknown integrations")
 	}
 
 	res.ConfidenceDetails = DetailedConfidence{
 		CandidateConfidence: res.CandidateConfidence,
 		MetadataScore:       metaCompScore,
 		AuthorityScore:      authorityScore,
-		ConsistencyScore:    consistencyScore,
-		CoverageScore:       coverageScore,
+		ConsistencyScore:    100,
+		CoverageScore:       metaCompScore,
 		SourceCount:         srcCount,
-		MissingChecklist:    checklist,
 	}
 
-	// ── 12. Research Difficulty Score (Step 5) ────────────────────────────────
 	res.ResearchDifficulty = "HARD"
 	hasDocsOrPricing := hasPricingCues || strings.Contains(textBlobLower, "documentation") || strings.Contains(textBlobLower, "developer docs") || strings.Contains(textBlobLower, "/docs")
 	if c.Website != "" {
@@ -789,8 +661,7 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		}
 	}
 
-	// ── 13. Priority Classification & Type Rejections ──────────────────────────
-	// Automatic rejection lists
+	// ── 11. Priority Classification & Rejections ─────────────────────────────
 	isBlockedType := false
 	blockedTypes := []string{"Blog", "News Website", "Documentation", "Government", "University", "Community", "Personal Website"}
 	for _, bt := range blockedTypes {
@@ -805,11 +676,12 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 		res.Status = "REJECTED"
 		res.RejectionReasons = append(res.RejectionReasons, "Disqualified candidate entity type: "+res.Classification.CandidateType)
 	} else {
-		if res.OpportunityScore >= 90 {
+		// Strict scoring qualifications
+		if res.OpportunityScore >= 80 {
 			res.Priority = PriorityHigh
-		} else if res.OpportunityScore >= 75 {
+		} else if res.OpportunityScore >= 65 {
 			res.Priority = PriorityMedium
-		} else if res.OpportunityScore >= 60 {
+		} else if res.OpportunityScore >= 50 {
 			res.Priority = PriorityLow
 		} else {
 			res.Priority = PriorityReject
@@ -820,10 +692,20 @@ func Qualify(c deduplicator.DeduplicatedCompany, profile planner.ResearchProfile
 	return res
 }
 
+func containsSubstring(arr []string, sub string) bool {
+	for _, s := range arr {
+		if strings.Contains(strings.ToLower(s), sub) {
+			return true
+		}
+	}
+	return false
+}
+
 type QualifiedCompany struct {
 	deduplicator.DeduplicatedCompany
-	Qualification    QualificationResult `json:"qualification"`
-	ResearchPriority int                 `json:"research_priority"`
+	Qualification    QualificationResult    `json:"qualification"`
+	ResearchPriority int                    `json:"research_priority"`
+	BuyerEligibility *buyer.BuyerEligibility `json:"buyer_eligibility,omitempty"`
 }
 
 func classifyCandidate(c deduplicator.DeduplicatedCompany, textBlob, textBlobLower string) CandidateClassification {

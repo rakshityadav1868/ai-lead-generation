@@ -44,6 +44,14 @@ const (
 	NodeTypeCandidateCompany NodeType = "candidate_company"
 	NodeTypeDiscoverySource  NodeType = "discovery_source"
 	NodeTypeSelectionReason  NodeType = "selection_reason"
+
+	NodeTypeHypothesis       NodeType = "hypothesis"
+	NodeTypeObjective        NodeType = "objective"
+	NodeTypeQuery            NodeType = "query"
+	NodeTypeBuyerEligibility NodeType = "buyer_eligibility"
+	NodeTypeBusinessGraph    NodeType = "business_graph"
+	NodeTypeMarketGraph      NodeType = "market_graph"
+	NodeTypeDiscoverySignal  NodeType = "discovery_signal"
 )
 
 // validNodeTypes contains the full set of allowed node types.
@@ -84,6 +92,13 @@ var validNodeTypes = map[NodeType]bool{
 	NodeTypeCandidateCompany: true,
 	NodeTypeDiscoverySource:  true,
 	NodeTypeSelectionReason:  true,
+	NodeTypeHypothesis:       true,
+	NodeTypeObjective:        true,
+	NodeTypeQuery:            true,
+	NodeTypeBuyerEligibility: true,
+	NodeTypeBusinessGraph:    true,
+	NodeTypeMarketGraph:      true,
+	NodeTypeDiscoverySignal:  true,
 }
 
 // IsValidNodeType reports whether the given string is a recognized node type.
@@ -131,8 +146,37 @@ const (
 	RelTypeIndustry    RelationType = "INDUSTRY"
 
 	// Discovery Engine Relation Types.
-	RelTypeDiscoveredVia RelationType = "DISCOVERED_VIA"
-	RelTypeSelectedFor   RelationType = "SELECTED_FOR"
+	RelTypeDiscoveredVia      RelationType = "DISCOVERED_VIA"
+	RelTypeSelectedFor        RelationType = "SELECTED_FOR"
+	RelTypeMatchesICP         RelationType = "MATCHES_ICP"
+	RelTypeUsesTechnology     RelationType = "USES_TECHNOLOGY"
+	RelTypeShowsBuyingSignal  RelationType = "SHOWS_BUYING_SIGNAL"
+	RelTypeUsesCompetitor     RelationType = "USES_COMPETITOR"
+	RelTypeHasGrowthSignal    RelationType = "HAS_GROWTH_SIGNAL"
+	RelTypeHasIntentSignal    RelationType = "HAS_INTENT_SIGNAL"
+	RelTypeHasEvidence        RelationType = "HAS_EVIDENCE"
+	RelTypeRequiresResearch   RelationType = "REQUIRES_RESEARCH"
+
+	RelTypeSupportedBy        RelationType = "SUPPORTED_BY"
+	RelTypeAsserts            RelationType = "ASSERTS"
+	RelTypeFoundBy            RelationType = "FOUND_BY"
+	RelTypeTargetsObjective   RelationType = "TARGETS_OBJECTIVE"
+	RelTypeConfirmsHypothesis RelationType = "CONFIRMS_HYPOTHESIS"
+	RelTypeHasBuyerEligibility RelationType = "HAS_BUYER_ELIGIBILITY"
+	RelTypeDerivedFrom        RelationType = "DERIVED_FROM"
+	RelTypeConfirms           RelationType = "CONFIRMS"
+
+	RelTypeHasSignal          RelationType = "HAS_SIGNAL"
+	RelTypeDiscoveredFrom     RelationType = "DISCOVERED_FROM"
+	RelTypeGeneratedFrom      RelationType = "GENERATED_FROM"
+
+	RelTypePublishedBy        RelationType = "PUBLISHED_BY"
+	RelTypeMentions           RelationType = "MENTIONS"
+	RelTypeAssertsUseOf       RelationType = "ASSERTS_USE_OF"
+	RelTypeAssertsMigration   RelationType = "ASSERTS_MIGRATION"
+	RelTypeAssertsCompetitor  RelationType = "ASSERTS_COMPETITOR"
+	RelTypeAssertsTool        RelationType = "ASSERTS_TOOL"
+	RelTypeAssertsVendor      RelationType = "ASSERTS_VENDOR"
 )
 
 // validRelationTypes contains the full set of allowed relationship types.
@@ -173,8 +217,33 @@ var validRelationTypes = map[RelationType]bool{
 	RelTypeIndustry:    true,
 
 	// Discovery Engine Relation Types
-	RelTypeDiscoveredVia: true,
-	RelTypeSelectedFor:   true,
+	RelTypeDiscoveredVia:     true,
+	RelTypeSelectedFor:       true,
+	RelTypeMatchesICP:        true,
+	RelTypeUsesTechnology:    true,
+	RelTypeShowsBuyingSignal: true,
+	RelTypeUsesCompetitor:    true,
+	RelTypeHasGrowthSignal:   true,
+	RelTypeHasIntentSignal:   true,
+	RelTypeRequiresResearch:  true,
+	RelTypeSupportedBy:        true,
+	RelTypeAsserts:            true,
+	RelTypeFoundBy:            true,
+	RelTypeTargetsObjective:   true,
+	RelTypeConfirmsHypothesis: true,
+	RelTypeHasBuyerEligibility: true,
+	RelTypeDerivedFrom:        true,
+	RelTypeConfirms:           true,
+	RelTypeHasSignal:          true,
+	RelTypeDiscoveredFrom:     true,
+	RelTypeGeneratedFrom:      true,
+	RelTypePublishedBy:        true,
+	RelTypeMentions:           true,
+	RelTypeAssertsUseOf:       true,
+	RelTypeAssertsMigration:   true,
+	RelTypeAssertsCompetitor:  true,
+	RelTypeAssertsTool:        true,
+	RelTypeAssertsVendor:      true,
 }
 
 // IsValidRelationType reports whether the given string is a recognized relationship type.

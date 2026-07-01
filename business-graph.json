@@ -1,0 +1,3131 @@
+{
+  "nodes": {
+    "business_model_92b52d9dc10c44cd": {
+      "id": "business_model_92b52d9dc10c44cd",
+      "type": "business_model",
+      "value": "AI-powered design generation platform",
+      "canonical_name": "AI-powered design generation platform",
+      "aliases": null,
+      "confidence": 100,
+      "source_count": 2,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_987cf4d1cfbce04e"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Starter $9/mo, Pro $25/mo, Max $50/mo",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "deployment": "cloud",
+        "model_type": "saas",
+        "revenue_model": "subscription",
+        "target_market": "b2b"
+      },
+      "trace": {
+        "extraction_id": "business_model_2533",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "business_model"
+      },
+      "created_at": "2026-07-01T07:45:12.82927Z",
+      "updated_at": "2026-07-01T07:45:12.82927Z"
+    },
+    "buyer_persona_0261b87ba2ac3a24": {
+      "id": "buyer_persona_0261b87ba2ac3a24",
+      "type": "buyer_persona",
+      "value": "Founder",
+      "canonical_name": "Founder",
+      "aliases": null,
+      "confidence": 70,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": null,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "From idea to stunning design in seconds.",
+          "confidence": 70
+        }
+      ],
+      "properties": {
+        "department": "Operations",
+        "is_buyer": "true",
+        "is_user": "true",
+        "seniority": "c_level"
+      },
+      "trace": {
+        "extraction_id": "persona_7702",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "persona"
+      },
+      "created_at": "2026-07-01T07:45:12.829207Z",
+      "updated_at": "2026-07-01T07:45:12.829207Z"
+    },
+    "buyer_persona_78e35ce2c23774af": {
+      "id": "buyer_persona_78e35ce2c23774af",
+      "type": "buyer_persona",
+      "value": "Product Manager",
+      "canonical_name": "Product Manager",
+      "aliases": null,
+      "confidence": 65,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": null,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Website Design generations",
+          "confidence": 65
+        }
+      ],
+      "properties": {
+        "department": "Product",
+        "is_buyer": "false",
+        "is_user": "true",
+        "seniority": "manager"
+      },
+      "trace": {
+        "extraction_id": "persona_7702",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "persona"
+      },
+      "created_at": "2026-07-01T07:45:12.829264Z",
+      "updated_at": "2026-07-01T07:45:12.829265Z"
+    },
+    "buyer_persona_9364f8e4dd69b669": {
+      "id": "buyer_persona_9364f8e4dd69b669",
+      "type": "buyer_persona",
+      "value": "Small Business Owner",
+      "canonical_name": "Small Business Owner",
+      "aliases": null,
+      "confidence": 70,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": null,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "You don't need a design team to bring an idea to life.",
+          "confidence": 70
+        }
+      ],
+      "properties": {
+        "department": "Operations",
+        "is_buyer": "true",
+        "is_user": "true",
+        "seniority": "c_level"
+      },
+      "trace": {
+        "extraction_id": "persona_7702",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "persona"
+      },
+      "created_at": "2026-07-01T07:45:12.829257Z",
+      "updated_at": "2026-07-01T07:45:12.829257Z"
+    },
+    "buyer_persona_de9a8b57d3ca9144": {
+      "id": "buyer_persona_de9a8b57d3ca9144",
+      "type": "buyer_persona",
+      "value": "Designer",
+      "canonical_name": "Designer",
+      "aliases": null,
+      "confidence": 80,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": null,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "You don't need a design team to bring an idea to life.",
+          "confidence": 80
+        }
+      ],
+      "properties": {
+        "department": "Marketing",
+        "is_buyer": "false",
+        "is_user": "true",
+        "seniority": "individual_contributor"
+      },
+      "trace": {
+        "extraction_id": "persona_7702",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "persona"
+      },
+      "created_at": "2026-07-01T07:45:12.829238Z",
+      "updated_at": "2026-07-01T07:45:12.829239Z"
+    },
+    "buyer_persona_f60019075ceba83f": {
+      "id": "buyer_persona_f60019075ceba83f",
+      "type": "buyer_persona",
+      "value": "Marketing Manager",
+      "canonical_name": "Marketing Manager",
+      "aliases": null,
+      "confidence": 75,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": null,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Marketing generations \u0026 more",
+          "confidence": 75
+        }
+      ],
+      "properties": {
+        "department": "Marketing",
+        "is_buyer": "true",
+        "is_user": "true",
+        "seniority": "manager"
+      },
+      "trace": {
+        "extraction_id": "persona_7702",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "persona"
+      },
+      "created_at": "2026-07-01T07:45:12.829193Z",
+      "updated_at": "2026-07-01T07:45:12.829193Z"
+    },
+    "buyer_persona_fd3bc126913d4bca": {
+      "id": "buyer_persona_fd3bc126913d4bca",
+      "type": "buyer_persona",
+      "value": "Creative Director",
+      "canonical_name": "Creative Director",
+      "aliases": null,
+      "confidence": 60,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": null,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Creative Portfolio Homepage",
+          "confidence": 60
+        }
+      ],
+      "properties": {
+        "department": "Marketing",
+        "is_buyer": "true",
+        "is_user": "true",
+        "seniority": "director"
+      },
+      "trace": {
+        "extraction_id": "persona_7702",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "persona"
+      },
+      "created_at": "2026-07-01T07:45:12.829267Z",
+      "updated_at": "2026-07-01T07:45:12.829267Z"
+    },
+    "buying_motion_40736dd259554c79": {
+      "id": "buying_motion_40736dd259554c79",
+      "type": "buying_motion",
+      "value": "Self Serve",
+      "canonical_name": "Self Serve",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_9d00f012032e4957"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "subscription",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Starter Plan",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Pro Plan",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Max Plan",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "inferred": "true",
+        "reasoning": "Subscription plans with tiered pricing, no sales-led motion mentioned. Product is SaaS with self-service signup.",
+        "supporting_nodes": "Starter Plan, Pro Plan, Max Plan"
+      },
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z",
+      "updated_at": "2026-07-01T07:45:19.193481Z"
+    },
+    "company_093dac7535f2db8b": {
+      "id": "company_093dac7535f2db8b",
+      "type": "company",
+      "value": "Make Design",
+      "canonical_name": "Make Design",
+      "aliases": null,
+      "confidence": 95,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_987cf4d1cfbce04e",
+        "rel_e19eda80aa72dc73",
+        "rel_9f0c67fdb72edd91",
+        "rel_7d6f692a72dc340a",
+        "rel_57539222766d5a8b",
+        "rel_9d6fe15b14ad2fcd",
+        "rel_ec5c8aae027ac147",
+        "rel_9e2acd52ad2cc3b2",
+        "rel_41114561218b2912",
+        "rel_fac1901f7af89ee0",
+        "rel_9d00f012032e4957",
+        "rel_ea891523add6394e",
+        "rel_1a4c8e993d673722"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 95
+        }
+      ],
+      "properties": {
+        "description": "AI-powered design tool that generates web designs, graphics, and marketing assets from text prompts.",
+        "founded": "unknown",
+        "location": "unknown",
+        "tagline": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+        "website": "https://make.design/"
+      },
+      "trace": {
+        "extraction_id": "identity_2065",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "identity"
+      },
+      "created_at": "2026-07-01T07:45:12.829229Z",
+      "updated_at": "2026-07-01T07:45:12.829229Z"
+    },
+    "competitor_03bfca3556c73e5e": {
+      "id": "competitor_03bfca3556c73e5e",
+      "type": "competitor",
+      "value": "Squarespace",
+      "canonical_name": "Squarespace",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_8c9c47cecdda7d4c"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/squarespace-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Squarespace Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829466Z",
+      "updated_at": "2026-07-01T07:45:12.829466Z"
+    },
+    "competitor_184a89b33c46eaae": {
+      "id": "competitor_184a89b33c46eaae",
+      "type": "competitor",
+      "value": "Durable",
+      "canonical_name": "Durable",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_f9479f8a1fdd60e4"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/durable-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Durable Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829562Z",
+      "updated_at": "2026-07-01T07:45:12.829562Z"
+    },
+    "competitor_239faea6544246d4": {
+      "id": "competitor_239faea6544246d4",
+      "type": "competitor",
+      "value": "Gamma",
+      "canonical_name": "Gamma",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_70d497f9ef9665ec"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/gamma-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Gamma Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829555Z",
+      "updated_at": "2026-07-01T07:45:12.829555Z"
+    },
+    "competitor_2bb081f15beb9e21": {
+      "id": "competitor_2bb081f15beb9e21",
+      "type": "competitor",
+      "value": "Midjourney",
+      "canonical_name": "Midjourney",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_104b445d558b905d"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/midjourney-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Midjourney Alternative Built for Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829519Z",
+      "updated_at": "2026-07-01T07:45:12.829519Z"
+    },
+    "competitor_37fa7321071bf12b": {
+      "id": "competitor_37fa7321071bf12b",
+      "type": "competitor",
+      "value": "Framer",
+      "canonical_name": "Framer",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_e35426a45dedc452"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/framer-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Framer Alternative That Designs From a Prompt",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.82944Z",
+      "updated_at": "2026-07-01T07:45:12.82944Z"
+    },
+    "competitor_48e8f1eb8da45316": {
+      "id": "competitor_48e8f1eb8da45316",
+      "type": "competitor",
+      "value": "Adobe XD",
+      "canonical_name": "Adobe XD",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_50bc0d17d13909c1"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/adobe-xd-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Adobe XD Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829479Z",
+      "updated_at": "2026-07-01T07:45:12.829479Z"
+    },
+    "competitor_51f3a121ed90ec38": {
+      "id": "competitor_51f3a121ed90ec38",
+      "type": "competitor",
+      "value": "Fotor",
+      "canonical_name": "Fotor",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_bb814d32ab998fd2"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/fotor-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Fotor Alternative That Designs From a Prompt",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829533Z",
+      "updated_at": "2026-07-01T07:45:12.829533Z"
+    },
+    "competitor_6a561b1182c1a757": {
+      "id": "competitor_6a561b1182c1a757",
+      "type": "competitor",
+      "value": "Uizard",
+      "canonical_name": "Uizard",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_c6c890a4eb8a316c"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/uizard-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Uizard Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829539Z",
+      "updated_at": "2026-07-01T07:45:12.829539Z"
+    },
+    "competitor_86187f8e0b4cdd84": {
+      "id": "competitor_86187f8e0b4cdd84",
+      "type": "competitor",
+      "value": "Adobe Photoshop",
+      "canonical_name": "Adobe Photoshop",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_c242bf23727df0a9"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/adobe-photoshop-alternatives",
+          "page_type": "unknown",
+          "snippet": "An Adobe Photoshop Alternative for Finished Designs",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829503Z",
+      "updated_at": "2026-07-01T07:45:12.829504Z"
+    },
+    "competitor_95479bc82a4ad939": {
+      "id": "competitor_95479bc82a4ad939",
+      "type": "competitor",
+      "value": "Wix",
+      "canonical_name": "Wix",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_404006f674ee2d77"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/wix-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Wix Alternative Powered by Prompts",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829459Z",
+      "updated_at": "2026-07-01T07:45:12.829459Z"
+    },
+    "competitor_9cf62943366fd194": {
+      "id": "competitor_9cf62943366fd194",
+      "type": "competitor",
+      "value": "Canva",
+      "canonical_name": "Canva",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_1f5a673b2c93cdb6"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/canva-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Canva Alternative for AI Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829446Z",
+      "updated_at": "2026-07-01T07:45:12.829447Z"
+    },
+    "competitor_afc481a638ae82c8": {
+      "id": "competitor_afc481a638ae82c8",
+      "type": "competitor",
+      "value": "Webflow",
+      "canonical_name": "Webflow",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_b83c3a5dec0471ea"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/webflow-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Webflow Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829473Z",
+      "updated_at": "2026-07-01T07:45:12.829473Z"
+    },
+    "competitor_ceb0dc9a66867823": {
+      "id": "competitor_ceb0dc9a66867823",
+      "type": "competitor",
+      "value": "Looka",
+      "canonical_name": "Looka",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_c1e71273d56a4d5c"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/looka-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Looka Alternative for Logos and Beyond",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829526Z",
+      "updated_at": "2026-07-01T07:45:12.829526Z"
+    },
+    "competitor_cf3c08e4e150e0d5": {
+      "id": "competitor_cf3c08e4e150e0d5",
+      "type": "competitor",
+      "value": "Sketch",
+      "canonical_name": "Sketch",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_b5fedaf9379ee087"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/sketch-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Sketch Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829486Z",
+      "updated_at": "2026-07-01T07:45:12.829486Z"
+    },
+    "competitor_d6fc196df453dedf": {
+      "id": "competitor_d6fc196df453dedf",
+      "type": "competitor",
+      "value": "Penpot",
+      "canonical_name": "Penpot",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_c23960464d48571f"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/penpot-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Penpot Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829546Z",
+      "updated_at": "2026-07-01T07:45:12.829546Z"
+    },
+    "competitor_def1841e55b2a94f": {
+      "id": "competitor_def1841e55b2a94f",
+      "type": "competitor",
+      "value": "Figma",
+      "canonical_name": "Figma",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_8f26372e05c94ddd"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/figma-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Figma Alternative That Designs For You",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829453Z",
+      "updated_at": "2026-07-01T07:45:12.829453Z"
+    },
+    "competitor_e3eb7c05be4476eb": {
+      "id": "competitor_e3eb7c05be4476eb",
+      "type": "competitor",
+      "value": "Adobe Express",
+      "canonical_name": "Adobe Express",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_32ae1ab1868d79f9"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/adobe-express-alternatives",
+          "page_type": "unknown",
+          "snippet": "An Adobe Express Alternative Powered by Prompts",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.82951Z",
+      "updated_at": "2026-07-01T07:45:12.82951Z"
+    },
+    "competitor_f3f69601e7541cf4": {
+      "id": "competitor_f3f69601e7541cf4",
+      "type": "competitor",
+      "value": "Adobe Illustrator",
+      "canonical_name": "Adobe Illustrator",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_6d6b011dc87cef5a"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/adobe-illustrator-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Adobe Illustrator Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829496Z",
+      "updated_at": "2026-07-01T07:45:12.829496Z"
+    },
+    "customer_5d5aed39b95528ae": {
+      "id": "customer_5d5aed39b95528ae",
+      "type": "customer",
+      "value": "Creators and freelancers",
+      "canonical_name": "Creators and freelancers",
+      "aliases": null,
+      "confidence": 60,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": null,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "For creators who want more.",
+          "confidence": 60
+        }
+      ],
+      "properties": {
+        "company_size": "smb",
+        "industry": "unknown",
+        "is_named": "false",
+        "segment_type": "use_case_segment"
+      },
+      "trace": {
+        "extraction_id": "customer_2761",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "customer"
+      },
+      "created_at": "2026-07-01T07:45:12.829247Z",
+      "updated_at": "2026-07-01T07:45:12.829247Z"
+    },
+    "customer_6a4e33f7a6d392d9": {
+      "id": "customer_6a4e33f7a6d392d9",
+      "type": "customer",
+      "value": "Power users",
+      "canonical_name": "Power users",
+      "aliases": null,
+      "confidence": 50,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": null,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Built for power users.",
+          "confidence": 50
+        }
+      ],
+      "properties": {
+        "company_size": "unknown",
+        "industry": "unknown",
+        "is_named": "false",
+        "segment_type": "use_case_segment"
+      },
+      "trace": {
+        "extraction_id": "customer_2761",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "customer"
+      },
+      "created_at": "2026-07-01T07:45:12.829197Z",
+      "updated_at": "2026-07-01T07:45:12.829197Z"
+    },
+    "department_b64b336dd565285b": {
+      "id": "department_b64b336dd565285b",
+      "type": "department",
+      "value": "Marketing",
+      "canonical_name": "Marketing",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_41114561218b2912"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Designer (Marketing)",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Creative Director (Marketing)",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Marketing Manager (Marketing)",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "inferred": "true",
+        "reasoning": "Majority of buyer personas are in Marketing (Designer, Creative Director, Marketing Manager). Use cases include marketing asset creation.",
+        "supporting_nodes": "Designer, Creative Director, Marketing Manager"
+      },
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z",
+      "updated_at": "2026-07-01T07:45:19.193481Z"
+    },
+    "feature_25d73ea4bf031010": {
+      "id": "feature_25d73ea4bf031010",
+      "type": "feature",
+      "value": "Marketing Generation",
+      "canonical_name": "Marketing Generation",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_ac22fe0fe48fcc5b"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Marketing generations \u0026 more",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "category": "Design Type",
+        "description": "Generate marketing materials"
+      },
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829274Z",
+      "updated_at": "2026-07-01T07:45:12.829274Z"
+    },
+    "feature_3b80588817a6b180": {
+      "id": "feature_3b80588817a6b180",
+      "type": "feature",
+      "value": "Chat-based Refinement",
+      "canonical_name": "Chat-based Refinement",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 2,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_713fc94ad8478e5f",
+        "rel_ee1ec76ec65ee780",
+        "rel_9c546970b9a9d298",
+        "rel_c0429d2cdcd9a75e"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Chat-based refinements",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Edit your design through chat. Ask to write a headline, change a layout, update a button.",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "category": "Interaction",
+        "description": "Edit designs through natural language chat commands.",
+        "problem_solved": "Need for easy iterative editing."
+      },
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.82922Z",
+      "updated_at": "2026-07-01T07:45:12.82922Z"
+    },
+    "feature_443caf991f7c9022": {
+      "id": "feature_443caf991f7c9022",
+      "type": "feature",
+      "value": "Image Generation",
+      "canonical_name": "Image Generation",
+      "aliases": null,
+      "confidence": 95,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_8e9a8b2efe75aa9f"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Each design generation costs 2 credits. One design is one new image made from a prompt.",
+          "confidence": 95
+        }
+      ],
+      "properties": {
+        "category": "Core Functionality",
+        "description": "Generate new images from prompts"
+      },
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829212Z",
+      "updated_at": "2026-07-01T07:45:12.829212Z"
+    },
+    "feature_6b72d0e036bae7ef": {
+      "id": "feature_6b72d0e036bae7ef",
+      "type": "feature",
+      "value": "Website Design Generation",
+      "canonical_name": "Website Design Generation",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_7936b02fe139f78b"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Website Design generations",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "category": "Design Type",
+        "description": "Generate website designs"
+      },
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829215Z",
+      "updated_at": "2026-07-01T07:45:12.829216Z"
+    },
+    "feature_81444ef604fb7af2": {
+      "id": "feature_81444ef604fb7af2",
+      "type": "feature",
+      "value": "Long-context Memory",
+      "canonical_name": "Long-context Memory",
+      "aliases": null,
+      "confidence": 85,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_393c621bceaa4a15"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Long-context memory",
+          "confidence": 85
+        }
+      ],
+      "properties": {
+        "category": "AI Capability",
+        "description": "Extended context memory for more coherent designs"
+      },
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829262Z",
+      "updated_at": "2026-07-01T07:45:12.829262Z"
+    },
+    "feature_9ffe3b0538591f9c": {
+      "id": "feature_9ffe3b0538591f9c",
+      "type": "feature",
+      "value": "Advanced Reasoning",
+      "canonical_name": "Advanced Reasoning",
+      "aliases": null,
+      "confidence": 85,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_f8c49340aac55881"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Advanced Reasoning",
+          "confidence": 85
+        }
+      ],
+      "properties": {
+        "category": "AI Capability",
+        "description": "Advanced reasoning capabilities for better generations"
+      },
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.82925Z",
+      "updated_at": "2026-07-01T07:45:12.829251Z"
+    },
+    "feature_ad84a4fe688566fa": {
+      "id": "feature_ad84a4fe688566fa",
+      "type": "feature",
+      "value": "Priority Rendering Queue",
+      "canonical_name": "Priority Rendering Queue",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_2157878e0d698daa"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Priority rendering queue",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "category": "Performance",
+        "description": "Faster rendering with priority queue"
+      },
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829254Z",
+      "updated_at": "2026-07-01T07:45:12.829254Z"
+    },
+    "feature_b5a4c4802fb95dac": {
+      "id": "feature_b5a4c4802fb95dac",
+      "type": "feature",
+      "value": "Graphic Design Generation",
+      "canonical_name": "Graphic Design Generation",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_c790a2ee407c9c5c"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Graphic Design generations",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "category": "Design Type",
+        "description": "Generate graphic designs"
+      },
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829231Z",
+      "updated_at": "2026-07-01T07:45:12.829232Z"
+    },
+    "feature_c4a017dafca1acf8": {
+      "id": "feature_c4a017dafca1acf8",
+      "type": "feature",
+      "value": "Prompt-to-Design Generation",
+      "canonical_name": "Prompt-to-Design Generation",
+      "aliases": null,
+      "confidence": 95,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_ca9eaab3fd328caf",
+        "rel_b4496c8b664b3ae9",
+        "rel_49365136cc70f0c5"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "From prompt to polished design. Describe what you need in your own words and watch your idea come to life instantly.",
+          "confidence": 95
+        }
+      ],
+      "properties": {
+        "description": "Core feature that generates designs from text prompts.",
+        "problem_solved": "Need for quick design creation without manual tools."
+      },
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829204Z",
+      "updated_at": "2026-07-01T07:45:12.829205Z"
+    },
+    "industry_5c56d436dded0010": {
+      "id": "industry_5c56d436dded0010",
+      "type": "industry",
+      "value": "Marketing Technology",
+      "canonical_name": "Marketing Technology",
+      "aliases": null,
+      "confidence": 70,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_ec5c8aae027ac147"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Marketing Generation",
+          "confidence": 70
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Conversion-Optimized Design",
+          "confidence": 70
+        }
+      ],
+      "properties": {
+        "inferred": "true",
+        "is_primary": "false",
+        "reasoning": "Use cases include marketing asset creation and conversion-optimized design. Personas include Marketing Manager and Creative Director.",
+        "supporting_nodes": "Marketing Manager, Creative Director"
+      },
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z",
+      "updated_at": "2026-07-01T07:45:19.193481Z"
+    },
+    "industry_600c2ffa7373a7b8": {
+      "id": "industry_600c2ffa7373a7b8",
+      "type": "industry",
+      "value": "Design Software",
+      "canonical_name": "Design Software",
+      "aliases": null,
+      "confidence": 95,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_9d6fe15b14ad2fcd"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "AI-powered design tool that generates web designs, graphics, and marketing assets from text prompts.",
+          "confidence": 95
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Competitors: Figma, Canva, Adobe",
+          "confidence": 95
+        }
+      ],
+      "properties": {
+        "inferred": "true",
+        "is_primary": "true",
+        "reasoning": "Core product is an AI-powered design tool for web, graphics, and marketing assets. Competitors include Figma, Canva, Adobe. Use cases focus on design generation.",
+        "supporting_nodes": "Make Design, Figma, Canva, Adobe"
+      },
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z",
+      "updated_at": "2026-07-01T07:45:19.193481Z"
+    },
+    "market_position_04d1fab0cf9dfa13": {
+      "id": "market_position_04d1fab0cf9dfa13",
+      "type": "market_position",
+      "value": "B2B SaaS",
+      "canonical_name": "B2B SaaS",
+      "aliases": null,
+      "confidence": 85,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_1a4c8e993d673722"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "AI-powered design platform",
+          "confidence": 85
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "subscription",
+          "confidence": 85
+        }
+      ],
+      "properties": {
+        "inferred": "true",
+        "reasoning": "Subscription-based SaaS targeting businesses and professionals. Competitors include both B2B (Figma, Canva) and B2C tools.",
+        "supporting_nodes": "Make Design"
+      },
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z",
+      "updated_at": "2026-07-01T07:45:19.193481Z"
+    },
+    "market_segment_3f00c97eee12d614": {
+      "id": "market_segment_3f00c97eee12d614",
+      "type": "market_segment",
+      "value": "SMB",
+      "canonical_name": "SMB",
+      "aliases": null,
+      "confidence": 85,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_9e2acd52ad2cc3b2"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Creators and freelancers (smb)",
+          "confidence": 85
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Small Business Owner",
+          "confidence": 85
+        }
+      ],
+      "properties": {
+        "inferred": "true",
+        "reasoning": "Customers include creators and freelancers (SMB). Pricing plans target individuals and small teams. Personas include Small Business Owner.",
+        "supporting_nodes": "Small Business Owner, Creators and freelancers"
+      },
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z",
+      "updated_at": "2026-07-01T07:45:19.193481Z"
+    },
+    "pricing_2296b6af14081610": {
+      "id": "pricing_2296b6af14081610",
+      "type": "pricing",
+      "value": "Subscription",
+      "canonical_name": "Subscription",
+      "aliases": null,
+      "confidence": 95,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_177e5bb7e5dce743"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Starter $9/mo, Pro $25/mo, Max $50/mo",
+          "confidence": 95
+        }
+      ],
+      "properties": {
+        "currency": "USD",
+        "enterprise": "false",
+        "model": "subscription",
+        "starting_price": "$9/mo",
+        "tiers": "Starter, Pro, Max"
+      },
+      "trace": {
+        "extraction_id": "pricing_2183",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "pricing"
+      },
+      "created_at": "2026-07-01T07:45:12.829201Z",
+      "updated_at": "2026-07-01T07:45:12.829201Z"
+    },
+    "product_32c8555454f89ddb": {
+      "id": "product_32c8555454f89ddb",
+      "type": "product",
+      "value": "Pro Plan",
+      "canonical_name": "Pro Plan",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_9f0c67fdb72edd91"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Pro - $25/mo - 200 images / month - Everything in Starter - Advanced Reasoning - Priority rendering queue - Early access features",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "category": "Service",
+        "description": "Mid-tier subscription with 200 images/month, advanced reasoning, priority rendering queue, early access features."
+      },
+      "trace": {
+        "extraction_id": "product_6134",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "product"
+      },
+      "created_at": "2026-07-01T07:45:12.82921Z",
+      "updated_at": "2026-07-01T07:45:12.82921Z"
+    },
+    "product_4971ebd449a0114e": {
+      "id": "product_4971ebd449a0114e",
+      "type": "product",
+      "value": "Make Design",
+      "canonical_name": "Make Design",
+      "aliases": null,
+      "confidence": 95,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_8e9a8b2efe75aa9f",
+        "rel_7936b02fe139f78b",
+        "rel_c790a2ee407c9c5c",
+        "rel_ac22fe0fe48fcc5b",
+        "rel_713fc94ad8478e5f",
+        "rel_f8c49340aac55881",
+        "rel_2157878e0d698daa",
+        "rel_393c621bceaa4a15",
+        "rel_177e5bb7e5dce743",
+        "rel_57539222766d5a8b",
+        "rel_e35426a45dedc452",
+        "rel_1f5a673b2c93cdb6",
+        "rel_8f26372e05c94ddd",
+        "rel_404006f674ee2d77",
+        "rel_8c9c47cecdda7d4c",
+        "rel_b83c3a5dec0471ea",
+        "rel_50bc0d17d13909c1",
+        "rel_b5fedaf9379ee087",
+        "rel_6d6b011dc87cef5a",
+        "rel_c242bf23727df0a9",
+        "rel_32ae1ab1868d79f9",
+        "rel_104b445d558b905d",
+        "rel_c1e71273d56a4d5c",
+        "rel_bb814d32ab998fd2",
+        "rel_c6c890a4eb8a316c",
+        "rel_c23960464d48571f",
+        "rel_70d497f9ef9665ec",
+        "rel_f9479f8a1fdd60e4"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 95
+        }
+      ],
+      "properties": {
+        "category": "Platform",
+        "description": "AI-powered design platform that generates web designs, graphics, and marketing assets from text prompts."
+      },
+      "trace": {
+        "extraction_id": "product_6134",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "product"
+      },
+      "created_at": "2026-07-01T07:45:12.829259Z",
+      "updated_at": "2026-07-01T07:45:12.829259Z"
+    },
+    "product_4be1fe6a9f2e4677": {
+      "id": "product_4be1fe6a9f2e4677",
+      "type": "product",
+      "value": "Starter Plan",
+      "canonical_name": "Starter Plan",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_e19eda80aa72dc73"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Starter - $9/mo - 75 images / month - Website Design generations - Graphic Design generations - Marketing generations \u0026 more - Chat-based refinements",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "category": "Service",
+        "description": "Entry-level subscription with 75 images/month, website and graphic design generations, chat-based refinements."
+      },
+      "trace": {
+        "extraction_id": "product_6134",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "product"
+      },
+      "created_at": "2026-07-01T07:45:12.829241Z",
+      "updated_at": "2026-07-01T07:45:12.829241Z"
+    },
+    "product_789a20ac1d296819": {
+      "id": "product_789a20ac1d296819",
+      "type": "product",
+      "value": "Max Plan",
+      "canonical_name": "Max Plan",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_7d6f692a72dc340a"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Max - $50$30/ first mo - 400 images / month - Everything in Pro - Long-context memory - Experimental features - Priority support",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "category": "Service",
+        "description": "Premium subscription with 400 images/month, long-context memory, experimental features, priority support."
+      },
+      "trace": {
+        "extraction_id": "product_6134",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "product"
+      },
+      "created_at": "2026-07-01T07:45:12.829244Z",
+      "updated_at": "2026-07-01T07:45:12.829244Z"
+    },
+    "product_category_aef201da372a5b12": {
+      "id": "product_category_aef201da372a5b12",
+      "type": "product_category",
+      "value": "Design Software",
+      "canonical_name": "Design Software",
+      "aliases": null,
+      "confidence": 95,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_ea891523add6394e"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "AI-powered design tool that generates web designs, graphics, and marketing assets from text prompts.",
+          "confidence": 95
+        }
+      ],
+      "properties": {
+        "inferred": "true",
+        "reasoning": "Core product is an AI-powered design platform for generating web designs, graphics, and marketing assets.",
+        "supporting_nodes": "Make Design"
+      },
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z",
+      "updated_at": "2026-07-01T07:45:19.193481Z"
+    },
+    "technical_maturity_b21ec8b13802d227": {
+      "id": "technical_maturity_b21ec8b13802d227",
+      "type": "technical_maturity",
+      "value": "Low Code",
+      "canonical_name": "Low Code",
+      "aliases": null,
+      "confidence": 80,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_fac1901f7af89ee0"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Describe what you want, and we handle the rest.",
+          "confidence": 80
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Prompt-to-Design Generation",
+          "confidence": 80
+        }
+      ],
+      "properties": {
+        "inferred": "true",
+        "reasoning": "Product is AI-powered design from text prompts, no coding required. Targets non-technical users like designers and small business owners.",
+        "supporting_nodes": "Designer, Small Business Owner"
+      },
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z",
+      "updated_at": "2026-07-01T07:45:19.193481Z"
+    },
+    "use_case_14f8666f36eaeb47": {
+      "id": "use_case_14f8666f36eaeb47",
+      "type": "use_case",
+      "value": "Conversion-Optimized Design",
+      "canonical_name": "Conversion-Optimized Design",
+      "aliases": null,
+      "confidence": 75,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_49365136cc70f0c5"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Made to convert, not just look nice. Smart visual hierarchy, sharper messaging, and layouts that guide people to the next click.",
+          "confidence": 75
+        }
+      ],
+      "properties": {
+        "description": "Generate designs with smart visual hierarchy and messaging for conversions.",
+        "problem_solved": "Designs that look good but don't convert.",
+        "workflow": "System applies conversion principles automatically."
+      },
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829235Z",
+      "updated_at": "2026-07-01T07:45:12.829235Z"
+    },
+    "use_case_832a49ef5691a2a0": {
+      "id": "use_case_832a49ef5691a2a0",
+      "type": "use_case",
+      "value": "Multi-Format Asset Creation",
+      "canonical_name": "Multi-Format Asset Creation",
+      "aliases": null,
+      "confidence": 85,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_b4496c8b664b3ae9"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Go from a simple prompt to ready-to-share assets built for web, mobile, and more.",
+          "confidence": 85
+        }
+      ],
+      "properties": {
+        "description": "Create designs that adapt to web, mobile, ads, posts, and graphics.",
+        "problem_solved": "Need to produce multiple formats from one concept.",
+        "workflow": "User provides prompt, system generates assets for various formats."
+      },
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829185Z",
+      "updated_at": "2026-07-01T07:45:12.829185Z"
+    },
+    "use_case_8b034f77c718091f": {
+      "id": "use_case_8b034f77c718091f",
+      "type": "use_case",
+      "value": "Design Iteration via Chat",
+      "canonical_name": "Design Iteration via Chat",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_ee1ec76ec65ee780"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Edit your design through chat. Ask to write a headline, change a layout, update a button, or turn the same idea into marketing assets.",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "description": "Refine designs through conversational chat commands.",
+        "problem_solved": "Difficulty making quick edits and iterations.",
+        "workflow": "User asks for changes like new headline or layout, system updates design."
+      },
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829282Z",
+      "updated_at": "2026-07-01T07:45:12.829282Z"
+    },
+    "use_case_9a2ae3f67a43728e": {
+      "id": "use_case_9a2ae3f67a43728e",
+      "type": "use_case",
+      "value": "Rapid Design Generation",
+      "canonical_name": "Rapid Design Generation",
+      "aliases": null,
+      "confidence": 90,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_ca9eaab3fd328caf"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 90
+        }
+      ],
+      "properties": {
+        "description": "Generate polished designs from a text prompt in seconds.",
+        "problem_solved": "Slow design process and need for design skills.",
+        "workflow": "User describes what they want, system generates design instantly."
+      },
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829277Z",
+      "updated_at": "2026-07-01T07:45:12.829277Z"
+    },
+    "use_case_e7226a21a8c95f53": {
+      "id": "use_case_e7226a21a8c95f53",
+      "type": "use_case",
+      "value": "Brand-Consistent Design",
+      "canonical_name": "Brand-Consistent Design",
+      "aliases": null,
+      "confidence": 80,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_9c546970b9a9d298"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Keep everything on-brand. Bring in your colors and assets so every generated design feels like it belongs to you.",
+          "confidence": 80
+        }
+      ],
+      "properties": {
+        "description": "Incorporate brand colors and assets into generated designs.",
+        "problem_solved": "Maintaining brand consistency across designs.",
+        "workflow": "User uploads brand assets, system applies them to generated designs."
+      },
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829223Z",
+      "updated_at": "2026-07-01T07:45:12.829223Z"
+    },
+    "use_case_fb5103b6865681a5": {
+      "id": "use_case_fb5103b6865681a5",
+      "type": "use_case",
+      "value": "Collaborative Design Sharing",
+      "canonical_name": "Collaborative Design Sharing",
+      "aliases": null,
+      "confidence": 70,
+      "source_count": 1,
+      "evidence_ids": null,
+      "relationships": [
+        "rel_c0429d2cdcd9a75e"
+      ],
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Share, export, and keep moving. Send a live preview, export clean assets, or keep iterating with your team.",
+          "confidence": 70
+        }
+      ],
+      "properties": {
+        "description": "Share live previews and export assets for team collaboration.",
+        "problem_solved": "Difficulty sharing and exporting designs with team.",
+        "workflow": "User sends live preview or exports clean assets."
+      },
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829226Z",
+      "updated_at": "2026-07-01T07:45:12.829226Z"
+    }
+  },
+  "relationships": [
+    {
+      "id": "rel_8e9a8b2efe75aa9f",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "feature_443caf991f7c9022",
+      "type": "CONTAINS",
+      "confidence": 95,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Each design generation costs 2 credits. One design is one new image made from a prompt.",
+          "confidence": 95
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829293Z"
+    },
+    {
+      "id": "rel_7936b02fe139f78b",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "feature_6b72d0e036bae7ef",
+      "type": "CONTAINS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Website Design generations",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829302Z"
+    },
+    {
+      "id": "rel_c790a2ee407c9c5c",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "feature_b5a4c4802fb95dac",
+      "type": "CONTAINS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Graphic Design generations",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829311Z"
+    },
+    {
+      "id": "rel_ac22fe0fe48fcc5b",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "feature_25d73ea4bf031010",
+      "type": "CONTAINS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Marketing generations \u0026 more",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829317Z"
+    },
+    {
+      "id": "rel_713fc94ad8478e5f",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "feature_3b80588817a6b180",
+      "type": "CONTAINS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Chat-based refinements",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829323Z"
+    },
+    {
+      "id": "rel_f8c49340aac55881",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "feature_9ffe3b0538591f9c",
+      "type": "CONTAINS",
+      "confidence": 85,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Advanced Reasoning",
+          "confidence": 85
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829329Z"
+    },
+    {
+      "id": "rel_2157878e0d698daa",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "feature_ad84a4fe688566fa",
+      "type": "CONTAINS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Priority rendering queue",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829336Z"
+    },
+    {
+      "id": "rel_393c621bceaa4a15",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "feature_81444ef604fb7af2",
+      "type": "CONTAINS",
+      "confidence": 85,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Long-context memory",
+          "confidence": 85
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "feature_10467",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "feature"
+      },
+      "created_at": "2026-07-01T07:45:12.829341Z"
+    },
+    {
+      "id": "rel_177e5bb7e5dce743",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "pricing_2296b6af14081610",
+      "type": "PRICED_AS",
+      "confidence": 95,
+      "evidence": [
+        {
+          "page_url": "https://make.design/pricing",
+          "page_type": "pricing",
+          "snippet": "Plans and Pricing",
+          "confidence": 95
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "pricing_2183",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "pricing"
+      },
+      "created_at": "2026-07-01T07:45:12.829347Z"
+    },
+    {
+      "id": "rel_ca9eaab3fd328caf",
+      "source_id": "feature_c4a017dafca1acf8",
+      "target_id": "use_case_9a2ae3f67a43728e",
+      "type": "SUPPORTS",
+      "confidence": 95,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 95
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829355Z"
+    },
+    {
+      "id": "rel_ee1ec76ec65ee780",
+      "source_id": "feature_3b80588817a6b180",
+      "target_id": "use_case_8b034f77c718091f",
+      "type": "SUPPORTS",
+      "confidence": 95,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Edit your design through chat. Ask to write a headline, change a layout, update a button.",
+          "confidence": 95
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829362Z"
+    },
+    {
+      "id": "rel_b4496c8b664b3ae9",
+      "source_id": "feature_c4a017dafca1acf8",
+      "target_id": "use_case_832a49ef5691a2a0",
+      "type": "SUPPORTS",
+      "confidence": 85,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Go from a simple prompt to ready-to-share assets built for web, mobile, and more.",
+          "confidence": 85
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829369Z"
+    },
+    {
+      "id": "rel_9c546970b9a9d298",
+      "source_id": "feature_3b80588817a6b180",
+      "target_id": "use_case_e7226a21a8c95f53",
+      "type": "SUPPORTS",
+      "confidence": 80,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Keep everything on-brand. Bring in your colors and assets so every generated design feels like it belongs to you.",
+          "confidence": 80
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829375Z"
+    },
+    {
+      "id": "rel_49365136cc70f0c5",
+      "source_id": "feature_c4a017dafca1acf8",
+      "target_id": "use_case_14f8666f36eaeb47",
+      "type": "SUPPORTS",
+      "confidence": 75,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Made to convert, not just look nice. Smart visual hierarchy, sharper messaging, and layouts that guide people to the next click.",
+          "confidence": 75
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829382Z"
+    },
+    {
+      "id": "rel_c0429d2cdcd9a75e",
+      "source_id": "feature_3b80588817a6b180",
+      "target_id": "use_case_fb5103b6865681a5",
+      "type": "SUPPORTS",
+      "confidence": 70,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Share, export, and keep moving. Send a live preview, export clean assets, or keep iterating with your team.",
+          "confidence": 70
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "usecase_13632",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "usecase"
+      },
+      "created_at": "2026-07-01T07:45:12.829388Z"
+    },
+    {
+      "id": "rel_987cf4d1cfbce04e",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "business_model_92b52d9dc10c44cd",
+      "type": "USES",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "business_model_2533",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "business_model"
+      },
+      "created_at": "2026-07-01T07:45:12.829395Z"
+    },
+    {
+      "id": "rel_e19eda80aa72dc73",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "product_4be1fe6a9f2e4677",
+      "type": "OFFERS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Starter - $9/mo - 75 images / month",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 95
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Starter - $9/mo - 75 images / month - Website Design generations - Graphic Design generations - Marketing generations \u0026 more - Chat-based refinements",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "product_6134",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "product"
+      },
+      "created_at": "2026-07-01T07:45:12.8294Z"
+    },
+    {
+      "id": "rel_9f0c67fdb72edd91",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "product_32c8555454f89ddb",
+      "type": "OFFERS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Pro - $25/mo - 200 images / month",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 95
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Pro - $25/mo - 200 images / month - Everything in Starter - Advanced Reasoning - Priority rendering queue - Early access features",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "product_6134",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "product"
+      },
+      "created_at": "2026-07-01T07:45:12.829406Z"
+    },
+    {
+      "id": "rel_7d6f692a72dc340a",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "product_789a20ac1d296819",
+      "type": "OFFERS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Max - $50$30/ first mo - 400 images / month",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 95
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Max - $50$30/ first mo - 400 images / month - Everything in Pro - Long-context memory - Experimental features - Priority support",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "product_6134",
+        "prompt_version": "1.0.0",
+        "model": "deepseek-chat",
+        "source_extractor": "product"
+      },
+      "created_at": "2026-07-01T07:45:12.829412Z"
+    },
+    {
+      "id": "rel_57539222766d5a8b",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "product_4971ebd449a0114e",
+      "type": "OFFERS",
+      "confidence": 70,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 95
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "homepage",
+          "snippet": "Describe what you want, and we handle the rest. From idea to stunning design in seconds.",
+          "confidence": 95
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "relationship_inference",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "inferrer"
+      },
+      "created_at": "2026-07-01T07:45:12.829418Z"
+    },
+    {
+      "id": "rel_e35426a45dedc452",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_37fa7321071bf12b",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/framer-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Framer Alternative That Designs From a Prompt",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829442Z"
+    },
+    {
+      "id": "rel_1f5a673b2c93cdb6",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_9cf62943366fd194",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/canva-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Canva Alternative for AI Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829448Z"
+    },
+    {
+      "id": "rel_8f26372e05c94ddd",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_def1841e55b2a94f",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/figma-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Figma Alternative That Designs For You",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829455Z"
+    },
+    {
+      "id": "rel_404006f674ee2d77",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_95479bc82a4ad939",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/wix-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Wix Alternative Powered by Prompts",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829461Z"
+    },
+    {
+      "id": "rel_8c9c47cecdda7d4c",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_03bfca3556c73e5e",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/squarespace-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Squarespace Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829468Z"
+    },
+    {
+      "id": "rel_b83c3a5dec0471ea",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_afc481a638ae82c8",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/webflow-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Webflow Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829475Z"
+    },
+    {
+      "id": "rel_50bc0d17d13909c1",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_48e8f1eb8da45316",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/adobe-xd-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Adobe XD Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829481Z"
+    },
+    {
+      "id": "rel_b5fedaf9379ee087",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_cf3c08e4e150e0d5",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/sketch-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Sketch Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829488Z"
+    },
+    {
+      "id": "rel_6d6b011dc87cef5a",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_f3f69601e7541cf4",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/adobe-illustrator-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Adobe Illustrator Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829499Z"
+    },
+    {
+      "id": "rel_c242bf23727df0a9",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_86187f8e0b4cdd84",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/adobe-photoshop-alternatives",
+          "page_type": "unknown",
+          "snippet": "An Adobe Photoshop Alternative for Finished Designs",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829505Z"
+    },
+    {
+      "id": "rel_32ae1ab1868d79f9",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_e3eb7c05be4476eb",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/adobe-express-alternatives",
+          "page_type": "unknown",
+          "snippet": "An Adobe Express Alternative Powered by Prompts",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829512Z"
+    },
+    {
+      "id": "rel_104b445d558b905d",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_2bb081f15beb9e21",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/midjourney-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Midjourney Alternative Built for Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829521Z"
+    },
+    {
+      "id": "rel_c1e71273d56a4d5c",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_ceb0dc9a66867823",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/looka-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Looka Alternative for Logos and Beyond",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829528Z"
+    },
+    {
+      "id": "rel_bb814d32ab998fd2",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_51f3a121ed90ec38",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/fotor-alternatives",
+          "page_type": "unknown",
+          "snippet": "A Fotor Alternative That Designs From a Prompt",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829535Z"
+    },
+    {
+      "id": "rel_c6c890a4eb8a316c",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_6a561b1182c1a757",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/uizard-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Uizard Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829541Z"
+    },
+    {
+      "id": "rel_c23960464d48571f",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_d6fc196df453dedf",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/penpot-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Penpot Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.82955Z"
+    },
+    {
+      "id": "rel_70d497f9ef9665ec",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_239faea6544246d4",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/gamma-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Gamma Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829557Z"
+    },
+    {
+      "id": "rel_f9479f8a1fdd60e4",
+      "source_id": "product_4971ebd449a0114e",
+      "target_id": "competitor_184a89b33c46eaae",
+      "type": "COMPETES_WITH",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/alternatives/durable-alternatives",
+          "page_type": "unknown",
+          "snippet": "The Best Durable Alternative for Fast Design",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "",
+        "reasoning_pass": "cross_page_reasoning",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "reasoner"
+      },
+      "created_at": "2026-07-01T07:45:12.829565Z"
+    },
+    {
+      "id": "rel_9d6fe15b14ad2fcd",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "industry_600c2ffa7373a7b8",
+      "type": "TARGETS",
+      "confidence": 95,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "AI-powered design tool that generates web designs, graphics, and marketing assets from text prompts.",
+          "confidence": 95
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Competitors: Figma, Canva, Adobe",
+          "confidence": 95
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z"
+    },
+    {
+      "id": "rel_ec5c8aae027ac147",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "industry_5c56d436dded0010",
+      "type": "TARGETS",
+      "confidence": 70,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Marketing Generation",
+          "confidence": 70
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Conversion-Optimized Design",
+          "confidence": 70
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z"
+    },
+    {
+      "id": "rel_9e2acd52ad2cc3b2",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "market_segment_3f00c97eee12d614",
+      "type": "TARGETS",
+      "confidence": 85,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Creators and freelancers (smb)",
+          "confidence": 85
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Small Business Owner",
+          "confidence": 85
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z"
+    },
+    {
+      "id": "rel_41114561218b2912",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "department_b64b336dd565285b",
+      "type": "TARGETS",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Designer (Marketing)",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Creative Director (Marketing)",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Marketing Manager (Marketing)",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z"
+    },
+    {
+      "id": "rel_fac1901f7af89ee0",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "technical_maturity_b21ec8b13802d227",
+      "type": "HAS_TECHNICAL_MATURITY",
+      "confidence": 80,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Describe what you want, and we handle the rest.",
+          "confidence": 80
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Prompt-to-Design Generation",
+          "confidence": 80
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z"
+    },
+    {
+      "id": "rel_9d00f012032e4957",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "buying_motion_40736dd259554c79",
+      "type": "USES_BUYING_MOTION",
+      "confidence": 90,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "subscription",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Starter Plan",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Pro Plan",
+          "confidence": 90
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "Max Plan",
+          "confidence": 90
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z"
+    },
+    {
+      "id": "rel_ea891523add6394e",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "product_category_aef201da372a5b12",
+      "type": "HAS_PRODUCT_CATEGORY",
+      "confidence": 95,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "AI-powered design tool that generates web designs, graphics, and marketing assets from text prompts.",
+          "confidence": 95
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z"
+    },
+    {
+      "id": "rel_1a4c8e993d673722",
+      "source_id": "company_093dac7535f2db8b",
+      "target_id": "market_position_04d1fab0cf9dfa13",
+      "type": "HAS_MARKET_POSITION",
+      "confidence": 85,
+      "evidence": [
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "AI-powered design platform",
+          "confidence": 85
+        },
+        {
+          "page_url": "https://make.design/",
+          "page_type": "inference",
+          "snippet": "subscription",
+          "confidence": 85
+        }
+      ],
+      "evidence_ids": null,
+      "trace": {
+        "extraction_id": "market_inferrer",
+        "prompt_version": "1.0.0",
+        "model": "",
+        "source_extractor": "market_inferrer"
+      },
+      "created_at": "2026-07-01T07:45:19.193481Z"
+    }
+  ],
+  "metadata": {
+    "root_url": "https://make.design/",
+    "website_url": "https://make.design/",
+    "graph_version": "1.0.0",
+    "crawler_version": "business_understanding",
+    "engine_version": "1.0.0",
+    "model_name": "",
+    "prompt_version": "",
+    "created_at": "2026-07-01T07:43:58.957533Z",
+    "updated_at": "2026-07-01T07:45:19.193553Z"
+  }
+}
