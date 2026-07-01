@@ -8,6 +8,25 @@ type DiscoveredURL struct {
 	SourceQuery  string    `json:"source_query"`
 	Source       string    `json:"source"`        // e.g. "LinkedIn Company Search"
 	DiscoveredAt time.Time `json:"discovered_at"`
+
+	// Structured Metadata
+	CompanyName    string            `json:"company_name,omitempty"`
+	Industry       string            `json:"industry,omitempty"`
+	EmployeeRange  string            `json:"employee_range,omitempty"`
+	Location       string            `json:"location,omitempty"`
+	Snippet        string            `json:"snippet,omitempty"`
+	Followers      string            `json:"followers,omitempty"`
+	SearchPosition int               `json:"search_position,omitempty"`
+	Author         string            `json:"author,omitempty"`
+	AuthorURL      string            `json:"author_url,omitempty"`
+	Timestamp      string            `json:"timestamp,omitempty"`
+	Engagement     string            `json:"engagement,omitempty"`
+
+	// Tracking Metadata for deduplication
+	FirstQuery     string   `json:"first_query,omitempty"`
+	AllQueries     []string `json:"all_queries,omitempty"`
+	FirstPosition  int      `json:"first_position,omitempty"`
+	DiscoveryCount int      `json:"discovery_count,omitempty"`
 }
 
 type RawPage struct {
@@ -34,13 +53,85 @@ type SearchConfig struct {
 	ResultsPerPage int `json:"results_per_page"`
 }
 
+type BusinessUnderstanding struct {
+	Sells       string `json:"sells"`
+	Problems    string `json:"problems"`
+	WhyBuy      string `json:"why_buy"`
+	Outcomes    string `json:"outcomes"`
+	Model       string `json:"model"`
+	Maturity    string `json:"maturity"`
+	TargetScale string `json:"target_scale"`
+	Industries  string `json:"industries"`
+	Departments string `json:"departments"`
+}
+
+type CustomerUnderstanding struct {
+	PrimaryICP      string `json:"primary_icp"`
+	SecondaryICP    string `json:"secondary_icp"`
+	IcpExpansion    string `json:"icp_expansion"`
+	CompanySizes    string `json:"company_sizes"`
+	FundingStages   string `json:"funding_stages"`
+	Revenues        string `json:"revenues"`
+	EmployeeSizes   string `json:"employee_sizes"`
+	Geographies     string `json:"geographies"`
+	DecisionMakers  string `json:"decision_makers"`
+	Champions       string `json:"champions"`
+	EndUsers        string `json:"end_users"`
+	BuyingCommittee string `json:"buying_committee"`
+}
+
+type DiscoveryDimensions struct {
+	Industries          []string `json:"industries"`
+	Technologies        []string `json:"technologies"`
+	Competitors         []string `json:"competitors"`
+	AlternativeProducts []string `json:"alternative_products"`
+	Integrations        []string `json:"integrations"`
+	JobTitles           []string `json:"job_titles"`
+	PainPoints          []string `json:"pain_points"`
+}
+
+type Hypothesis struct {
+	Statement             string   `json:"statement"`
+	WhyMatters            string   `json:"why_matters"`
+	ExpectedBuyingSignal  string   `json:"expected_buying_signal"`
+	Confidence            int      `json:"confidence"`
+	SearchDimensions      []string `json:"search_dimensions"`
+	RecommendedCategories []string `json:"recommended_categories"`
+}
+
+type QueryGroup struct {
+	Category string          `json:"category"`
+	Queries  []QueryStrategy `json:"queries"`
+}
+
+type SearchBudget struct {
+	CompanyQueries             int `json:"company_queries"`
+	PostQueries                int `json:"post_queries"`
+	MaxPagesPerQuery           int `json:"max_pages_per_query"`
+	ExpectedHighConfCompanies  int `json:"expected_high_conf_companies"`
+	ExpectedMedConfCompanies   int `json:"expected_med_conf_companies"`
+	ExpectedLowConfCompanies   int `json:"expected_low_conf_companies"`
+	ExpectedRelevantPosts      int `json:"expected_relevant_posts"`
+	EstimatedDiscoveryCoverage int `json:"estimated_discovery_coverage"`
+}
+
 type PlannerStrategy struct {
-	VendorSummary   string          `json:"vendor_summary"`
+	BusinessUnderstanding BusinessUnderstanding `json:"business_understanding"`
+	CustomerUnderstanding CustomerUnderstanding `json:"customer_understanding"`
+	DiscoveryDimensions   DiscoveryDimensions   `json:"discovery_dimensions"`
+	DiscoveryHypotheses   []Hypothesis          `json:"discovery_hypotheses"`
+	CompanyQueryGroups    []QueryGroup          `json:"company_query_groups"`
+	PostQueryGroups       []QueryGroup          `json:"post_query_groups"`
+	SearchBudget          SearchBudget          `json:"search_budget"`
+	Reasoning             string                `json:"reasoning"`
+
+	// Downstream compatibility fields
+	VendorSummary   string          `json:"vendor_summary,omitempty"`
 	CompanyQueries  []QueryStrategy `json:"company_queries"`
 	PostQueries     []QueryStrategy `json:"post_queries"`
-	MaxCrawlDepth   int             `json:"max_crawl_depth"`
-	MaxPages        int             `json:"max_pages"`
-	PriorityBuckets []string        `json:"priority_buckets"`
+	MaxCrawlDepth   int             `json:"max_crawl_depth,omitempty"`
+	MaxPages        int             `json:"max_pages,omitempty"`
+	PriorityBuckets []string        `json:"priority_buckets,omitempty"`
 }
 
 type QueryStrategy struct {
@@ -48,8 +139,13 @@ type QueryStrategy struct {
 	Priority              string   `json:"priority"`              // "High" | "Medium" | "Low"
 	ExpectedCompanyCount  int      `json:"expected_company_count"` // (For company queries)
 	ExpectedPostCount     int      `json:"expected_post_count"`    // (For post queries)
-	ExpectedEvidence      []string `json:"expected_evidence"`
-	ExpectedBuyingSignals []string `json:"expected_buying_signals"`
+	ExpectedEvidence      []string `json:"expected_evidence,omitempty"`
+	ExpectedBuyingSignals []string `json:"expected_buying_signals,omitempty"`
+
+	// New fields
+	Category   string `json:"category,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Confidence int    `json:"confidence,omitempty"`
 }
 
 type JournalEntry struct {

@@ -124,6 +124,8 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	// --- Stage 2 & 3: Company & Post Search (Resumable) ---
 	var discoveredURLs []types.DiscoveredURL
 	searchPath := filepath.Join(checkpointDir, "search.json")
+	var rawPages []types.RawPage
+	collectorPath := filepath.Join(checkpointDir, "collector.json")
 
 	if e.resume {
 		if data, err := ioutil.ReadFile(searchPath); err == nil {
@@ -133,103 +135,6 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 				e.logger.Info("resuming_discovered_urls_from_checkpoint", "count", len(discoveredURLs))
 			}
 		}
-	}
-
-	if len(discoveredURLs) == 0 {
-		e.logger.Info("Searching LinkedIn Companies")
-		searchStart := time.Now()
-
-		var urlsMu sync.Mutex
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, 1)
-
-		// Search Company Queries
-		for idx, cQuery := range plan.CompanyQueries {
-			wg.Add(1)
-			go func(i int, q types.QueryStrategy) {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
-
-				e.logger.Info("Searching LinkedIn Companies", "query", q.Query, "progress", fmt.Sprintf("%d/%d", i+1, len(plan.CompanyQueries)))
-				res, sErr := e.searchEngine.Search(ctx, q.Query, types.SearchTypeCompany)
-				if sErr != nil {
-					e.logger.Error("company_search_failed", "query", q.Query, "error", sErr)
-					return
-				}
-
-				urlsMu.Lock()
-				discoveredURLs = append(discoveredURLs, res...)
-				metrics.PagesCrawled++
-				urlsMu.Unlock()
-			}(idx, cQuery)
-		}
-		wg.Wait()
-
-		e.logger.Info("Searching LinkedIn Posts")
-		// Search Post Queries
-		for idx, pQuery := range plan.PostQueries {
-			wg.Add(1)
-			go func(i int, q types.QueryStrategy) {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
-
-				e.logger.Info("Searching LinkedIn Posts", "query", q.Query, "progress", fmt.Sprintf("%d/%d", i+1, len(plan.PostQueries)))
-				res, sErr := e.searchEngine.Search(ctx, q.Query, types.SearchTypePost)
-				if sErr != nil {
-					e.logger.Error("post_search_failed", "query", q.Query, "error", sErr)
-					return
-				}
-
-				urlsMu.Lock()
-				discoveredURLs = append(discoveredURLs, res...)
-				metrics.PagesCrawled++
-				urlsMu.Unlock()
-			}(idx, pQuery)
-		}
-		wg.Wait()
-
-		if metrics.PagesCrawled > 0 {
-			metrics.AverageSearchTime = time.Since(searchStart) / time.Duration(metrics.PagesCrawled)
-		}
-
-		// Count discovered URL types
-		for _, u := range discoveredURLs {
-			if u.Type == "company" {
-				metrics.CompaniesFound++
-			} else {
-				metrics.PostsFound++
-			}
-		}
-
-		urlsBytes, _ := json.MarshalIndent(discoveredURLs, "", "  ")
-		_ = ioutil.WriteFile(searchPath, urlsBytes, 0644)
-	}
-
-	// --- Stage 3.5: URL Normalizer ---
-	normalizedURLsMap := make(map[string]types.DiscoveredURL)
-	duplicateCount := 0
-	for _, raw := range discoveredURLs {
-		norm := normalizer.NormalizeURL(raw.URL)
-		if norm == "" {
-			continue
-		}
-		if _, ok := normalizedURLsMap[norm]; ok {
-			duplicateCount++
-			continue
-		}
-		curr := raw
-		curr.URL = norm
-		normalizedURLsMap[norm] = curr
-	}
-	metrics.DuplicateURLsRemoved = duplicateCount
-
-	// --- Stage 4 & 5: Collectors (Resumable) ---
-	var rawPages []types.RawPage
-	collectorPath := filepath.Join(checkpointDir, "collector.json")
-
-	if e.resume {
 		if data, err := ioutil.ReadFile(collectorPath); err == nil {
 			var loadedPages []types.RawPage
 			if err := json.Unmarshal(data, &loadedPages); err == nil {
@@ -239,47 +144,469 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 		}
 	}
 
-	if len(rawPages) == 0 {
+	if len(discoveredURLs) == 0 && len(rawPages) == 0 {
+		e.logger.Info("Starting Concurrent 8-Tab Search & Collect")
+		searchStart := time.Now()
+
+		var discoveredMu sync.Mutex
 		var pagesMu sync.Mutex
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, 3)
+		var seenMu sync.Mutex
+		seenURLs := make(map[string]bool)
 
-		for _, item := range normalizedURLsMap {
-			wg.Add(1)
-			go func(urlTarget types.DiscoveredURL) {
-				defer wg.Done()
-				sem <- struct{}{}
-				defer func() { <-sem }()
+		companyURLsChan := make(chan types.DiscoveredURL, 1000)
+		postURLsChan := make(chan types.DiscoveredURL, 1000)
 
-				if urlTarget.Type == "company" {
-					e.logger.Info("Collecting Company", "url", urlTarget.URL)
-					page, cErr := e.companyCollector.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-					if cErr != nil {
-						e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
-						return
-					}
-					pagesMu.Lock()
-					rawPages = append(rawPages, *page)
-					metrics.CompaniesCollected++
-					pagesMu.Unlock()
-				} else {
-					e.logger.Info("Collecting Posts", "url", urlTarget.URL)
-					page, pErr := e.postCollector.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-					if pErr != nil {
-						e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
-						return
-					}
-					pagesMu.Lock()
-					rawPages = append(rawPages, *page)
-					metrics.PostsCollected++
-					pagesMu.Unlock()
-				}
-			}(item)
+		// Spawn 8 browser tabs
+		// Company Search Tabs
+		compSearchTab1, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create company search tab 1: %w", err) }
+		defer compSearchTab1.Close()
+
+		compSearchTab2, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create company search tab 2: %w", err) }
+		defer compSearchTab2.Close()
+
+		// Company Collection Tabs
+		compCollectTab1, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create company collect tab 1: %w", err) }
+		defer compCollectTab1.Close()
+
+		compCollectTab2, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create company collect tab 2: %w", err) }
+		defer compCollectTab2.Close()
+
+		// Post Search Tabs
+		postSearchTab1, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create post search tab 1: %w", err) }
+		defer postSearchTab1.Close()
+
+		postSearchTab2, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create post search tab 2: %w", err) }
+		defer postSearchTab2.Close()
+
+		// Post Collection Tabs
+		postCollectTab1, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create post collect tab 1: %w", err) }
+		defer postCollectTab1.Close()
+
+		postCollectTab2, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create post collect tab 2: %w", err) }
+		defer postCollectTab2.Close()
+
+		companySearchEngine1 := lsearch.New(navigator.New(compSearchTab1, e.cfg.Search), e.cfg.DebugBrowser)
+		companySearchEngine2 := lsearch.New(navigator.New(compSearchTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+		compCollector1 := collector.NewCompanyCollector(navigator.New(compCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
+		compCollector2 := collector.NewCompanyCollector(navigator.New(compCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+		postSearchEngine1 := lsearch.New(navigator.New(postSearchTab1, e.cfg.Search), e.cfg.DebugBrowser)
+		postSearchEngine2 := lsearch.New(navigator.New(postSearchTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+		postCollector1 := collector.NewPostCollector(navigator.New(postCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
+		postCollector2 := collector.NewPostCollector(navigator.New(postCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+		maxPages := plan.SearchBudget.MaxPagesPerQuery
+		if maxPages <= 0 {
+			maxPages = e.cfg.Search.MaxPages
 		}
-		wg.Wait()
+		if maxPages <= 0 {
+			maxPages = 5
+		}
+
+		var searchCompWg sync.WaitGroup
+		var searchPostWg sync.WaitGroup
+		var collectCompWg sync.WaitGroup
+		var collectPostWg sync.WaitGroup
+
+		processDiscoveredCompany := func(raw types.DiscoveredURL) {
+			norm := normalizer.NormalizeURL(raw.URL)
+			key := norm
+			if key == "" && raw.CompanyName != "" {
+				key = strings.ToLower(strings.TrimSpace(raw.CompanyName))
+			}
+			if key == "" {
+				return
+			}
+
+			seenMu.Lock()
+			isDuplicate := seenURLs[key]
+			if !isDuplicate {
+				seenURLs[key] = true
+			}
+			seenMu.Unlock()
+
+			discoveredMu.Lock()
+			discoveredURLs = append(discoveredURLs, raw)
+			discoveredMu.Unlock()
+
+			if !isDuplicate {
+				companyURLsChan <- raw
+			}
+		}
+
+		processDiscoveredPost := func(raw types.DiscoveredURL) {
+			norm := normalizer.NormalizeURL(raw.URL)
+			key := norm
+			if key == "" {
+				return
+			}
+
+			seenMu.Lock()
+			isDuplicate := seenURLs[key]
+			if !isDuplicate {
+				seenURLs[key] = true
+			}
+			seenMu.Unlock()
+
+			discoveredMu.Lock()
+			discoveredURLs = append(discoveredURLs, raw)
+			discoveredMu.Unlock()
+
+			if !isDuplicate {
+				postURLsChan <- raw
+			}
+		}
+
+		// Start Search workers
+		searchCompWg.Add(2)
+		go func() {
+			defer searchCompWg.Done()
+			for idx, cQuery := range plan.CompanyQueries {
+				if idx%2 != 0 { continue }
+				e.logger.Info("Searching LinkedIn Companies (Tab 1)", "query", cQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(plan.CompanyQueries)))
+				res, sErr := companySearchEngine1.Search(ctx, cQuery.Query, types.SearchTypeCompany, maxPages)
+				if sErr != nil {
+					e.logger.Error("company_search_failed", "query", cQuery.Query, "error", sErr)
+					continue
+				}
+				for _, r := range res { processDiscoveredCompany(r) }
+				discoveredMu.Lock()
+				metrics.PagesCrawled++
+				discoveredMu.Unlock()
+			}
+		}()
+
+		go func() {
+			defer searchCompWg.Done()
+			for idx, cQuery := range plan.CompanyQueries {
+				if idx%2 == 0 { continue }
+				e.logger.Info("Searching LinkedIn Companies (Tab 2)", "query", cQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(plan.CompanyQueries)))
+				res, sErr := companySearchEngine2.Search(ctx, cQuery.Query, types.SearchTypeCompany, maxPages)
+				if sErr != nil {
+					e.logger.Error("company_search_failed", "query", cQuery.Query, "error", sErr)
+					continue
+				}
+				for _, r := range res { processDiscoveredCompany(r) }
+				discoveredMu.Lock()
+				metrics.PagesCrawled++
+				discoveredMu.Unlock()
+			}
+		}()
+
+		searchPostWg.Add(2)
+		go func() {
+			defer searchPostWg.Done()
+			for idx, pQuery := range plan.PostQueries {
+				if idx%2 != 0 { continue }
+				e.logger.Info("Searching LinkedIn Posts (Tab 1)", "query", pQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(plan.PostQueries)))
+				res, sErr := postSearchEngine1.Search(ctx, pQuery.Query, types.SearchTypePost, maxPages)
+				if sErr != nil {
+					e.logger.Error("post_search_failed", "query", pQuery.Query, "error", sErr)
+					continue
+				}
+				for _, r := range res { processDiscoveredPost(r) }
+				discoveredMu.Lock()
+				metrics.PagesCrawled++
+				discoveredMu.Unlock()
+			}
+		}()
+
+		go func() {
+			defer searchPostWg.Done()
+			for idx, pQuery := range plan.PostQueries {
+				if idx%2 == 0 { continue }
+				e.logger.Info("Searching LinkedIn Posts (Tab 2)", "query", pQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(plan.PostQueries)))
+				res, sErr := postSearchEngine2.Search(ctx, pQuery.Query, types.SearchTypePost, maxPages)
+				if sErr != nil {
+					e.logger.Error("post_search_failed", "query", pQuery.Query, "error", sErr)
+					continue
+				}
+				for _, r := range res { processDiscoveredPost(r) }
+				discoveredMu.Lock()
+				metrics.PagesCrawled++
+				discoveredMu.Unlock()
+			}
+		}()
+
+		// Start Collection workers
+		collectCompWg.Add(2)
+		go func() {
+			defer collectCompWg.Done()
+			for urlTarget := range companyURLsChan {
+				e.logger.Info("Collecting Company (Tab 1)", "url", urlTarget.URL)
+				page, cErr := compCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+				if cErr != nil {
+					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
+					continue
+				}
+				pagesMu.Lock()
+				rawPages = append(rawPages, *page)
+				metrics.CompaniesCollected++
+				pagesMu.Unlock()
+			}
+		}()
+
+		go func() {
+			defer collectCompWg.Done()
+			for urlTarget := range companyURLsChan {
+				e.logger.Info("Collecting Company (Tab 2)", "url", urlTarget.URL)
+				page, cErr := compCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+				if cErr != nil {
+					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
+					continue
+				}
+				pagesMu.Lock()
+				rawPages = append(rawPages, *page)
+				metrics.CompaniesCollected++
+				pagesMu.Unlock()
+			}
+		}()
+
+		collectPostWg.Add(2)
+		go func() {
+			defer collectPostWg.Done()
+			for urlTarget := range postURLsChan {
+				e.logger.Info("Collecting Post (Tab 1)", "url", urlTarget.URL)
+				page, pErr := postCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+				if pErr != nil {
+					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
+					continue
+				}
+				pagesMu.Lock()
+				rawPages = append(rawPages, *page)
+				metrics.PostsCollected++
+				pagesMu.Unlock()
+			}
+		}()
+
+		go func() {
+			defer collectPostWg.Done()
+			for urlTarget := range postURLsChan {
+				e.logger.Info("Collecting Post (Tab 2)", "url", urlTarget.URL)
+				page, pErr := postCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+				if pErr != nil {
+					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
+					continue
+				}
+				pagesMu.Lock()
+				rawPages = append(rawPages, *page)
+				metrics.PostsCollected++
+				pagesMu.Unlock()
+			}
+		}()
+
+		// Close channels when searches finish
+		go func() {
+			searchCompWg.Wait()
+			close(companyURLsChan)
+		}()
+
+		go func() {
+			searchPostWg.Wait()
+			close(postURLsChan)
+		}()
+
+		// Wait for all to finish
+		searchCompWg.Wait()
+		searchPostWg.Wait()
+		collectCompWg.Wait()
+		collectPostWg.Wait()
+
+		if metrics.PagesCrawled > 0 {
+			metrics.AverageSearchTime = time.Since(searchStart) / time.Duration(metrics.PagesCrawled)
+		}
+
+		for _, u := range discoveredURLs {
+			if u.Type == "company" {
+				metrics.CompaniesFound++
+			} else {
+				metrics.PostsFound++
+			}
+		}
+
+		urlsBytes, _ := json.MarshalIndent(discoveredURLs, "", "  ")
+		_ = os.WriteFile(searchPath, urlsBytes, 0644)
 
 		pagesBytes, _ := json.MarshalIndent(rawPages, "", "  ")
-		_ = ioutil.WriteFile(collectorPath, pagesBytes, 0644)
+		_ = os.WriteFile(collectorPath, pagesBytes, 0644)
+	}
+
+	// --- Stage 3.5: URL Normalizer & Structured Deduplication ---
+	normalizedURLsMap := make(map[string]types.DiscoveredURL)
+	duplicateCount := 0
+	for _, raw := range discoveredURLs {
+		norm := normalizer.NormalizeURL(raw.URL)
+		key := norm
+		if key == "" {
+			if raw.CompanyName != "" {
+				key = strings.ToLower(strings.TrimSpace(raw.CompanyName))
+			}
+		}
+		if key == "" {
+			continue
+		}
+
+		if existing, ok := normalizedURLsMap[key]; ok {
+			duplicateCount++
+			existing.DiscoveryCount++
+			foundQuery := false
+			for _, q := range existing.AllQueries {
+				if q == raw.SourceQuery {
+					foundQuery = true
+					break
+				}
+			}
+			if !foundQuery && raw.SourceQuery != "" {
+				existing.AllQueries = append(existing.AllQueries, raw.SourceQuery)
+			}
+			normalizedURLsMap[key] = existing
+			continue
+		}
+
+		curr := raw
+		if norm != "" {
+			curr.URL = norm
+		}
+		curr.FirstQuery = raw.SourceQuery
+		if raw.SourceQuery != "" {
+			curr.AllQueries = []string{raw.SourceQuery}
+		}
+		curr.FirstPosition = raw.SearchPosition
+		curr.DiscoveryCount = 1
+		normalizedURLsMap[key] = curr
+	}
+	metrics.DuplicateURLsRemoved = duplicateCount
+
+	// --- Stage 4 & 5: Collectors (Resumable) ---
+	// rawPages and collectorPath are already declared and loaded above.
+
+	if len(rawPages) == 0 {
+		e.logger.Info("Starting Parallel 4-Tab Detail Collection (Resumed Search)")
+
+		// Spawn 4 browser tabs
+		compCollectTab1, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create company collect tab 1: %w", err) }
+		defer compCollectTab1.Close()
+
+		compCollectTab2, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create company collect tab 2: %w", err) }
+		defer compCollectTab2.Close()
+
+		postCollectTab1, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create post collect tab 1: %w", err) }
+		defer postCollectTab1.Close()
+
+		postCollectTab2, err := e.navigator.Browser().NewTab()
+		if err != nil { return nil, fmt.Errorf("failed to create post collect tab 2: %w", err) }
+		defer postCollectTab2.Close()
+
+		compCollector1 := collector.NewCompanyCollector(navigator.New(compCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
+		compCollector2 := collector.NewCompanyCollector(navigator.New(compCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+		postCollector1 := collector.NewPostCollector(navigator.New(postCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
+		postCollector2 := collector.NewPostCollector(navigator.New(postCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+		companyURLsChan := make(chan types.DiscoveredURL, 1000)
+		postURLsChan := make(chan types.DiscoveredURL, 1000)
+
+		var pagesMu sync.Mutex
+		var collectCompWg sync.WaitGroup
+		var collectPostWg sync.WaitGroup
+
+		// Start Collection workers
+		collectCompWg.Add(2)
+		go func() {
+			defer collectCompWg.Done()
+			for urlTarget := range companyURLsChan {
+				e.logger.Info("Collecting Company (Tab 1)", "url", urlTarget.URL)
+				page, cErr := compCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+				if cErr != nil {
+					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
+					continue
+				}
+				pagesMu.Lock()
+				rawPages = append(rawPages, *page)
+				metrics.CompaniesCollected++
+				pagesMu.Unlock()
+			}
+		}()
+
+		go func() {
+			defer collectCompWg.Done()
+			for urlTarget := range companyURLsChan {
+				e.logger.Info("Collecting Company (Tab 2)", "url", urlTarget.URL)
+				page, cErr := compCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+				if cErr != nil {
+					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
+					continue
+				}
+				pagesMu.Lock()
+				rawPages = append(rawPages, *page)
+				metrics.CompaniesCollected++
+				pagesMu.Unlock()
+			}
+		}()
+
+		collectPostWg.Add(2)
+		go func() {
+			defer collectPostWg.Done()
+			for urlTarget := range postURLsChan {
+				e.logger.Info("Collecting Post (Tab 1)", "url", urlTarget.URL)
+				page, pErr := postCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+				if pErr != nil {
+					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
+					continue
+				}
+				pagesMu.Lock()
+				rawPages = append(rawPages, *page)
+				metrics.PostsCollected++
+				pagesMu.Unlock()
+			}
+		}()
+
+		go func() {
+			defer collectPostWg.Done()
+			for urlTarget := range postURLsChan {
+				e.logger.Info("Collecting Post (Tab 2)", "url", urlTarget.URL)
+				page, pErr := postCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+				if pErr != nil {
+					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
+					continue
+				}
+				pagesMu.Lock()
+				rawPages = append(rawPages, *page)
+				metrics.PostsCollected++
+				pagesMu.Unlock()
+			}
+		}()
+
+		// Feed the channels and close them
+		for _, item := range normalizedURLsMap {
+			if item.Type == "company" {
+				companyURLsChan <- item
+			} else {
+				postURLsChan <- item
+			}
+		}
+		close(companyURLsChan)
+		close(postURLsChan)
+
+		// Wait for collection to finish
+		collectCompWg.Wait()
+		collectPostWg.Wait()
+
+		pagesBytes, _ := json.MarshalIndent(rawPages, "", "  ")
+		_ = os.WriteFile(collectorPath, pagesBytes, 0644)
 	}
 
 	// --- Stage 6: Parsers & Merge (Resumable) ---
@@ -452,10 +779,10 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 			finalCompanies = append(finalCompanies, c)
 
 			// Record Journal Entry
-			compNodeID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.Name)
-			if c.LinkedInURL != "" {
-				compNodeID = graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.LinkedInURL)
+			if c.ID == "" {
+				c.ID = merge.ResolveStableID(c)
 			}
+			compNodeID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.ID)
 
 			parsedMeta := map[string]string{
 				"website":      c.Website,
@@ -496,10 +823,10 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	outputGraph.Metadata.ModelName = e.cfg.ModelName
 
 	for _, company := range finalCompanies {
-		compNodeID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, company.Name)
-		if company.LinkedInURL != "" {
-			compNodeID = graph.GenerateNodeID(graph.NodeTypeCandidateCompany, company.LinkedInURL)
+		if company.ID == "" {
+			company.ID = merge.ResolveStableID(company)
 		}
+		compNodeID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, company.ID)
 
 		compNode := &graph.Node{
 			ID:            compNodeID,

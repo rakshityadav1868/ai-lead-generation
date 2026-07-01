@@ -400,3 +400,15 @@ func (b *ChromedpBrowser) Close() error {
 	b.cancel()
 	return nil
 }
+
+func (b *ChromedpBrowser) NewTab() (Browser, error) {
+	tabCtx, tabCancel := chromedp.NewContext(b.ctx)
+	if err := chromedp.Run(tabCtx); err != nil {
+		tabCancel()
+		return nil, fmt.Errorf("chromedp: failed to initialize tab: %w", err)
+	}
+	return &ChromedpBrowser{
+		ctx:    tabCtx,
+		cancel: tabCancel,
+	}, nil
+}

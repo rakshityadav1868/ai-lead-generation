@@ -1,1 +1,9 @@
 .env
+.discovery/
+.debug/
+debug/
+main
+business
+*.exe
+*.test
+*.out

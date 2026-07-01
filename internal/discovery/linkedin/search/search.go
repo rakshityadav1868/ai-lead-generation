@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -38,172 +39,279 @@ func cleanFilename(q string) string {
 	return cleaned
 }
 
-func (s *LinkedInSearchEngine) Search(ctx context.Context, query string, searchType types.SearchType) ([]types.DiscoveredURL, error) {
+func (s *LinkedInSearchEngine) Search(ctx context.Context, query string, searchType types.SearchType, maxPages int) ([]types.DiscoveredURL, error) {
 	if s.mock {
 		return s.getMockURLs(query, searchType), nil
 	}
 
-	// 1. Construct search URL
 	escapedQuery := url.QueryEscape(query)
-	var targetURL string
+	var baseURL string
 	if searchType == types.SearchTypeCompany {
-		targetURL = fmt.Sprintf("https://www.linkedin.com/search/results/companies/?keywords=%s", escapedQuery)
+		baseURL = fmt.Sprintf("https://www.linkedin.com/search/results/companies/?keywords=%s", escapedQuery)
 	} else {
-		targetURL = fmt.Sprintf("https://www.linkedin.com/search/results/content/?keywords=%s", escapedQuery)
+		baseURL = fmt.Sprintf("https://www.linkedin.com/search/results/content/?keywords=%s&origin=FACETED_SEARCH", escapedQuery)
 	}
 
 	fmt.Println("----------------------------------------")
 	fmt.Printf("Searching:\n%s\n\n", query)
-	fmt.Printf("Navigating to:\n%s\n\n", targetURL)
+	fmt.Printf("Base URL:\n%s\n\n", baseURL)
 
-	// 2. Navigate and scroll to load pagination items
-	if err := s.navigator.Navigate(ctx, targetURL); err != nil {
-		return nil, fmt.Errorf("search: navigate failed: %w", err)
-	}
+	var allResults []types.DiscoveredURL
+	var allExtractedURLs []string
+	var allFilteredURLs []string
+	seenInQuery := make(map[string]bool)
+	duplicatesCount := 0
+	pagesCrawled := 0
+	matchedSelector := "[role=\"listitem\"]" // Default semantic selector
 
-	currURL, _ := s.navigator.CurrentURL(ctx)
-	var title string
-	_ = s.navigator.Browser().Evaluate("document.title", &title)
-
-	fmt.Printf("Current URL after navigation:\n%s\n\n", currURL)
-	fmt.Printf("Page title:\n%s\n", title)
-	fmt.Println("----------------------------------------")
-
-	// Wait for search result cards to render
-	_ = s.navigator.WaitVisible(ctx, ".reusable-search__result-container")
-	_ = s.navigator.ScrollToBottom(ctx, 2)
-
-	// 3. Extract HTML content
-	html, err := s.navigator.GetHTML(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("search: get HTML failed: %w", err)
-	}
-
-	// 5. Fail Fast checks
-	htmlLength := len(html)
-	if htmlLength < 1000 {
-		s.saveDebugFiles(html, query)
-		return nil, fmt.Errorf("search: validation failed: HTML length is too short (%d bytes)", htmlLength)
-	}
-
-	if !strings.Contains(strings.ToLower(html), "<body") {
-		s.saveDebugFiles(html, query)
-		return nil, fmt.Errorf("search: validation failed: body element cannot be found on page")
-	}
-
-	// 6. Search Verification: Check fallback selectors (preferring semantic attributes)
-	var selectorFound bool
-	var matchedSelector string
-	var selectors []string
-
-	if searchType == types.SearchTypeCompany {
-		selectors = []string{
-			`[data-view-name="search-results"]`,
-			`[data-view-name="search-entity-result"]`,
-			`[role="listitem"]`,
-			`[role="list"]`,
-			`main`,
-			`body`,
+	for page := 1; page <= maxPages; page++ {
+		targetURL := baseURL
+		if page > 1 {
+			targetURL = fmt.Sprintf("%s&page=%d", baseURL, page)
 		}
-	} else {
-		selectors = []string{
-			`[data-view-name="feed-update-v2"]`,
-			`[data-view-name="search-results"]`,
-			`div.feed-shared-update-v2`,
-			`div.search-content__result`,
-			`main`,
-			`body`,
-		}
-	}
 
-	for _, sel := range selectors {
-		var exists bool
-		_ = s.navigator.Browser().Evaluate(fmt.Sprintf(`!!document.querySelector('%s')`, sel), &exists)
-		if exists {
-			selectorFound = true
-			matchedSelector = sel
+		fmt.Printf("Navigating Page %d:\n%s\n\n", page, targetURL)
+		if err := s.navigator.Navigate(ctx, targetURL); err != nil {
+			fmt.Printf("Page %d navigate failed: %v\n", page, err)
+			break
+		}
+		pagesCrawled++
+
+		// Scroll until stable
+		var lastCount int
+		for scrollLoop := 0; scrollLoop < 5; scrollLoop++ {
+			_ = s.navigator.ScrollToBottom(ctx, 1)
+			time.Sleep(1 * time.Second)
+
+			var currCount int
+			_ = s.navigator.Browser().Evaluate(`document.querySelectorAll('[data-view-name="search-entity-result"], [role="listitem"]').length`, &currCount)
+			if currCount == lastCount || currCount == 0 {
+				break
+			}
+			lastCount = currCount
+		}
+
+		// Wait briefly for content rendering
+		time.Sleep(1 * time.Second)
+
+		// Structured Card Extraction via Javascript
+		var jsQuery string
+		if searchType == types.SearchTypeCompany {
+			jsQuery = `
+				(function() {
+					var container = document.querySelector('[data-view-name="search-results"]') || document.querySelector('main') || document.body;
+					var cards = container.querySelectorAll('[data-view-name="search-entity-result"], [role="listitem"]');
+					var results = [];
+					var position = 1;
+					for (var i = 0; i < cards.length; i++) {
+						var card = cards[i];
+						var anchor = card.querySelector('a[href*="/company/"]');
+						if (!anchor) continue;
+						var href = anchor.href;
+						
+						// Name
+						var nameText = "";
+						var titleEl = card.querySelector('.entity-result__title-text, h3, h4, a');
+						if (titleEl) {
+							nameText = titleEl.innerText.trim();
+						}
+						
+						// Subtitle (Industry/Employee/Location info)
+						var subtitle = "";
+						var subEl = card.querySelector('.entity-result__primary-subtitle, .entity-result__summary');
+						if (subEl) {
+							subtitle = subEl.innerText.trim();
+						}
+						
+						var caption = "";
+						var captionEl = card.querySelector('.entity-result__secondary-subtitle, .entity-result__caption');
+						if (captionEl) {
+							caption = captionEl.innerText.trim();
+						}
+						
+						results.push({
+							url: href,
+							company_name: nameText,
+							snippet: subtitle,
+							location: caption,
+							search_position: position++
+						});
+					}
+					return results;
+				})()
+			`
+		} else {
+			jsQuery = `
+				(function() {
+					var container = document.querySelector('main') || document.body;
+					var cards = container.querySelectorAll('[data-view-name="feed-update-v2"], [role="listitem"], .feed-shared-update-v2, .search-content__result');
+					var results = [];
+					var position = 1;
+					for (var i = 0; i < cards.length; i++) {
+						var card = cards[i];
+						
+						// Find post link
+						var postLink = "";
+						var anchors = card.querySelectorAll('a');
+						for (var j = 0; j < anchors.length; j++) {
+							var href = anchors[j].href;
+							if (href && (href.indexOf('/posts/') !== -1 || href.indexOf('/feed/update/') !== -1)) {
+								postLink = href;
+								break;
+							}
+						}
+						if (!postLink) continue;
+						
+						// Author
+						var authorName = "";
+						var authorURL = "";
+						var authorAnchor = card.querySelector('a[href*="/in/"]');
+						if (authorAnchor) {
+							authorName = authorAnchor.innerText.trim();
+							authorURL = authorAnchor.href;
+						}
+						
+						// Content
+						var snippet = "";
+						var textEl = card.querySelector('.feed-shared-update-v2__description, .feed-shared-text');
+						if (textEl) {
+							snippet = textEl.innerText.trim();
+						}
+						
+						// Timestamp
+						var timestamp = "";
+						var timeEl = card.querySelector('.feed-shared-actor__sub-text, time');
+						if (timeEl) {
+							timestamp = timeEl.innerText.trim();
+						}
+						
+						results.push({
+							url: postLink,
+							author: authorName,
+							author_url: authorURL,
+							snippet: snippet,
+							timestamp: timestamp,
+							search_position: position++
+						});
+					}
+					return results;
+				})()
+			`
+		}
+
+		var pageResults []types.DiscoveredURL
+		_ = s.navigator.Browser().Evaluate(jsQuery, &pageResults)
+
+		// If no results found, fallback to simple regex parser
+		if len(pageResults) == 0 {
+			html, _ := s.navigator.GetHTML(ctx)
+			pageResults = s.parseSearchHTML(html, query, searchType)
+		}
+
+		// Filter and deduplicate
+		var pageNewResults int
+		for _, raw := range pageResults {
+			allExtractedURLs = append(allExtractedURLs, raw.URL)
+
+			// 1. URL cleanup & validation
+			if strings.HasPrefix(raw.URL, "/") {
+				raw.URL = "https://www.linkedin.com" + raw.URL
+			}
+
+			// 2. Intelligent filtering
+			u := strings.ToLower(raw.URL)
+			if searchType == types.SearchTypeCompany {
+				if !strings.Contains(u, "/company/") {
+					allFilteredURLs = append(allFilteredURLs, raw.URL)
+					continue
+				}
+				name := strings.ToLower(raw.CompanyName)
+				if name == "linkedin" || name == "post" || name == "overview" || strings.Contains(name, "| linkedin") {
+					allFilteredURLs = append(allFilteredURLs, raw.URL)
+					continue
+				}
+			} else {
+				if !strings.Contains(u, "/posts/") && !strings.Contains(u, "/feed/update/") {
+					allFilteredURLs = append(allFilteredURLs, raw.URL)
+					continue
+				}
+			}
+
+			if raw.URL == "" {
+				allFilteredURLs = append(allFilteredURLs, raw.URL)
+				continue
+			}
+
+			// 3. Deduplicate
+			if seenInQuery[raw.URL] {
+				duplicatesCount++
+				continue
+			}
+			seenInQuery[raw.URL] = true
+
+			// Fill standard fields
+			raw.SourceQuery = query
+			raw.DiscoveredAt = time.Now()
+			if searchType == types.SearchTypeCompany {
+				raw.Type = "company"
+				raw.Source = "LinkedIn Company Search"
+			} else {
+				raw.Type = "post"
+				raw.Source = "LinkedIn Post Search"
+			}
+
+			allResults = append(allResults, raw)
+			pageNewResults++
+		}
+
+		// If no new URLs discovered on this page, stop pagination early
+		if pageNewResults == 0 {
+			break
+		}
+
+		// Click Next Page button
+		var nextButtonExists bool
+		_ = s.navigator.Browser().Evaluate(`!!(document.querySelector('button.artdeco-pagination__button--next:not([disabled])') || document.querySelector('[aria-label="Next"]'))`, &nextButtonExists)
+		if !nextButtonExists {
 			break
 		}
 	}
 
-	if !selectorFound {
-		s.saveDebugFiles(html, query)
-		return nil, fmt.Errorf("search: validation failed: LinkedIn search container selector not found on page")
-	}
+	// 7. Save debug diagnostics files to .debug/search/
+	_ = os.MkdirAll(".debug/search", 0755)
+	safeName := cleanFilename(query)
+	html, _ := s.navigator.GetHTML(ctx)
+	_ = os.WriteFile(fmt.Sprintf(".debug/search/%s.html", safeName), []byte(html), 0644)
 
-	// 8. Resilient Extraction based on DOM Hierarchy traversal
-	var extractedLinks []string
-	var jsQuery string
-	if searchType == types.SearchTypeCompany {
-		jsQuery = fmt.Sprintf(`
-			(function() {
-				var container = document.querySelector('%s');
-				if (!container) return [];
-				var links = container.querySelectorAll('a');
-				var urls = [];
-				for (var i = 0; i < links.length; i++) {
-					var href = links[i].href;
-					if (href && href.indexOf('linkedin.com/company/') !== -1) {
-						urls.push(href);
-					}
-				}
-				return urls;
-			})()
-		`, matchedSelector)
-	} else {
-		jsQuery = fmt.Sprintf(`
-			(function() {
-				var container = document.querySelector('%s');
-				if (!container) return [];
-				var links = container.querySelectorAll('a');
-				var urls = [];
-				for (var i = 0; i < links.length; i++) {
-					var href = links[i].href;
-					if (href && (href.indexOf('linkedin.com/posts/') !== -1 || href.indexOf('linkedin.com/feed/update/') !== -1)) {
-						urls.push(href);
-					}
-				}
-				return urls;
-			})()
-		`, matchedSelector)
-	}
-	_ = s.navigator.Browser().Evaluate(jsQuery, &extractedLinks)
-
-	var results []types.DiscoveredURL
-	seen := make(map[string]bool)
-	for _, link := range extractedLinks {
-		if strings.HasPrefix(link, "/") {
-			link = "https://www.linkedin.com" + link
-		}
-		if !seen[link] {
-			seen[link] = true
-			t := "company"
-			src := "LinkedIn Company Search"
-			if searchType == types.SearchTypePost {
-				t = "post"
-				src = "LinkedIn Post Search"
-			}
-			results = append(results, types.DiscoveredURL{
-				URL:          link,
-				Type:         t,
-				SourceQuery:  query,
-				Source:       src,
-				DiscoveredAt: time.Now(),
-			})
+	if screenshotter, ok := s.navigator.Browser().(interface{ Screenshot() ([]byte, error) }); ok {
+		buf, _ := screenshotter.Screenshot()
+		if len(buf) > 0 {
+			_ = os.WriteFile(fmt.Sprintf(".debug/search/%s.png", safeName), buf, 0644)
 		}
 	}
 
-	// Fallback to regex parse if DOM extraction yielded nothing
-	if len(results) == 0 {
-		results = s.parseSearchHTML(html, query, searchType)
+	debugData := map[string]interface{}{
+		"query":              query,
+		"extracted_urls":     allExtractedURLs,
+		"filtered_urls":      allFilteredURLs,
+		"duplicates_removed": duplicatesCount,
+		"page_count":         pagesCrawled,
+		"selector_used":      matchedSelector,
+		"results":            allResults,
 	}
+	dbJSON, _ := json.MarshalIndent(debugData, "", "  ")
+	_ = os.WriteFile(fmt.Sprintf(".debug/search/%s.json", safeName), dbJSON, 0644)
 
-	// 7 & 10. Diagnostics Diagram & Succeeded Selector Log
+	currURL, _ := s.navigator.CurrentURL(ctx)
+	title := ""
+	_ = s.navigator.Browser().Evaluate("document.title", &title)
+
+	// Diagnostics Diagram print
 	fmt.Println("----------------------------------------")
 	fmt.Println("Query Diagnostics Diagram:")
 	fmt.Printf("Planner Query:        %s\n", query)
 	fmt.Println("       ↓")
-	fmt.Printf("Search URL:           %s\n", targetURL)
+	fmt.Printf("Search URL:           %s\n", baseURL)
 	fmt.Println("       ↓")
 	fmt.Printf("Navigation Status:    Success\n")
 	fmt.Println("       ↓")
@@ -214,21 +322,10 @@ func (s *LinkedInSearchEngine) Search(ctx context.Context, query string, searchT
 	fmt.Printf("HTML Size:            %.1f KB\n", float64(len(html))/1024.0)
 	fmt.Println("       ↓")
 	fmt.Printf("Matched selector:     %s\n", matchedSelector)
-	fmt.Println("       ↓")
-	fmt.Printf("Candidates Extracted: %d\n", len(results))
+	fmt.Printf("Candidates Extracted: %d\n", len(allResults))
 	fmt.Println("----------------------------------------")
 
-	if s.debugBrowser {
-		s.searchCount++
-		_ = os.MkdirAll("debug", 0755)
-		filename := fmt.Sprintf("debug/post-search-%d.html", s.searchCount)
-		if searchType == types.SearchTypeCompany {
-			filename = fmt.Sprintf("debug/company-search-%d.html", s.searchCount)
-		}
-		_ = os.WriteFile(filename, []byte(html), 0644)
-	}
-
-	return results, nil
+	return allResults, nil
 }
 
 func (s *LinkedInSearchEngine) saveDebugFiles(html, query string) {

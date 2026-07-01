@@ -21,5 +21,6 @@ type Browser interface {
 	WaitVisible(selector string) error
 	CurrentURL() (string, error)
 	Screenshot() ([]byte, error)
+	NewTab() (Browser, error)
 	Close() error
 }
