@@ -245,6 +245,13 @@ func printSummary(result *discovery.Result, outputPath string) {
 	fmt.Printf("  Discovery Summary\n")
 	fmt.Printf("%s\n\n", div)
 
+	fmt.Printf("  Planner Queries:          %d\n", m.PlannerQueries)
+	fmt.Printf("  Expanded Queries:         %d\n", m.ExpandedQueries)
+	fmt.Printf("  Removed Duplicates (QE):  %d\n", m.RemovedDuplicates)
+	fmt.Printf("  Expansion Ratio:          %.2f\n", m.ExpansionRatio)
+	fmt.Printf("  Unique Categories:        %d\n", m.UniqueDiscoveryCategories)
+	fmt.Printf("  Coverage Diversity:       %.2f\n", m.CoverageDiversityScore)
+	fmt.Printf("  Average Confidence:       %.1f%%\n", m.AverageConfidence)
 	fmt.Printf("  LinkedIn Company Queries: %d\n", m.LinkedInCompanyQueries)
 	fmt.Printf("  LinkedIn Post Queries:    %d\n", m.LinkedInPostQueries)
 	fmt.Printf("  Companies Found:          %d\n", m.CompaniesFound)

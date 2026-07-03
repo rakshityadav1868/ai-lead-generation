@@ -7,10 +7,12 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/extractor"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/parser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/normalizer"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
 func TestNormalizer(t *testing.T) {
@@ -132,5 +134,191 @@ func TestParsers(t *testing.T) {
 	post := parser.ParsePost(pagePost)
 	if post.Company != "Clerk" {
 		t.Errorf("expected post company Clerk, got %q", post.Company)
+	}
+}
+
+func TestEngine_Run(t *testing.T) {
+	t.Setenv("MOCK_LINKEDIN", "true")
+
+	mockProv := llm.NewMockProvider()
+
+	// 1. Mock Planner strategy response
+	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead"] = `{
+		"business_understanding": {
+			"sells": "Vendor Zep product",
+			"problems": "AI memory",
+			"why_buy": "Fast retention",
+			"outcomes": "Happy customers",
+			"model": "B2B SaaS",
+			"maturity": "Early-stage",
+			"target_scale": "SMB",
+			"industries": "AI",
+			"departments": "Engineering"
+		},
+		"customer_understanding": {
+			"primary_icp": "AI startups",
+			"secondary_icp": "Scaleups",
+			"icp_expansion": "Enterprise",
+			"company_sizes": "10-100",
+			"funding_stages": "Seed-Series A",
+			"revenues": "N/A",
+			"employee_sizes": "10-100",
+			"geographies": "US",
+			"decision_makers": "CTO",
+			"champions": "Developer",
+			"end_users": "Developer",
+			"buying_committee": "CTO, CEO"
+		},
+		"discovery_dimensions": {
+			"industries": ["AI"],
+			"technologies": ["Zep"],
+			"competitors": ["LangChain"],
+			"alternative_products": ["Mem0"],
+			"integrations": ["LlamaIndex"],
+			"job_titles": ["AI Engineer"],
+			"pain_points": ["Memory leak"]
+		},
+		"discovery_hypotheses": [
+			{
+				"statement": "If companies use Mem0, they need Zep",
+				"why_matters": "High-intent migration",
+				"expected_buying_signal": "Replacing Mem0",
+				"confidence": 90,
+				"search_dimensions": ["alternative_products"],
+				"recommended_categories": ["Competitor Alternative"]
+			}
+		],
+		"company_query_groups": [
+			{
+				"category": "AI Company",
+				"queries": [
+					{
+						"query": "Zep startup",
+						"priority": "High",
+						"expected_company_count": 5,
+						"category": "AI Company",
+						"reason": "Targeting users of Zep",
+						"confidence": 90
+					}
+				]
+			}
+		],
+		"post_query_groups": [
+			{
+				"category": "Mem0 Migration",
+				"queries": [
+					{
+						"query": "replacing Mem0",
+						"priority": "High",
+						"expected_post_count": 5,
+						"category": "Mem0 Migration",
+						"reason": "High intent migration signal",
+						"confidence": 95
+					}
+				]
+			}
+		],
+		"search_budget": {
+			"company_queries": 2,
+			"post_queries": 2,
+			"max_pages_per_query": 1,
+			"expected_high_conf_companies": 5,
+			"expected_med_conf_companies": 5,
+			"expected_low_conf_companies": 5,
+			"expected_relevant_posts": 5,
+			"estimated_discovery_coverage": 80
+		},
+		"reasoning": "Zep sells AI memory, so targeting competitor alternatives is optimal."
+	}`
+
+	// 2. Mock Query Expansion response
+	mockProv.Responses["You are a Senior B2B GTM SDR Lead and Query Expansion Engine"] = `{
+		"company_queries": [
+			{
+				"query": "Zep startup",
+				"parent_query": "Zep startup",
+				"expansion_type": "original",
+				"reason": "Original query",
+				"planner_category": "AI Company",
+				"priority": "High",
+				"confidence": 90
+			},
+			{
+				"query": "Zep AI memory",
+				"parent_query": "Zep startup",
+				"expansion_type": "Technology",
+				"reason": "Expand on Zep technology",
+				"planner_category": "AI Company",
+				"priority": "Medium",
+				"confidence": 85
+			}
+		],
+		"post_queries": [
+			{
+				"query": "replacing Mem0",
+				"parent_query": "replacing Mem0",
+				"expansion_type": "original",
+				"reason": "Original query",
+				"planner_category": "Mem0 Migration",
+				"priority": "High",
+				"confidence": 95
+			},
+			{
+				"query": "switching from Mem0",
+				"parent_query": "replacing Mem0",
+				"expansion_type": "Migration",
+				"reason": "Intent of switching from competitor",
+				"planner_category": "Mem0 Migration",
+				"priority": "High",
+				"confidence": 88
+			}
+		]
+	}`
+
+	// 3. Mock Extractor response
+	mockProv.Responses["You are an expert GTM SDR Lead and Data Extraction Specialist"] = `{"buying_signals":["Replacing Mem0"],"pain_points":["Memory leak"],"technologies":["Zep","Mem0"],"hiring":["AI Engineer"],"growth":[],"competitors":["LangChain","Mem0"],"use_cases":["AI Chatbot memory"]}`
+
+	// 4. Mock Prioritizer response
+	mockProv.Responses["You are a B2B SaaS GTM Sales Architect"] = `{"priority":90,"confidence":95,"reasoning":"High matching vendor fit.","needs_research":false}`
+
+	// Instantiate Chrome browser headless using an isolated temp directory for testing
+	b, err := browser.NewChromedpBrowser(true, t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to launch browser: %v", err)
+	}
+	defer b.Close()
+
+	cfg := DefaultConfig(mockProv)
+	cfg.MaxCompanies = 2
+	cfg.Search.MaxPages = 1
+
+	engine := NewEngine(cfg, b, nil, false)
+
+	marketGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
+	businessGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
+
+	result, err := engine.Run(context.Background(), marketGraph, businessGraph)
+	if err != nil {
+		t.Fatalf("Engine Run failed: %v", err)
+	}
+
+	if result.Metrics == nil {
+		t.Fatal("expected non-nil metrics")
+	}
+
+	if result.Metrics.PlannerQueries != 2 {
+		t.Errorf("expected 2 planner queries, got %d", result.Metrics.PlannerQueries)
+	}
+	if result.Metrics.ExpandedQueries != 4 {
+		t.Errorf("expected 4 expanded queries, got %d", result.Metrics.ExpandedQueries)
+	}
+	if result.Metrics.ExpansionRatio != 2.0 {
+		t.Errorf("expected expansion ratio 2.0, got %f", result.Metrics.ExpansionRatio)
+	}
+	if result.Metrics.UniqueDiscoveryCategories != 2 {
+		t.Errorf("expected 2 unique categories, got %d", result.Metrics.UniqueDiscoveryCategories)
+	}
+	if result.Metrics.CoverageDiversityScore != 0.5 {
+		t.Errorf("expected coverage diversity score 0.5, got %f", result.Metrics.CoverageDiversityScore)
 	}
 }

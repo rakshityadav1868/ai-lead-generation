@@ -69,6 +69,13 @@ func clearStaleLocks(userDataDir string) error {
 // The profile is never copied, never deleted, and never modified.
 // It is treated as persistent application state.
 func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, error) {
+	if profilePath == "" {
+		home, err := os.UserHomeDir()
+		if err == nil {
+			profilePath = filepath.Join(home, ".ai-lead-generation", "chrome-profile")
+		}
+	}
+
 	var resolvedUserDataDir string
 	var resolvedProfileDir string
 
@@ -117,6 +124,11 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 		}
 		profilePath = filepath.Clean(profilePath)
 
+		// Create the directory if it does not exist
+		if err := os.MkdirAll(profilePath, 0755); err != nil {
+			return nil, fmt.Errorf("failed to create persistent profile directory: %w", err)
+		}
+
 		// Automatic detection:
 		// If path contains "Library/Application Support/Google/Chrome", split it.
 		// Otherwise, use path as user-data-dir and set profile-directory to "Default".
@@ -140,6 +152,7 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 	// Browser startup diagnostics
 	fmt.Println("Launching Chrome")
 	fmt.Println()
+	fmt.Printf("INFO Using persistent Chrome profile:\n%s\n\n", filepath.Clean(filepath.Join(resolvedUserDataDir, resolvedProfileDir)))
 	fmt.Printf("Executable:\n%s\n\n", execPath)
 	fmt.Printf("User Data Directory:\n%s\n\n", resolvedUserDataDir)
 	fmt.Printf("Browser Profile:\n%s\n\n", resolvedProfileDir)

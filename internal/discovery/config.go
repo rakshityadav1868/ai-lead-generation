@@ -8,14 +8,18 @@ import (
 )
 
 type Config struct {
-	LLMProvider     llm.Provider
-	MaxCompanies    int
-	ResultsPerQuery int
-	ModelName       string
-	CacheFilePath   string
-	CacheTTL        time.Duration
-	Search          types.SearchConfig
-	DebugBrowser    bool
+	LLMProvider               llm.Provider
+	MaxCompanies              int
+	ResultsPerQuery           int
+	ModelName                 string
+	CacheFilePath             string
+	CacheTTL                  time.Duration
+	Search                    types.SearchConfig
+	DebugBrowser              bool
+	MaxTotalCompanyQueries    int
+	MaxTotalPostQueries       int
+	MinConfidenceThreshold    int
+	MaxDiversityConcentration float64
 }
 
 func DefaultConfig(provider llm.Provider) Config {
@@ -34,5 +38,9 @@ func DefaultConfig(provider llm.Provider) Config {
 			ScrollCount:    3,
 			ResultsPerPage: 10,
 		},
+		MaxTotalCompanyQueries:    50,
+		MaxTotalPostQueries:       50,
+		MinConfidenceThreshold:    70,
+		MaxDiversityConcentration: 0.35,
 	}
 }

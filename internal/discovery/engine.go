@@ -19,6 +19,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/parser"
 	lsearch "github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/search"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/expansion"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/normalizer"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/planner"
@@ -37,6 +38,15 @@ type PipelineMetrics struct {
 	CompaniesCollected     int           `json:"companies_collected"`
 	PostsCollected         int           `json:"posts_collected"`
 	TotalDuration          time.Duration `json:"total_duration"`
+
+	// Query Expansion Metrics
+	PlannerQueries            int     `json:"planner_queries"`
+	ExpandedQueries           int     `json:"expanded_queries"`
+	RemovedDuplicates         int     `json:"removed_duplicates"`
+	ExpansionRatio            float64 `json:"expansion_ratio"`
+	UniqueDiscoveryCategories int     `json:"unique_discovery_categories"`
+	CoverageDiversityScore    float64 `json:"coverage_diversity_score"`
+	AverageConfidence         float64 `json:"average_confidence"`
 }
 
 type Result struct {
@@ -116,6 +126,86 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 		)
 		planBytes, _ := json.MarshalIndent(plan, "", "  ")
 		_ = ioutil.WriteFile(plannerPath, planBytes, 0644)
+	}
+
+	// --- Stage 1.5: Query Expansion Engine (Resumable) ---
+	expansionPath := filepath.Join(checkpointDir, "expansion.json")
+	var expMetrics *types.PipelineMetrics
+
+	if e.resume {
+		if data, err := ioutil.ReadFile(expansionPath); err == nil {
+			var checkpoint struct {
+				CompanyQueries []types.QueryStrategy `json:"company_queries"`
+				PostQueries    []types.QueryStrategy `json:"post_queries"`
+				Metrics        types.PipelineMetrics `json:"metrics"`
+			}
+			if err := json.Unmarshal(data, &checkpoint); err == nil {
+				if plan != nil {
+					plan.CompanyQueries = checkpoint.CompanyQueries
+					plan.PostQueries = checkpoint.PostQueries
+					expMetrics = &checkpoint.Metrics
+					e.logger.Info("resuming_query_expansion_from_checkpoint",
+						"expanded_companies", len(plan.CompanyQueries),
+						"expanded_posts", len(plan.PostQueries),
+					)
+				}
+			}
+		}
+	}
+
+	if expMetrics == nil && plan != nil {
+		e.logger.Info("query_expansion_started",
+			"original_companies", len(plan.CompanyQueries),
+			"original_posts", len(plan.PostQueries),
+		)
+
+		expansionEngine := expansion.NewEngine(
+			e.cfg.LLMProvider,
+			e.cfg.MaxTotalCompanyQueries,
+			e.cfg.MaxTotalPostQueries,
+			e.cfg.MinConfidenceThreshold,
+			e.cfg.MaxDiversityConcentration,
+		)
+
+		var expPlan *types.PlannerStrategy
+		var expMetricsVal *types.PipelineMetrics
+		expPlan, expMetricsVal, err = expansionEngine.Expand(ctx, plan)
+		if err != nil {
+			return nil, fmt.Errorf("discovery engine: query expansion failed: %w", err)
+		}
+
+		plan = expPlan
+		expMetrics = expMetricsVal
+
+		e.logger.Info("query_expansion_completed",
+			"expanded_companies", len(plan.CompanyQueries),
+			"expanded_posts", len(plan.PostQueries),
+			"removed_duplicates", expMetrics.RemovedDuplicates,
+			"expansion_ratio", expMetrics.ExpansionRatio,
+		)
+
+		checkpointData := struct {
+			CompanyQueries []types.QueryStrategy `json:"company_queries"`
+			PostQueries    []types.QueryStrategy `json:"post_queries"`
+			Metrics        types.PipelineMetrics `json:"metrics"`
+		}{
+			CompanyQueries: plan.CompanyQueries,
+			PostQueries:    plan.PostQueries,
+			Metrics:        *expMetrics,
+		}
+		checkpointBytes, _ := json.MarshalIndent(checkpointData, "", "  ")
+		_ = ioutil.WriteFile(expansionPath, checkpointBytes, 0644)
+	}
+
+	// Copy metrics to main pipeline metrics
+	if expMetrics != nil {
+		metrics.PlannerQueries = expMetrics.PlannerQueries
+		metrics.ExpandedQueries = expMetrics.ExpandedQueries
+		metrics.RemovedDuplicates = expMetrics.RemovedDuplicates
+		metrics.ExpansionRatio = expMetrics.ExpansionRatio
+		metrics.UniqueDiscoveryCategories = expMetrics.UniqueDiscoveryCategories
+		metrics.CoverageDiversityScore = expMetrics.CoverageDiversityScore
+		metrics.AverageConfidence = expMetrics.AverageConfidence
 	}
 
 	metrics.LinkedInCompanyQueries = len(plan.CompanyQueries)
@@ -720,28 +810,74 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	}
 
 	if len(enrichedCandidates) == 0 {
-		for _, comp := range mergedCandidates {
-			c := comp
+		e.logger.Info("extracting_signals_started", "count", len(mergedCandidates))
 
-			// Extract from company profile texts
-			compSignals, cErr := e.signalExtractor.ExtractFromCompany(ctx, parser.CompanyEntity{
-				Name:        c.Name,
-				About:       c.About,
-				Description: c.Description,
-			})
-			if cErr == nil {
-				addSignals(&c, compSignals)
-			}
+		type job struct {
+			index   int
+			company merge.CandidateCompany
+		}
+		type result struct {
+			index   int
+			company merge.CandidateCompany
+		}
 
-			// Extract from all posts
-			for _, post := range c.Posts {
-				postSignals, pErr := e.signalExtractor.ExtractFromPost(ctx, post)
-				if pErr == nil {
-					addSignals(&c, postSignals)
+		jobs := make(chan job, len(mergedCandidates))
+		results := make(chan result, len(mergedCandidates))
+
+		var wg sync.WaitGroup
+		concurrency := 5
+
+		for w := 0; w < concurrency; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for j := range jobs {
+					c := j.company
+
+					e.logger.Info("extracting_signals_for_company",
+						"progress", fmt.Sprintf("%d/%d", j.index+1, len(mergedCandidates)),
+						"name", c.Name,
+					)
+
+					// Extract from company profile texts
+					compSignals, cErr := e.signalExtractor.ExtractFromCompany(ctx, parser.CompanyEntity{
+						Name:        c.Name,
+						About:       c.About,
+						Description: c.Description,
+					})
+					if cErr == nil {
+						addSignals(&c, compSignals)
+					}
+
+					// Extract from all posts
+					for _, post := range c.Posts {
+						postSignals, pErr := e.signalExtractor.ExtractFromPost(ctx, post)
+						if pErr == nil {
+							addSignals(&c, postSignals)
+						}
+					}
+
+					results <- result{index: j.index, company: c}
 				}
-			}
+			}()
+		}
 
-			enrichedCandidates = append(enrichedCandidates, c)
+		for i, comp := range mergedCandidates {
+			jobs <- job{index: i, company: comp}
+		}
+		close(jobs)
+
+		wg.Wait()
+		close(results)
+
+		// Re-assemble in original order to preserve determinism
+		enrichedMap := make(map[int]merge.CandidateCompany)
+		for r := range results {
+			enrichedMap[r.index] = r.company
+		}
+
+		for i := 0; i < len(mergedCandidates); i++ {
+			enrichedCandidates = append(enrichedCandidates, enrichedMap[i])
 		}
 
 		signalsBytes, _ := json.MarshalIndent(enrichedCandidates, "", "  ")
@@ -764,57 +900,106 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	}
 
 	if len(finalCompanies) == 0 {
-		for _, comp := range enrichedCandidates {
-			c := comp
+		e.logger.Info("prioritization_scoring_started", "count", len(enrichedCandidates))
 
-			decision, pErr := e.prioritizer.Score(ctx, c, plan.VendorSummary)
-			if pErr != nil {
-				e.logger.Error("prioritization_scoring_failed", "company", c.Name, "error", pErr)
-				decision = &prioritization.PriorityDecision{
-					Priority:      50,
-					Confidence:    50,
-					Reasoning:     "Prioritization evaluation failed.",
-					NeedsResearch: true,
+		type job struct {
+			index   int
+			company merge.CandidateCompany
+		}
+		type result struct {
+			index   int
+			company merge.CandidateCompany
+			journal types.JournalEntry
+		}
+
+		jobs := make(chan job, len(enrichedCandidates))
+		results := make(chan result, len(enrichedCandidates))
+
+		var wg sync.WaitGroup
+		concurrency := 5
+
+		for w := 0; w < concurrency; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for j := range jobs {
+					c := j.company
+
+					e.logger.Info("prioritizing_company",
+						"progress", fmt.Sprintf("%d/%d", j.index+1, len(enrichedCandidates)),
+						"name", c.Name,
+					)
+
+					decision, pErr := e.prioritizer.Score(ctx, c, plan.VendorSummary)
+					if pErr != nil {
+						e.logger.Error("prioritization_scoring_failed", "company", c.Name, "error", pErr)
+						decision = &prioritization.PriorityDecision{
+							Priority:      50,
+							Confidence:    50,
+							Reasoning:     "Prioritization evaluation failed.",
+							NeedsResearch: true,
+						}
+					}
+
+					// Add prioritization fields directly to company signals/meta
+					c.Signals = append(c.Signals, fmt.Sprintf("[Priority] %d/100", decision.Priority))
+					c.Signals = append(c.Signals, fmt.Sprintf("[Confidence] %d/100", decision.Confidence))
+					c.Signals = append(c.Signals, fmt.Sprintf("[Reasoning] %s", decision.Reasoning))
+					c.Signals = append(c.Signals, fmt.Sprintf("[Needs Research] %v", decision.NeedsResearch))
+
+					if c.ID == "" {
+						c.ID = merge.ResolveStableID(c)
+					}
+					compNodeID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.ID)
+
+					parsedMeta := map[string]string{
+						"website":      c.Website,
+						"employees":    c.EmployeeCount,
+						"industry":     c.Industry,
+						"location":     c.Location,
+						"headquarters": c.Headquarters,
+					}
+
+					journal := types.JournalEntry{
+						CompanyName:      c.Name,
+						LinkedInURL:      c.LinkedInURL,
+						FoundByQuery:     "",
+						DiscoverySources: c.DiscoverySources,
+						CollectorURL:     c.LinkedInURL,
+						FetchedAt:        time.Now(),
+						ParsedMetadata:   parsedMeta,
+						ExtractedSignals: c.Signals,
+						Priority:         decision.Priority,
+						Confidence:       decision.Confidence,
+						Reasoning:        decision.Reasoning,
+						NeedsResearch:    decision.NeedsResearch,
+						GraphNodeID:      compNodeID,
+					}
+
+					results <- result{index: j.index, company: c, journal: journal}
 				}
-			}
+			}()
+		}
 
-			// Add prioritization fields directly to company signals/meta
-			c.Signals = append(c.Signals, fmt.Sprintf("[Priority] %d/100", decision.Priority))
-			c.Signals = append(c.Signals, fmt.Sprintf("[Confidence] %d/100", decision.Confidence))
-			c.Signals = append(c.Signals, fmt.Sprintf("[Reasoning] %s", decision.Reasoning))
-			c.Signals = append(c.Signals, fmt.Sprintf("[Needs Research] %v", decision.NeedsResearch))
+		for i, comp := range enrichedCandidates {
+			jobs <- job{index: i, company: comp}
+		}
+		close(jobs)
 
-			finalCompanies = append(finalCompanies, c)
+		wg.Wait()
+		close(results)
 
-			// Record Journal Entry
-			if c.ID == "" {
-				c.ID = merge.ResolveStableID(c)
-			}
-			compNodeID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.ID)
+		// Re-assemble in original order to preserve determinism
+		finalMap := make(map[int]merge.CandidateCompany)
+		journalMap := make(map[int]types.JournalEntry)
+		for r := range results {
+			finalMap[r.index] = r.company
+			journalMap[r.index] = r.journal
+		}
 
-			parsedMeta := map[string]string{
-				"website":      c.Website,
-				"employees":    c.EmployeeCount,
-				"industry":     c.Industry,
-				"location":     c.Location,
-				"headquarters": c.Headquarters,
-			}
-
-			journalEntries = append(journalEntries, types.JournalEntry{
-				CompanyName:      c.Name,
-				LinkedInURL:      c.LinkedInURL,
-				FoundByQuery:     "", // populated if single source query matches
-				DiscoverySources: c.DiscoverySources,
-				CollectorURL:     c.LinkedInURL,
-				FetchedAt:        time.Now(),
-				ParsedMetadata:   parsedMeta,
-				ExtractedSignals: c.Signals,
-				Priority:         decision.Priority,
-				Confidence:       decision.Confidence,
-				Reasoning:        decision.Reasoning,
-				NeedsResearch:    decision.NeedsResearch,
-				GraphNodeID:      compNodeID,
-			})
+		for i := 0; i < len(enrichedCandidates); i++ {
+			finalCompanies = append(finalCompanies, finalMap[i])
+			journalEntries = append(journalEntries, journalMap[i])
 		}
 
 		finalBytes, _ := json.MarshalIndent(finalCompanies, "", "  ")

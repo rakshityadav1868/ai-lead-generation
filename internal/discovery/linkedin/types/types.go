@@ -143,9 +143,34 @@ type QueryStrategy struct {
 	ExpectedBuyingSignals []string `json:"expected_buying_signals,omitempty"`
 
 	// New fields
-	Category   string `json:"category,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	Confidence int    `json:"confidence,omitempty"`
+	Category        string `json:"category,omitempty"`
+	Reason          string `json:"reason,omitempty"`
+	Confidence      int    `json:"confidence,omitempty"`
+	ParentQuery     string `json:"parent_query,omitempty"`
+	ExpansionType   string `json:"expansion_type,omitempty"`
+	PlannerCategory string `json:"planner_category,omitempty"`
+}
+
+type PipelineMetrics struct {
+	LinkedInCompanyQueries int           `json:"linkedin_company_queries"`
+	LinkedInPostQueries    int           `json:"linkedin_post_queries"`
+	CompaniesFound         int           `json:"companies_found"`
+	PostsFound             int           `json:"posts_found"`
+	PagesCrawled           int           `json:"pages_crawled"`
+	AverageSearchTime      time.Duration `json:"average_search_time"`
+	DuplicateURLsRemoved   int           `json:"duplicate_urls_removed"`
+	CompaniesCollected     int           `json:"companies_collected"`
+	PostsCollected         int           `json:"posts_collected"`
+	TotalDuration          time.Duration `json:"total_duration"`
+
+	// Query Expansion Metrics
+	PlannerQueries            int     `json:"planner_queries"`
+	ExpandedQueries           int     `json:"expanded_queries"`
+	RemovedDuplicates         int     `json:"removed_duplicates"`
+	ExpansionRatio            float64 `json:"expansion_ratio"`
+	UniqueDiscoveryCategories int     `json:"unique_discovery_categories"`
+	CoverageDiversityScore    float64 `json:"coverage_diversity_score"`
+	AverageConfidence         float64 `json:"average_confidence"`
 }
 
 type JournalEntry struct {
