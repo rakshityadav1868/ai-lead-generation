@@ -240,6 +240,28 @@ func main() {
 func printSummary(result *discovery.Result, outputPath string) {
 	m := result.Metrics
 
+	highConf := 0
+	medConf := 0
+	lowConf := 0
+
+	if result.Graph != nil {
+		for _, node := range result.Graph.Nodes {
+			if node.Type == graph.NodeTypeCandidateCompany {
+				var confScore int
+				if scoreStr, ok := node.Properties["confidence_score"]; ok {
+					_, _ = fmt.Sscanf(scoreStr, "%d", &confScore)
+				}
+				if confScore >= 85 {
+					highConf++
+				} else if confScore >= 60 {
+					medConf++
+				} else {
+					lowConf++
+				}
+			}
+		}
+	}
+
 	div := "──────────────────────────────────────────────────────"
 	fmt.Printf("\n%s\n", div)
 	fmt.Printf("  Discovery Summary\n")
@@ -261,7 +283,17 @@ func printSummary(result *discovery.Result, outputPath string) {
 	fmt.Printf("  Duplicate URLs Removed:   %d\n", m.DuplicateURLsRemoved)
 	fmt.Printf("  Companies Collected:      %d\n", m.CompaniesCollected)
 	fmt.Printf("  Posts Collected:          %d\n", m.PostsCollected)
-	fmt.Printf("  Graph Saved:              %s\n", outputPath)
+
+	fmt.Printf("\n  Merged Companies:         %d\n", m.MergedCompanies)
+	fmt.Printf("  Duplicate Companies:      %d\n", m.DuplicateCompanies)
+	fmt.Printf("  Evidence Added:           %d\n", m.EvidenceAdded)
+	fmt.Printf("  Average Evidence/Company: %.2f\n", m.AverageEvidencePerCompany)
+	fmt.Printf("  Confidence Distribution:\n")
+	fmt.Printf("    High (>=85):            %d\n", highConf)
+	fmt.Printf("    Medium (60-84):         %d\n", medConf)
+	fmt.Printf("    Low (<60):              %d\n", lowConf)
+
+	fmt.Printf("\n  Graph Saved:              %s\n", outputPath)
 	fmt.Printf("  Total Duration:           %s\n", m.TotalDuration.Round(time.Millisecond))
 	fmt.Printf("%s\n", div)
 }

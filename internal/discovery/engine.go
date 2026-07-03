@@ -39,6 +39,12 @@ type PipelineMetrics struct {
 	PostsCollected         int           `json:"posts_collected"`
 	TotalDuration          time.Duration `json:"total_duration"`
 
+	// New Metrics
+	MergedCompanies           int     `json:"merged_companies"`
+	DuplicateCompanies        int     `json:"duplicate_companies"`
+	EvidenceAdded             int     `json:"evidence_added"`
+	AverageEvidencePerCompany float64 `json:"average_evidence_per_company"`
+
 	// Query Expansion Metrics
 	PlannerQueries            int     `json:"planner_queries"`
 	ExpandedQueries           int     `json:"expanded_queries"`
@@ -369,7 +375,12 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("company_search_failed", "query", cQuery.Query, "error", sErr)
 					continue
 				}
-				for _, r := range res { processDiscoveredCompany(r) }
+				for _, r := range res {
+					r.ParentQuery = cQuery.ParentQuery
+					r.ExpansionType = cQuery.ExpansionType
+					r.PlannerCategory = cQuery.PlannerCategory
+					processDiscoveredCompany(r)
+				}
 				discoveredMu.Lock()
 				metrics.PagesCrawled++
 				discoveredMu.Unlock()
@@ -386,7 +397,12 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("company_search_failed", "query", cQuery.Query, "error", sErr)
 					continue
 				}
-				for _, r := range res { processDiscoveredCompany(r) }
+				for _, r := range res {
+					r.ParentQuery = cQuery.ParentQuery
+					r.ExpansionType = cQuery.ExpansionType
+					r.PlannerCategory = cQuery.PlannerCategory
+					processDiscoveredCompany(r)
+				}
 				discoveredMu.Lock()
 				metrics.PagesCrawled++
 				discoveredMu.Unlock()
@@ -404,7 +420,12 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("post_search_failed", "query", pQuery.Query, "error", sErr)
 					continue
 				}
-				for _, r := range res { processDiscoveredPost(r) }
+				for _, r := range res {
+					r.ParentQuery = pQuery.ParentQuery
+					r.ExpansionType = pQuery.ExpansionType
+					r.PlannerCategory = pQuery.PlannerCategory
+					processDiscoveredPost(r)
+				}
 				discoveredMu.Lock()
 				metrics.PagesCrawled++
 				discoveredMu.Unlock()
@@ -421,7 +442,12 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("post_search_failed", "query", pQuery.Query, "error", sErr)
 					continue
 				}
-				for _, r := range res { processDiscoveredPost(r) }
+				for _, r := range res {
+					r.ParentQuery = pQuery.ParentQuery
+					r.ExpansionType = pQuery.ExpansionType
+					r.PlannerCategory = pQuery.PlannerCategory
+					processDiscoveredPost(r)
+				}
 				discoveredMu.Lock()
 				metrics.PagesCrawled++
 				discoveredMu.Unlock()
@@ -439,6 +465,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
 					continue
 				}
+				page.ParentQuery = urlTarget.ParentQuery
+				page.ExpansionType = urlTarget.ExpansionType
+				page.PlannerCategory = urlTarget.PlannerCategory
 				pagesMu.Lock()
 				rawPages = append(rawPages, *page)
 				metrics.CompaniesCollected++
@@ -455,6 +484,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
 					continue
 				}
+				page.ParentQuery = urlTarget.ParentQuery
+				page.ExpansionType = urlTarget.ExpansionType
+				page.PlannerCategory = urlTarget.PlannerCategory
 				pagesMu.Lock()
 				rawPages = append(rawPages, *page)
 				metrics.CompaniesCollected++
@@ -472,6 +504,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
 					continue
 				}
+				page.ParentQuery = urlTarget.ParentQuery
+				page.ExpansionType = urlTarget.ExpansionType
+				page.PlannerCategory = urlTarget.PlannerCategory
 				pagesMu.Lock()
 				rawPages = append(rawPages, *page)
 				metrics.PostsCollected++
@@ -488,6 +523,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
 					continue
 				}
+				page.ParentQuery = urlTarget.ParentQuery
+				page.ExpansionType = urlTarget.ExpansionType
+				page.PlannerCategory = urlTarget.PlannerCategory
 				pagesMu.Lock()
 				rawPages = append(rawPages, *page)
 				metrics.PostsCollected++
@@ -624,6 +662,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
 					continue
 				}
+				page.ParentQuery = urlTarget.ParentQuery
+				page.ExpansionType = urlTarget.ExpansionType
+				page.PlannerCategory = urlTarget.PlannerCategory
 				pagesMu.Lock()
 				rawPages = append(rawPages, *page)
 				metrics.CompaniesCollected++
@@ -640,6 +681,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
 					continue
 				}
+				page.ParentQuery = urlTarget.ParentQuery
+				page.ExpansionType = urlTarget.ExpansionType
+				page.PlannerCategory = urlTarget.PlannerCategory
 				pagesMu.Lock()
 				rawPages = append(rawPages, *page)
 				metrics.CompaniesCollected++
@@ -657,6 +701,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
 					continue
 				}
+				page.ParentQuery = urlTarget.ParentQuery
+				page.ExpansionType = urlTarget.ExpansionType
+				page.PlannerCategory = urlTarget.PlannerCategory
 				pagesMu.Lock()
 				rawPages = append(rawPages, *page)
 				metrics.PostsCollected++
@@ -673,6 +720,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
 					continue
 				}
+				page.ParentQuery = urlTarget.ParentQuery
+				page.ExpansionType = urlTarget.ExpansionType
+				page.PlannerCategory = urlTarget.PlannerCategory
 				pagesMu.Lock()
 				rawPages = append(rawPages, *page)
 				metrics.PostsCollected++
@@ -746,7 +796,14 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 							Confidence: 80,
 						},
 					},
-					DiscoverySources: []string{"LinkedIn Company Search"},
+					DiscoverySources:      []string{"LinkedIn Company Search"},
+					DiscoveredFromQueries: []string{page.SourceQuery},
+					FirstSeen:             page.FetchedAt.Format(time.RFC3339),
+					LastSeen:              page.FetchedAt.Format(time.RFC3339),
+					LastUpdated:           page.FetchedAt.Format(time.RFC3339),
+					ParentQuery:           page.ParentQuery,
+					ExpansionType:         page.ExpansionType,
+					PlannerCategory:       page.PlannerCategory,
 				})
 			} else {
 				entity := parser.ParsePost(page)
@@ -783,7 +840,14 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 							Confidence: 60,
 						},
 					},
-					DiscoverySources: []string{"LinkedIn Post Search"},
+					DiscoverySources:      []string{"LinkedIn Post Search"},
+					DiscoveredFromQueries: []string{page.SourceQuery},
+					FirstSeen:             page.FetchedAt.Format(time.RFC3339),
+					LastSeen:              page.FetchedAt.Format(time.RFC3339),
+					LastUpdated:           page.FetchedAt.Format(time.RFC3339),
+					ParentQuery:           page.ParentQuery,
+					ExpansionType:         page.ExpansionType,
+					PlannerCategory:       page.PlannerCategory,
 				})
 			}
 		}
@@ -857,6 +921,8 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 						}
 					}
 
+			c.Rebuild()
+			enrichedCandidates = append(enrichedCandidates, c)
 					results <- result{index: j.index, company: c}
 				}
 			}()
@@ -1029,25 +1095,40 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 			Confidence:    80,
 			Evidence:      company.Evidences,
 			Properties: map[string]string{
-				"name":            company.Name,
-				"linkedin_url":    company.LinkedInURL,
-				"website":         company.Website,
-				"about":           company.About,
-				"description":     company.Description,
-				"industry":        company.Industry,
-				"employee_count":  company.EmployeeCount,
-				"followers":       company.Followers,
-				"headquarters":    company.Headquarters,
-				"location":        company.Location,
-				"founded":         company.Founded,
-				"company_type":    company.CompanyType,
-				"specialities":    strings.Join(company.Specialities, ", "),
-				"website_domain":  company.WebsiteDomain,
-				"discovered_from": strings.Join(company.DiscoverySources, ", "),
+				"name":                  company.Name,
+				"linkedin_url":          company.LinkedInURL,
+				"website":               company.Website,
+				"about":                 company.About,
+				"description":           company.Description,
+				"industry":              company.Industry,
+				"employee_count":        company.EmployeeCount,
+				"followers":             company.Followers,
+				"headquarters":          company.Headquarters,
+				"location":              company.Location,
+				"founded":               company.Founded,
+				"company_type":          company.CompanyType,
+				"specialities":          strings.Join(company.Specialities, ", "),
+				"website_domain":        company.WebsiteDomain,
+				"discovered_from":       strings.Join(company.DiscoverySources, ", "),
+				"first_seen":            company.FirstSeen,
+				"last_seen":             company.LastSeen,
+				"last_updated":          company.LastUpdated,
+				"discovery_count":       fmt.Sprintf("%d", company.DiscoveryCount),
+				"unique_evidence_count": fmt.Sprintf("%d", company.UniqueEvidenceCount),
+				"confidence_score":      fmt.Sprintf("%d", company.Confidence),
+				"found_by":              strings.Join(company.DiscoverySources, ", "),
+				"planner_queries":       strings.Join(company.PlannerQueries, ", "),
+				"expanded_queries":      strings.Join(company.ExpandedQueries, ", "),
+				"confidence_reasons":    strings.Join(company.ConfidenceReasons, ", "),
 			},
 			CreatedAt: time.Now().UTC(),
 			UpdatedAt: time.Now().UTC(),
 		}
+
+		evidenceBytes, _ := json.Marshal(company.Evidence)
+		historyBytes, _ := json.Marshal(company.DiscoveryHistory)
+		compNode.Properties["evidence"] = string(evidenceBytes)
+		compNode.Properties["discovery_history"] = string(historyBytes)
 
 		outputGraph.AddNode(compNode)
 
@@ -1133,6 +1214,44 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 				CreatedAt: time.Now().UTC(),
 			})
 		}
+	}
+
+	// Calculate metrics
+	var totalEvidence int
+	for _, c := range finalCompanies {
+		totalEvidence += len(c.Evidence)
+	}
+
+	var rawCandidatesCount int
+	for _, page := range rawPages {
+		if page.Type == "company" {
+			entity := parser.ParseCompany(page)
+			nameClean := strings.ToLower(strings.TrimSpace(entity.Name))
+			if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
+				continue
+			}
+			rawCandidatesCount++
+		} else {
+			entity := parser.ParsePost(page)
+			pubCompany := entity.Company
+			if pubCompany == "" || strings.ToLower(pubCompany) == "unknown" {
+				pubCompany = entity.Publisher
+			}
+			nameClean := strings.ToLower(strings.TrimSpace(pubCompany))
+			if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
+				continue
+			}
+			rawCandidatesCount++
+		}
+	}
+	metrics.MergedCompanies = len(finalCompanies)
+	metrics.DuplicateCompanies = rawCandidatesCount - len(finalCompanies)
+	if metrics.DuplicateCompanies < 0 {
+		metrics.DuplicateCompanies = 0
+	}
+	metrics.EvidenceAdded = totalEvidence
+	if len(finalCompanies) > 0 {
+		metrics.AverageEvidencePerCompany = float64(totalEvidence) / float64(len(finalCompanies))
 	}
 
 	metrics.TotalDuration = time.Since(pipelineStart)

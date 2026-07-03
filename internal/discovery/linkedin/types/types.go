@@ -27,6 +27,11 @@ type DiscoveredURL struct {
 	AllQueries     []string `json:"all_queries,omitempty"`
 	FirstPosition  int      `json:"first_position,omitempty"`
 	DiscoveryCount int      `json:"discovery_count,omitempty"`
+
+	// Query lineage metadata
+	ParentQuery     string `json:"parent_query,omitempty"`
+	ExpansionType   string `json:"expansion_type,omitempty"`
+	PlannerCategory string `json:"planner_category,omitempty"`
 }
 
 type RawPage struct {
@@ -35,6 +40,11 @@ type RawPage struct {
 	Type        string    `json:"type"` // "company" | "post"
 	FetchedAt   time.Time `json:"fetched_at"`
 	SourceQuery string    `json:"source_query"`
+
+	// Query lineage metadata
+	ParentQuery     string `json:"parent_query,omitempty"`
+	ExpansionType   string `json:"expansion_type,omitempty"`
+	PlannerCategory string `json:"planner_category,omitempty"`
 }
 
 type SearchType string
@@ -171,6 +181,14 @@ type PipelineMetrics struct {
 	UniqueDiscoveryCategories int     `json:"unique_discovery_categories"`
 	CoverageDiversityScore    float64 `json:"coverage_diversity_score"`
 	AverageConfidence         float64 `json:"average_confidence"`
+	Category   string `json:"category,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Confidence int    `json:"confidence,omitempty"`
+
+	// Query lineage metadata
+	ParentQuery     string `json:"parent_query,omitempty"`
+	ExpansionType   string `json:"expansion_type,omitempty"`
+	PlannerCategory string `json:"planner_category,omitempty"`
 }
 
 type JournalEntry struct {

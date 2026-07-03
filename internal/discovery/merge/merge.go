@@ -3,12 +3,47 @@ package merge
 import (
 	"crypto/rand"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/parser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
+
+type EvidenceType string
+
+const (
+	EvidenceTypeHiring        EvidenceType = "Hiring"
+	EvidenceTypeFunding       EvidenceType = "Funding"
+	EvidenceTypeTechnology    EvidenceType = "Technology"
+	EvidenceTypeCompetitor    EvidenceType = "Competitor"
+	EvidenceTypeFounderPost   EvidenceType = "FounderPost"
+	EvidenceTypeEmployeePost  EvidenceType = "EmployeePost"
+	EvidenceTypeNews          EvidenceType = "News"
+	EvidenceTypeCommunity     EvidenceType = "Community"
+	EvidenceTypeWebsite       EvidenceType = "Website"
+	EvidenceTypeIntegration   EvidenceType = "Integration"
+	EvidenceTypePlannerQuery  EvidenceType = "PlannerQuery"
+	EvidenceTypeExpandedQuery EvidenceType = "ExpandedQuery"
+)
+
+type Evidence struct {
+	Type        EvidenceType  `json:"type"`
+	Source      string        `json:"source"`
+	Query       string        `json:"query,omitempty"`
+	Confidence  int           `json:"confidence"`
+	Timestamp   time.Time     `json:"timestamp"`
+	Description string        `json:"description"`
+	Age         time.Duration `json:"age"`
+}
+
+type DiscoveryEvent struct {
+	Source    string    `json:"source"`
+	Timestamp time.Time `json:"timestamp"`
+	Query     string    `json:"query,omitempty"`
+	URL       string    `json:"url,omitempty"`
+}
 
 type CandidateCompany struct {
 	ID                  string
@@ -40,6 +75,21 @@ type CandidateCompany struct {
 	LastSeen              string
 	SourceURLs            []string
 	MatchedSignals        []string
+
+	// Evidence Aggregation & Confidence Engine fields
+	Evidence            []Evidence       `json:"evidence"`
+	DiscoveryHistory    []DiscoveryEvent `json:"discovery_history"`
+	PlannerQueries      []string         `json:"planner_queries"`
+	ExpandedQueries     []string         `json:"expanded_queries"`
+	LastUpdated         string           `json:"last_updated"`
+	Confidence          int              `json:"confidence"`
+	UniqueEvidenceCount int              `json:"unique_evidence_count"`
+	ConfidenceReasons   []string         `json:"confidence_reasons"`
+
+	// Query lineage metadata
+	ParentQuery     string `json:"parent_query,omitempty"`
+	ExpansionType   string `json:"expansion_type,omitempty"`
+	PlannerCategory string `json:"planner_category,omitempty"`
 }
 
 func Merge(companies []CandidateCompany) []CandidateCompany {
@@ -57,8 +107,22 @@ func Merge(companies []CandidateCompany) []CandidateCompany {
 		if c.LastSeen == "" {
 			c.LastSeen = c.FirstSeen
 		}
+		if c.LastUpdated == "" {
+			c.LastUpdated = c.LastSeen
+		}
 		if len(c.DiscoverySources) == 0 {
 			c.DiscoverySources = []string{"LinkedIn Company Search"}
+		}
+
+		if len(c.Evidence) == 0 {
+			fetchedAt := parseTimeSafely(c.FirstSeen)
+			query := ""
+			if len(c.DiscoveredFromQueries) > 0 {
+				query = c.DiscoveredFromQueries[0]
+			}
+			c.InitializeEvidence(fetchedAt, query, c.ParentQuery, c.ExpansionType)
+		} else {
+			c.Rebuild()
 		}
 
 		foundIdx := -1
@@ -376,6 +440,10 @@ func mergeTwo(dest, src CandidateCompany, matched []string) CandidateCompany {
 	dest.DiscoveryCount += src.DiscoveryCount
 	dest.FirstSeen = minTime(dest.FirstSeen, src.FirstSeen)
 	dest.LastSeen = maxTime(dest.LastSeen, src.LastSeen)
+	dest.LastUpdated = maxTime(dest.LastUpdated, src.LastUpdated)
+	if dest.LastUpdated == "" {
+		dest.LastUpdated = dest.LastSeen
+	}
 
 	for _, q := range src.DiscoveredFromQueries {
 		if !contains(dest.DiscoveredFromQueries, q) {
@@ -445,6 +513,23 @@ func mergeTwo(dest, src CandidateCompany, matched []string) CandidateCompany {
 			dest.MatchedSignals = append(dest.MatchedSignals, sig)
 		}
 	}
+
+	// Merge flat evidence and history
+	dest.Evidence = append(dest.Evidence, src.Evidence...)
+	dest.DiscoveryHistory = append(dest.DiscoveryHistory, src.DiscoveryHistory...)
+
+	// Copy lineage fields if empty in destination
+	if dest.ParentQuery == "" {
+		dest.ParentQuery = src.ParentQuery
+	}
+	if dest.ExpansionType == "" {
+		dest.ExpansionType = src.ExpansionType
+	}
+	if dest.PlannerCategory == "" {
+		dest.PlannerCategory = src.PlannerCategory
+	}
+
+	dest.Rebuild()
 
 	return dest
 }
@@ -520,4 +605,261 @@ func maxTime(t1, t2 string) string {
 		return t1
 	}
 	return t2
+}
+
+func parseTimeSafely(tStr string) time.Time {
+	if t, err := time.Parse(time.RFC3339, tStr); err == nil {
+		return t
+	}
+	if t, err := time.Parse("2006-01-02", tStr); err == nil {
+		return t
+	}
+	return time.Now()
+}
+
+func deduplicateStringSlice(arr []string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, s := range arr {
+		clean := strings.ToLower(strings.TrimSpace(s))
+		if clean == "" {
+			continue
+		}
+		if !seen[clean] {
+			seen[clean] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func deduplicateEvidenceSlice(arr []Evidence) []Evidence {
+	var out []Evidence
+	for _, item := range arr {
+		exists := false
+		for _, existing := range out {
+			if existing.Type == item.Type &&
+				existing.Source == item.Source &&
+				existing.Query == item.Query &&
+				existing.Description == item.Description {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			out = append(out, item)
+		}
+	}
+	// Sort by timestamp ascending
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Timestamp.Before(out[j].Timestamp)
+	})
+	return out
+}
+
+func (c *CandidateCompany) InitializeEvidence(fetchedAt time.Time, query string, parentQuery string, expansionType string) {
+	if c.FirstSeen == "" {
+		c.FirstSeen = fetchedAt.Format(time.RFC3339)
+	}
+	if c.LastSeen == "" {
+		c.LastSeen = fetchedAt.Format(time.RFC3339)
+	}
+	c.LastUpdated = fetchedAt.Format(time.RFC3339)
+
+	// Add discovery history
+	historySource := "LinkedIn Search"
+	if len(c.DiscoverySources) > 0 {
+		historySource = c.DiscoverySources[0]
+	}
+	c.DiscoveryHistory = append(c.DiscoveryHistory, DiscoveryEvent{
+		Source:    historySource,
+		Timestamp: fetchedAt,
+		Query:     query,
+		URL:       c.LinkedInURL,
+	})
+
+	// Add Website evidence if Website exists
+	if c.Website != "" {
+		c.Evidence = append(c.Evidence, Evidence{
+			Type:        EvidenceTypeWebsite,
+			Source:      "Website",
+			Confidence:  90,
+			Timestamp:   fetchedAt,
+			Description: fmt.Sprintf("Company website: %s", c.Website),
+		})
+	}
+
+	// Add Query evidence if query is present
+	if query != "" {
+		evType := EvidenceTypePlannerQuery
+		if parentQuery != "" || expansionType != "" {
+			evType = EvidenceTypeExpandedQuery
+		}
+		c.Evidence = append(c.Evidence, Evidence{
+			Type:        evType,
+			Source:      "Planner",
+			Query:       query,
+			Confidence:  80,
+			Timestamp:   fetchedAt,
+			Description: fmt.Sprintf("Discovered via query: %s", query),
+		})
+	}
+
+	// Add Post evidence if we have posts
+	for _, post := range c.Posts {
+		isFounder := false
+		pubLower := strings.ToLower(post.Publisher)
+		if strings.Contains(pubLower, "founder") || strings.Contains(pubLower, "ceo") || strings.Contains(pubLower, "cto") || strings.Contains(pubLower, "co-founder") {
+			isFounder = true
+		}
+		evType := EvidenceTypeEmployeePost
+		if isFounder {
+			evType = EvidenceTypeFounderPost
+		}
+		desc := post.PostText
+		if len(desc) > 100 {
+			desc = desc[:100] + "..."
+		}
+		c.Evidence = append(c.Evidence, Evidence{
+			Type:        evType,
+			Source:      "LinkedIn Post",
+			Confidence:  70,
+			Timestamp:   post.Timestamp,
+			Description: fmt.Sprintf("Post by %s: %s", post.Publisher, desc),
+		})
+	}
+
+	c.Rebuild()
+}
+
+func (c *CandidateCompany) Rebuild() {
+	// Deduplicate fields
+	c.Specialities = deduplicateStringSlice(c.Specialities)
+	c.DiscoverySources = deduplicateStringSlice(c.DiscoverySources)
+	c.DiscoveredFromQueries = deduplicateStringSlice(c.DiscoveredFromQueries)
+	c.SourceURLs = deduplicateStringSlice(c.SourceURLs)
+	c.MatchedSignals = deduplicateStringSlice(c.MatchedSignals)
+
+	// Rebuild PlannerQueries and ExpandedQueries list from Evidence list
+	var plannerQs []string
+	var expandedQs []string
+	for _, ev := range c.Evidence {
+		if ev.Type == EvidenceTypePlannerQuery && ev.Query != "" {
+			plannerQs = append(plannerQs, ev.Query)
+		} else if ev.Type == EvidenceTypeExpandedQuery && ev.Query != "" {
+			expandedQs = append(expandedQs, ev.Query)
+		}
+	}
+	c.PlannerQueries = deduplicateStringSlice(plannerQs)
+	c.ExpandedQueries = deduplicateStringSlice(expandedQs)
+
+	// Add Signals to Evidence list
+	for _, sig := range c.Signals {
+		evType := EvidenceTypeTechnology // Default
+		lowSig := strings.ToLower(sig)
+		sourceName := "Signal Extractor"
+		description := sig
+
+		if strings.Contains(lowSig, "hiring") {
+			evType = EvidenceTypeHiring
+		} else if strings.Contains(lowSig, "funding") || strings.Contains(lowSig, "growth event") || strings.Contains(lowSig, "series") || strings.Contains(lowSig, "seed") {
+			evType = EvidenceTypeFunding
+		} else if strings.Contains(lowSig, "competitor") {
+			evType = EvidenceTypeCompetitor
+		} else if strings.Contains(lowSig, "tech") {
+			evType = EvidenceTypeTechnology
+		} else if strings.Contains(lowSig, "integration") {
+			evType = EvidenceTypeIntegration
+		} else if strings.Contains(lowSig, "community") || strings.Contains(lowSig, "discord") || strings.Contains(lowSig, "slack") {
+			evType = EvidenceTypeCommunity
+		} else if strings.Contains(lowSig, "news") {
+			evType = EvidenceTypeNews
+		}
+
+		c.Evidence = append(c.Evidence, Evidence{
+			Type:        evType,
+			Source:      sourceName,
+			Confidence:  85,
+			Timestamp:   parseTimeSafely(c.LastSeen),
+			Description: description,
+		})
+	}
+
+	// Deduplicate evidence slice
+	c.Evidence = deduplicateEvidenceSlice(c.Evidence)
+	c.UniqueEvidenceCount = len(c.Evidence)
+
+	// Calculate and update confidence score
+	c.Confidence = c.CalculateConfidenceScore()
+
+	// Update Age/Freshness for all evidence
+	now := time.Now()
+	for i := range c.Evidence {
+		if !c.Evidence[i].Timestamp.IsZero() {
+			c.Evidence[i].Age = now.Sub(c.Evidence[i].Timestamp)
+		}
+	}
+
+	// Update explainable reasons
+	uniqueTypes := make(map[EvidenceType]bool)
+	for _, ev := range c.Evidence {
+		uniqueTypes[ev.Type] = true
+	}
+
+	var reasons []string
+	if uniqueTypes[EvidenceTypeWebsite] { reasons = append(reasons, "✓ Website Verified") }
+	if uniqueTypes[EvidenceTypeHiring] { reasons = append(reasons, "✓ Hiring") }
+	if uniqueTypes[EvidenceTypeFunding] { reasons = append(reasons, "✓ Funding") }
+	if uniqueTypes[EvidenceTypeFounderPost] { reasons = append(reasons, "✓ Founder discussing AI/pain points") }
+	if uniqueTypes[EvidenceTypeEmployeePost] { reasons = append(reasons, "✓ Employee posts") }
+	if uniqueTypes[EvidenceTypeTechnology] { reasons = append(reasons, "✓ Verified Technology stack") }
+	if uniqueTypes[EvidenceTypeCompetitor] { reasons = append(reasons, "✓ Competitor mentions detected") }
+	if uniqueTypes[EvidenceTypeIntegration] { reasons = append(reasons, "✓ Integrations detected") }
+	if uniqueTypes[EvidenceTypeNews] { reasons = append(reasons, "✓ News mentions") }
+	if uniqueTypes[EvidenceTypeCommunity] { reasons = append(reasons, "✓ Community activity") }
+	c.ConfidenceReasons = reasons
+}
+
+func (c *CandidateCompany) CalculateConfidenceScore() int {
+	var score int
+	uniqueTypes := make(map[EvidenceType]bool)
+	for _, ev := range c.Evidence {
+		uniqueTypes[ev.Type] = true
+	}
+
+	// 1. Diversity base points
+	if uniqueTypes[EvidenceTypeWebsite] { score += 10 }
+	if uniqueTypes[EvidenceTypeFounderPost] { score += 15 }
+	if uniqueTypes[EvidenceTypeEmployeePost] { score += 5 }
+	if uniqueTypes[EvidenceTypeHiring] { score += 20 }
+	if uniqueTypes[EvidenceTypeFunding] { score += 20 }
+	if uniqueTypes[EvidenceTypeTechnology] { score += 10 }
+	if uniqueTypes[EvidenceTypeCompetitor] { score += 15 }
+	if uniqueTypes[EvidenceTypeIntegration] { score += 10 }
+	if uniqueTypes[EvidenceTypeNews] { score += 10 }
+	if uniqueTypes[EvidenceTypeCommunity] { score += 10 }
+	if uniqueTypes[EvidenceTypePlannerQuery] { score += 5 }
+	if uniqueTypes[EvidenceTypeExpandedQuery] { score += 5 }
+
+	// 2. Count contribution (duplicate type bonus)
+	typeCounts := make(map[EvidenceType]int)
+	for _, ev := range c.Evidence {
+		typeCounts[ev.Type]++
+	}
+	var countBonus int
+	for _, count := range typeCounts {
+		if count > 1 {
+			countBonus += (count - 1) * 3
+		}
+	}
+	if countBonus > 30 {
+		countBonus = 30
+	}
+	score += countBonus
+
+	// Clamp score to 0-100
+	if score > 100 {
+		score = 100
+	}
+	return score
 }
