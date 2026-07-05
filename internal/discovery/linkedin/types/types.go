@@ -215,6 +215,26 @@ type PipelineMetrics struct {
 	AdaptiveQueriesGenerated int     `json:"adaptive_queries_generated"`
 	AdaptiveCompaniesFound   int     `json:"adaptive_companies_found"`
 	AdaptivePostsFound       int     `json:"adaptive_posts_found"`
+
+	// Better Search Coverage Engine metrics
+	SearchQueriesExecuted   int     `json:"search_queries_executed"`
+	PagesSkipped            int     `json:"pages_skipped"`
+	PagesSaved              int     `json:"pages_saved"`
+	AverageCompaniesPerPage float64 `json:"average_companies_per_page"`
+	DuplicateRate           float64 `json:"duplicate_rate"`
+	CoverageEfficiency      float64 `json:"coverage_efficiency"`
+	SearchBudgetUsed        int     `json:"search_budget_used"`
+	SearchBudgetRemaining   int     `json:"search_budget_remaining"`
+
+	// Incremental Discovery metrics
+	NewCompanies        int     `json:"new_companies"`
+	UpdatedCompanies    int     `json:"updated_companies"`
+	UnchangedCompanies  int     `json:"unchanged_companies"`
+	StaleCompanies      int     `json:"stale_companies"`
+	IncrementalSavings  float64 `json:"incremental_savings"`
+	CompaniesSkipped    int     `json:"companies_skipped"`
+	GraphUpdates        int     `json:"graph_updates"`
+	DiscoveryStateSize  int     `json:"discovery_state_size"`
 }
 
 type JournalEntry struct {

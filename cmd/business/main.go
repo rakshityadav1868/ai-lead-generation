@@ -89,10 +89,16 @@ func main() {
 		provider = llm.NewGeminiProvider("", *modelFlag)
 	case "deepseek":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" {
-			modelName = "deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
+			modelName = "deepseek/deepseek-chat"
 		}
-		provider = llm.NewDeepSeekProvider("", modelName)
+		provider = llm.NewOpenRouterProvider("", modelName)
+	case "openrouter":
+		modelName := *modelFlag
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
+			modelName = "deepseek/deepseek-chat"
+		}
+		provider = llm.NewOpenRouterProvider("", modelName)
 	case "mock":
 		mockProv := llm.NewMockProvider()
 		mockProv.Model = *modelFlag
@@ -239,8 +245,8 @@ func main() {
 		fmt.Printf("  Extractor Breakdown\n")
 		// Ordered extractor names for deterministic output
 		extractorOrder := []string{
-			"identity", "product", "feature", "pricing", "business model",
-			"customer", "persona", "use case", "integration", "competitor", "technology",
+			"identity", "product", "feature", "pricing", "business_model",
+			"customer", "persona", "usecase", "integration", "competitor", "technology",
 		}
 		perExt := result.Costs.PerExtractor()
 		for _, name := range extractorOrder {

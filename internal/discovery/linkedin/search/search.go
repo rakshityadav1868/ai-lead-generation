@@ -39,9 +39,35 @@ func cleanFilename(q string) string {
 	return cleaned
 }
 
-func (s *LinkedInSearchEngine) Search(ctx context.Context, query string, searchType types.SearchType, maxPages int) ([]types.DiscoveredURL, error) {
+func (s *LinkedInSearchEngine) Search(
+	ctx context.Context,
+	query string,
+	searchType types.SearchType,
+	maxPages int,
+	onPageComplete func(pageNum int, pageResults []types.DiscoveredURL) bool,
+) ([]types.DiscoveredURL, error) {
 	if s.mock {
-		return s.getMockURLs(query, searchType), nil
+		mockResults := s.getMockURLs(query, searchType)
+		var allResults []types.DiscoveredURL
+		pageSize := 2
+		for page := 1; page <= maxPages; page++ {
+			start := (page - 1) * pageSize
+			if start >= len(mockResults) {
+				break
+			}
+			end := start + pageSize
+			if end > len(mockResults) {
+				end = len(mockResults)
+			}
+			pageResults := mockResults[start:end]
+			allResults = append(allResults, pageResults...)
+			if onPageComplete != nil {
+				if !onPageComplete(page, pageResults) {
+					break
+				}
+			}
+		}
+		return allResults, nil
 	}
 
 	escapedQuery := url.QueryEscape(query)
@@ -65,6 +91,7 @@ func (s *LinkedInSearchEngine) Search(ctx context.Context, query string, searchT
 	matchedSelector := "[role=\"listitem\"]" // Default semantic selector
 
 	for page := 1; page <= maxPages; page++ {
+		var pageDiscovered []types.DiscoveredURL
 		targetURL := baseURL
 		if page > 1 {
 			targetURL = fmt.Sprintf("%s&page=%d", baseURL, page)
@@ -261,7 +288,14 @@ func (s *LinkedInSearchEngine) Search(ctx context.Context, query string, searchT
 			}
 
 			allResults = append(allResults, raw)
+			pageDiscovered = append(pageDiscovered, raw)
 			pageNewResults++
+		}
+
+		if onPageComplete != nil {
+			if !onPageComplete(page, pageDiscovered) {
+				break
+			}
 		}
 
 		// If no new URLs discovered on this page, stop pagination early

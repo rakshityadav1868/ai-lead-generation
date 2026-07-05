@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -143,7 +144,7 @@ func TestEngine_Run(t *testing.T) {
 	mockProv := llm.NewMockProvider()
 
 	// 1. Mock Planner strategy response
-	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead"] = `{
+	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead, Sales Architect"] = `{
 		"business_understanding": {
 			"sells": "Vendor Zep product",
 			"problems": "AI memory",
@@ -330,7 +331,7 @@ func TestEngine_AdaptiveRun(t *testing.T) {
 	mockProv := llm.NewMockProvider()
 
 	// 1. Mock Planner strategy response
-	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead"] = `{
+	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead, Sales Architect"] = `{
 		"business_understanding": {
 			"sells": "Vendor Zep product",
 			"problems": "AI memory",
@@ -502,6 +503,11 @@ func TestEngine_AdaptiveRun(t *testing.T) {
 	cfg.MaxAdaptiveIterations = 1
 	cfg.MinimumNewCompanies = 1 // Ensure it continues for the 1 iteration
 
+	// Better Search Coverage configuration
+	cfg.MaximumPages = 20
+	cfg.MaximumPagesPerQuery = 3
+	cfg.MinimumPagesPerQuery = 1
+
 	engine := NewEngine(cfg, b, nil, false)
 
 	marketGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
@@ -522,5 +528,163 @@ func TestEngine_AdaptiveRun(t *testing.T) {
 
 	if result.Metrics.AdaptiveQueriesGenerated == 0 {
 		t.Error("expected adaptive queries to be generated")
+	}
+}
+
+func TestEngine_IncrementalRun(t *testing.T) {
+	t.Setenv("MOCK_LINKEDIN", "true")
+
+	// Clean up previous runs
+	os.RemoveAll(".discovery")
+	defer os.RemoveAll(".discovery")
+
+	mockProv := llm.NewMockProvider()
+
+	// Mock responses
+	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead, Sales Architect"] = `{
+		"business_understanding": {
+			"sells": "Vendor Zep product",
+			"problems": "AI memory",
+			"why_buy": "Fast retention",
+			"outcomes": "Happy customers",
+			"model": "B2B SaaS",
+			"maturity": "Early-stage",
+			"target_scale": "SMB",
+			"industries": "AI",
+			"departments": "Engineering"
+		},
+		"customer_understanding": {
+			"primary_icp": "AI startups",
+			"secondary_icp": "Scaleups",
+			"icp_expansion": "Enterprise",
+			"company_sizes": "10-100",
+			"funding_stages": "Seed-Series A",
+			"revenues": "N/A",
+			"employee_sizes": "10-100",
+			"geographies": "US",
+			"decision_makers": "CTO",
+			"champions": "Developer",
+			"end_users": "Developer",
+			"buying_committee": "CTO, CEO"
+		},
+		"discovery_dimensions": {
+			"industries": ["AI"],
+			"technologies": ["Zep"],
+			"competitors": ["LangChain"],
+			"alternative_products": ["Mem0"],
+			"integrations": ["LlamaIndex"],
+			"job_titles": ["AI Engineer"],
+			"geographies": ["US"]
+		},
+		"queries": [
+			{
+				"query": "Zep startup",
+				"priority": "High",
+				"expected_company_count": 5,
+				"category": "Company Scale",
+				"reason": "Direct lookup of company"
+			}
+		],
+		"post_queries": [
+			{
+				"query": "replacing Mem0",
+				"priority": "High",
+				"expected_post_count": 5,
+				"category": "Competitor Migration",
+				"reason": "Identify users migrating"
+			}
+		],
+		"vendor_summary": "Vendor Zep product fast retention early-stage B2B SaaS SMB AI Engineering"
+	}`
+
+	mockProv.Responses["You are a Senior B2B GTM SDR Lead and Query Expansion Engine"] = `{
+		"company_queries": [
+			{
+				"query": "Zep startup",
+				"parent_query": "Zep startup",
+				"expansion_type": "original",
+				"reason": "Direct lookup of company",
+				"planner_category": "Company Scale",
+				"priority": "High",
+				"confidence": 95
+			},
+			{
+				"query": "Zep AI memory",
+				"parent_query": "Zep startup",
+				"expansion_type": "Technology",
+				"reason": "Expand technology details",
+				"planner_category": "Company Scale",
+				"priority": "High",
+				"confidence": 90
+			}
+		],
+		"post_queries": [
+			{
+				"query": "replacing Mem0",
+				"parent_query": "replacing Mem0",
+				"expansion_type": "original",
+				"reason": "Identify users migrating",
+				"planner_category": "Competitor Migration",
+				"priority": "High",
+				"confidence": 95
+			},
+			{
+				"query": "switching from Mem0",
+				"parent_query": "replacing Mem0",
+				"expansion_type": "Migration",
+				"reason": "Alternative search wording",
+				"planner_category": "Competitor Migration",
+				"priority": "Medium",
+				"confidence": 85
+			}
+		]
+	}`
+
+	mockProv.Responses["You are an expert GTM SDR Lead and Data Extraction Specialist"] = `{"buying_signals":["Replacing Mem0"],"pain_points":["Memory leak"],"technologies":["Zep","Mem0"],"hiring":["AI Engineer"],"growth":[],"competitors":["LangChain","Mem0"],"use_cases":["AI Chatbot memory"]}`
+	mockProv.Responses["You are the Lead Qualification Engine for an AI lead generation platform"] = `{"decision":"HOT_LEAD","confidence":95,"buying_signals":["Replacing Mem0"],"negative_signals":[],"reasoning":"High matching vendor fit.","needs_human_review":false}`
+
+	b, err := browser.NewChromedpBrowser(true, t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to launch browser: %v", err)
+	}
+	defer b.Close()
+
+	cfg := DefaultConfig(mockProv)
+	cfg.MaxCompanies = 2
+	cfg.Search.MaxPages = 1
+	cfg.IncrementalDiscoveryEnabled = true
+
+	// First Run (clean slate)
+	engine1 := NewEngine(cfg, b, nil, false)
+	marketGraph1 := graph.NewKnowledgeGraph("https://www.getzep.com/")
+	businessGraph1 := graph.NewKnowledgeGraph("https://www.getzep.com/")
+
+	result1, err := engine1.Run(context.Background(), marketGraph1, businessGraph1)
+	if err != nil {
+		t.Fatalf("Engine Run 1 failed: %v", err)
+	}
+
+	if result1.Metrics.NewCompanies == 0 {
+		t.Errorf("Expected positive new companies on run 1, got 0")
+	}
+	if result1.Metrics.UnchangedCompanies != 0 {
+		t.Errorf("Expected 0 unchanged companies on run 1, got %d", result1.Metrics.UnchangedCompanies)
+	}
+
+	// Second Run (incremental)
+	engine2 := NewEngine(cfg, b, nil, false)
+	marketGraph2 := graph.NewKnowledgeGraph("https://www.getzep.com/")
+	businessGraph2 := graph.NewKnowledgeGraph("https://www.getzep.com/")
+
+	result2, err := engine2.Run(context.Background(), marketGraph2, businessGraph2)
+	if err != nil {
+		t.Fatalf("Engine Run 2 failed: %v", err)
+	}
+
+	if result2.Metrics.NewCompanies != 0 {
+		t.Errorf("Expected 0 new companies on run 2, got %d", result2.Metrics.NewCompanies)
+	}
+	if result2.Metrics.UnchangedCompanies == 0 {
+		t.Errorf("Expected positive unchanged companies on run 2, got 0")
 	}
 }

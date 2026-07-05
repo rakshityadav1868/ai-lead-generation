@@ -46,6 +46,21 @@ func main() {
 		maxQueriesFlag   = flag.Int("max-queries", 100, "Maximum cumulative queries allowed across iterations")
 		maxPagesFlag     = flag.Int("max-pages", 5, "Maximum pages searched per query")
 		maxRuntimeFlag   = flag.Duration("max-runtime", 10*time.Minute, "Maximum runtime allowed for adaptive discovery")
+
+		// Better Search Coverage Engine flags
+		maxDupRateFlag       = flag.Float64("max-dup-rate", 0.70, "Maximum duplicate rate allowed before stopping query search early")
+		maxEmptyPagesFlag    = flag.Int("max-empty-pages", 3, "Maximum consecutive pages with zero new results allowed before stopping early")
+		minCompPerPageFlag   = flag.Float64("min-comp-per-page", 1.0, "Minimum companies per page required for query efficiency threshold")
+		maxPagesPerQueryFlag = flag.Int("max-pages-per-query", 10, "Maximum pages crawled per query")
+		minPagesPerQueryFlag = flag.Int("min-pages-per-query", 1, "Minimum pages crawled per query")
+		budgetStrategyFlag   = flag.String("budget-strategy", "coverage-first", "Budget allocation strategy: balanced | aggressive | coverage-first")
+
+		// Incremental Discovery flags
+		incrementalFlag     = flag.Bool("incremental", true, "Enable Incremental Discovery Engine")
+		staleAfterFlag      = flag.Duration("stale-after", 30*24*time.Hour, "Time duration after which an unseen company is marked stale")
+		fingerprintStrategy = flag.String("fingerprint-strategy", "default", "Algorithm strategy to generate company fingerprints")
+		updateConfThreshold = flag.Int("update-confidence-threshold", 80, "Minimum confidence required to overwrite updated attributes")
+		persistStateFlag    = flag.Bool("persist-state", true, "Whether to persist incremental discovery state to disk")
 	)
 	flag.Parse()
 
@@ -204,11 +219,18 @@ func main() {
 		provider = llm.NewGeminiProvider("", *modelFlag)
 	case "deepseek":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" {
-			modelName = "deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
+			modelName = "deepseek/deepseek-chat"
 		}
 		resolvedModel = modelName
-		provider = llm.NewDeepSeekProvider("", modelName)
+		provider = llm.NewOpenRouterProvider("", modelName)
+	case "openrouter":
+		modelName := *modelFlag
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
+			modelName = "deepseek/deepseek-chat"
+		}
+		resolvedModel = modelName
+		provider = llm.NewOpenRouterProvider("", modelName)
 	default:
 		logger.Error("unsupported provider", "provider", *providerFlag)
 		os.Exit(1)
@@ -227,6 +249,20 @@ func main() {
 	cfg.MaximumQueries = *maxQueriesFlag
 	cfg.MaximumPages = *maxPagesFlag
 	cfg.MaximumRuntime = *maxRuntimeFlag
+
+	cfg.MaximumDuplicateRate = *maxDupRateFlag
+	cfg.MaximumEmptyPages = *maxEmptyPagesFlag
+	cfg.MinimumCompaniesPerPage = *minCompPerPageFlag
+	cfg.MaximumPagesPerQuery = *maxPagesPerQueryFlag
+	cfg.MinimumPagesPerQuery = *minPagesPerQueryFlag
+	cfg.SearchBudgetStrategy = *budgetStrategyFlag
+
+	cfg.IncrementalDiscoveryEnabled = *incrementalFlag
+	cfg.CompanyStaleAfter = *staleAfterFlag
+	cfg.FingerprintStrategy = *fingerprintStrategy
+	cfg.UpdateConfidenceThreshold = *updateConfThreshold
+	cfg.PersistDiscoveryState = *persistStateFlag
+	cfg.OutputGraphPath = *outputFlag
 
 	// --- Run Engine ---
 	logger.Info("discovery_engine_starting", "provider", *providerFlag, "model", resolvedModel)
@@ -319,6 +355,26 @@ func printSummary(result *discovery.Result, outputPath string) {
 		fmt.Printf("    Adaptive Companies Found: %d\n", m.AdaptiveCompaniesFound)
 		fmt.Printf("    Adaptive Posts Found:    %d\n", m.AdaptivePostsFound)
 	}
+
+	fmt.Printf("\n  Search Coverage Summary:\n")
+	fmt.Printf("    Queries Executed:       %d\n", m.SearchQueriesExecuted)
+	fmt.Printf("    Pages Skipped:          %d\n", m.PagesSkipped)
+	fmt.Printf("    Pages Saved:            %d\n", m.PagesSaved)
+	fmt.Printf("    Avg Companies/Page:     %.2f\n", m.AverageCompaniesPerPage)
+	fmt.Printf("    Duplicate Rate:         %.1f%%\n", m.DuplicateRate*100.0)
+	fmt.Printf("    Coverage Efficiency:    %.2f new companies/page\n", m.CoverageEfficiency)
+	fmt.Printf("    Search Budget Used:     %d pages\n", m.SearchBudgetUsed)
+	fmt.Printf("    Search Budget Remaining: %d pages\n", m.SearchBudgetRemaining)
+
+	fmt.Printf("\n  Incremental Discovery Summary:\n")
+	fmt.Printf("    New Companies:          %d\n", m.NewCompanies)
+	fmt.Printf("    Updated Companies:      %d\n", m.UpdatedCompanies)
+	fmt.Printf("    Unchanged Companies:    %d\n", m.UnchangedCompanies)
+	fmt.Printf("    Stale Companies:        %d\n", m.StaleCompanies)
+	fmt.Printf("    Incremental Savings:    %.1f%%\n", m.IncrementalSavings*100.0)
+	fmt.Printf("    Companies Skipped:      %d\n", m.CompaniesSkipped)
+	fmt.Printf("    Graph Updates (Deltas): %d\n", m.GraphUpdates)
+	fmt.Printf("    Discovery State Size:   %d companies cached\n", m.DiscoveryStateSize)
 
 	fmt.Printf("\n  Graph Saved:              %s\n", outputPath)
 	fmt.Printf("  Total Duration:           %s\n", m.TotalDuration.Round(time.Millisecond))

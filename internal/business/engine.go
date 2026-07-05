@@ -97,11 +97,17 @@ func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSes
 	if err != nil {
 		return nil, err
 	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 
 	// 4. Run Reasoning.
 	reasoningRes, err := e.runReasoning(ctx, extractorResults, rankedPages, bContext)
 	if err != nil {
 		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 
 	// 5. Build Graph.

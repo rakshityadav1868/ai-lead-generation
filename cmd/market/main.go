@@ -70,10 +70,16 @@ func main() {
 		provider = llm.NewGeminiProvider("", *modelFlag)
 	case "deepseek":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" {
-			modelName = "deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
+			modelName = "deepseek/deepseek-chat"
 		}
-		provider = llm.NewDeepSeekProvider("", modelName)
+		provider = llm.NewOpenRouterProvider("", modelName)
+	case "openrouter":
+		modelName := *modelFlag
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
+			modelName = "deepseek/deepseek-chat"
+		}
+		provider = llm.NewOpenRouterProvider("", modelName)
 	default:
 		logger.Error("unsupported provider", "provider", *providerFlag)
 		os.Exit(1)

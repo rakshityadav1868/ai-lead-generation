@@ -29,6 +29,22 @@ type Config struct {
 	MaximumQueries             int
 	MaximumPages               int
 	MaximumRuntime             time.Duration
+
+	// Better Search Coverage Engine Configuration
+	MaximumDuplicateRate    float64
+	MaximumEmptyPages       int
+	MinimumCompaniesPerPage float64
+	MaximumPagesPerQuery    int
+	MinimumPagesPerQuery    int
+	SearchBudgetStrategy    string
+
+	// Incremental Discovery Configuration
+	IncrementalDiscoveryEnabled bool
+	CompanyStaleAfter           time.Duration
+	FingerprintStrategy         string
+	UpdateConfidenceThreshold   int
+	PersistDiscoveryState       bool
+	OutputGraphPath             string
 }
 
 func DefaultConfig(provider llm.Provider) Config {
@@ -60,5 +76,21 @@ func DefaultConfig(provider llm.Provider) Config {
 		MaximumQueries:             100,
 		MaximumPages:               5,
 		MaximumRuntime:             10 * time.Minute,
+
+		// Better Search Coverage Engine defaults
+		MaximumDuplicateRate:    0.70,
+		MaximumEmptyPages:       3,
+		MinimumCompaniesPerPage: 1.0,
+		MaximumPagesPerQuery:    10,
+		MinimumPagesPerQuery:    1,
+		SearchBudgetStrategy:    "coverage-first",
+
+		// Incremental defaults
+		IncrementalDiscoveryEnabled: true,
+		CompanyStaleAfter:           30 * 24 * time.Hour,
+		FingerprintStrategy:         "default",
+		UpdateConfidenceThreshold:   80,
+		PersistDiscoveryState:       true,
+		OutputGraphPath:             "discovery-graph.json",
 	}
 }
