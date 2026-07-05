@@ -37,6 +37,15 @@ func main() {
 		debugBrowserFlag = flag.Bool("debug-browser", false, "Enable browser debugging mode dumping page HTML")
 		headlessFlag     = flag.Bool("headless", false, "Run Chrome in headless mode (default: false — recommended)")
 		debugSessionFlag = flag.Bool("debug-session", false, "Print browser session debug diagnostics and exit without running GTM discovery")
+		workersFlag      = flag.Int("workers", 10, "Number of concurrent workers for discovery (default: 10, min: 1, max: 25)")
+
+		// Adaptive flags
+		adaptiveFlag     = flag.Bool("adaptive", true, "Enable Adaptive Discovery Engine")
+		maxAdaptiveFlag  = flag.Int("max-adaptive-iter", 3, "Max iterations for Adaptive Discovery")
+		minNewCompFlag   = flag.Int("min-new-companies", 10, "Minimum new companies required to continue adaptive discovery")
+		maxQueriesFlag   = flag.Int("max-queries", 100, "Maximum cumulative queries allowed across iterations")
+		maxPagesFlag     = flag.Int("max-pages", 5, "Maximum pages searched per query")
+		maxRuntimeFlag   = flag.Duration("max-runtime", 10*time.Minute, "Maximum runtime allowed for adaptive discovery")
 	)
 	flag.Parse()
 
@@ -210,6 +219,14 @@ func main() {
 	cfg.MaxCompanies = *maxCompFlag
 	cfg.ModelName = resolvedModel
 	cfg.DebugBrowser = *debugBrowserFlag
+	cfg.WorkerCount = *workersFlag
+
+	cfg.AdaptiveDiscoveryEnabled = *adaptiveFlag
+	cfg.MaxAdaptiveIterations = *maxAdaptiveFlag
+	cfg.MinimumNewCompanies = *minNewCompFlag
+	cfg.MaximumQueries = *maxQueriesFlag
+	cfg.MaximumPages = *maxPagesFlag
+	cfg.MaximumRuntime = *maxRuntimeFlag
 
 	// --- Run Engine ---
 	logger.Info("discovery_engine_starting", "provider", *providerFlag, "model", resolvedModel)
@@ -292,6 +309,16 @@ func printSummary(result *discovery.Result, outputPath string) {
 	fmt.Printf("    High (>=85):            %d\n", highConf)
 	fmt.Printf("    Medium (60-84):         %d\n", medConf)
 	fmt.Printf("    Low (<60):              %d\n", lowConf)
+
+	if m.DiscoveryIterations > 0 {
+		fmt.Printf("\n  Adaptive Discovery Summary:\n")
+		fmt.Printf("    Iterations Run:         %d\n", m.DiscoveryIterations)
+		fmt.Printf("    New Companies/Iter:     %v\n", m.NewCompaniesPerIteration)
+		fmt.Printf("    Planner Efficiency:     %.2f (companies/query)\n", m.PlannerEfficiency)
+		fmt.Printf("    Adaptive Queries Gen:   %d\n", m.AdaptiveQueriesGenerated)
+		fmt.Printf("    Adaptive Companies Found: %d\n", m.AdaptiveCompaniesFound)
+		fmt.Printf("    Adaptive Posts Found:    %d\n", m.AdaptivePostsFound)
+	}
 
 	fmt.Printf("\n  Graph Saved:              %s\n", outputPath)
 	fmt.Printf("  Total Duration:           %s\n", m.TotalDuration.Round(time.Millisecond))

@@ -189,6 +189,32 @@ type PipelineMetrics struct {
 	ParentQuery     string `json:"parent_query,omitempty"`
 	ExpansionType   string `json:"expansion_type,omitempty"`
 	PlannerCategory string `json:"planner_category,omitempty"`
+
+	// Performance Timing Metrics
+	PlannerDuration        time.Duration `json:"planner_duration"`
+	QueryExpansionDuration time.Duration `json:"query_expansion_duration"`
+	SearchDuration         time.Duration `json:"search_duration"`
+	ParsingDuration        time.Duration `json:"parsing_duration"`
+	MergeDuration          time.Duration `json:"merge_duration"`
+	QualificationDuration  time.Duration `json:"qualification_duration"`
+
+	AverageQueryTime         time.Duration  `json:"average_query_time"`
+	SlowestQuery             string         `json:"slowest_query"`
+	SlowestQueryTime         time.Duration  `json:"slowest_query_time"`
+	FastestQuery             string         `json:"fastest_query"`
+	FastestQueryTime         time.Duration  `json:"fastest_query_time"`
+	NumConcurrentWorkers     int            `json:"num_concurrent_workers"`
+	QueriesProcessedByWorker map[string]int `json:"queries_processed_by_worker"`
+	AverageCompanyExtract    time.Duration  `json:"average_company_extract"`
+	AverageCrawlTime         time.Duration  `json:"average_crawl_time"`
+
+	// Adaptive metrics
+	DiscoveryIterations      int     `json:"discovery_iterations"`
+	NewCompaniesPerIteration []int   `json:"new_companies_per_iteration"`
+	PlannerEfficiency        float64 `json:"planner_efficiency"`
+	AdaptiveQueriesGenerated int     `json:"adaptive_queries_generated"`
+	AdaptiveCompaniesFound   int     `json:"adaptive_companies_found"`
+	AdaptivePostsFound       int     `json:"adaptive_posts_found"`
 }
 
 type JournalEntry struct {
@@ -205,4 +231,11 @@ type JournalEntry struct {
 	Reasoning        string            `json:"reasoning"`
 	NeedsResearch    bool              `json:"needs_research"`
 	GraphNodeID      string            `json:"graph_node_id"`
+
+	// Qualification Engine Fields
+	QualificationScore int      `json:"qualification_score,omitempty"`
+	Decision           string   `json:"decision,omitempty"`
+	BuyingSignals      []string `json:"buying_signals,omitempty"`
+	NegativeSignals    []string `json:"negative_signals,omitempty"`
+	NeedsHumanReview   bool     `json:"needs_human_review,omitempty"`
 }

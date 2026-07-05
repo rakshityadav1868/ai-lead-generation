@@ -23,7 +23,8 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/normalizer"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/planner"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/prioritization"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/adaptive"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
@@ -53,6 +54,14 @@ type PipelineMetrics struct {
 	UniqueDiscoveryCategories int     `json:"unique_discovery_categories"`
 	CoverageDiversityScore    float64 `json:"coverage_diversity_score"`
 	AverageConfidence         float64 `json:"average_confidence"`
+
+	// Adaptive metrics
+	DiscoveryIterations      int     `json:"discovery_iterations"`
+	NewCompaniesPerIteration []int   `json:"new_companies_per_iteration"`
+	PlannerEfficiency        float64 `json:"planner_efficiency"`
+	AdaptiveQueriesGenerated int     `json:"adaptive_queries_generated"`
+	AdaptiveCompaniesFound   int     `json:"adaptive_companies_found"`
+	AdaptivePostsFound       int     `json:"adaptive_posts_found"`
 }
 
 type Result struct {
@@ -68,10 +77,10 @@ type Engine struct {
 	searchEngine     *lsearch.LinkedInSearchEngine
 	companyCollector *collector.CompanyCollector
 	postCollector    *collector.PostCollector
-	signalExtractor  *extractor.SignalExtractor
-	prioritizer      *prioritization.Prioritizer
-	logger           *slog.Logger
-	resume           bool
+	signalExtractor     *extractor.SignalExtractor
+	qualificationEngine *qualification.LeadQualificationEngine
+	logger              *slog.Logger
+	resume              bool
 }
 
 func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) *Engine {
@@ -86,10 +95,10 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 		searchEngine:     lsearch.New(nav, cfg.DebugBrowser),
 		companyCollector: collector.NewCompanyCollector(nav, cfg.DebugBrowser),
 		postCollector:    collector.NewPostCollector(nav, cfg.DebugBrowser),
-		signalExtractor:  extractor.New(cfg.LLMProvider),
-		prioritizer:      prioritization.New(cfg.LLMProvider),
-		logger:           logger,
-		resume:           resume,
+		signalExtractor:     extractor.New(cfg.LLMProvider),
+		qualificationEngine: qualification.New(cfg.LLMProvider),
+		logger:              logger,
+		resume:              resume,
 	}
 }
 
@@ -241,66 +250,6 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	}
 
 	if len(discoveredURLs) == 0 && len(rawPages) == 0 {
-		e.logger.Info("Starting Concurrent 8-Tab Search & Collect")
-		searchStart := time.Now()
-
-		var discoveredMu sync.Mutex
-		var pagesMu sync.Mutex
-		var seenMu sync.Mutex
-		seenURLs := make(map[string]bool)
-
-		companyURLsChan := make(chan types.DiscoveredURL, 1000)
-		postURLsChan := make(chan types.DiscoveredURL, 1000)
-
-		// Spawn 8 browser tabs
-		// Company Search Tabs
-		compSearchTab1, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create company search tab 1: %w", err) }
-		defer compSearchTab1.Close()
-
-		compSearchTab2, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create company search tab 2: %w", err) }
-		defer compSearchTab2.Close()
-
-		// Company Collection Tabs
-		compCollectTab1, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create company collect tab 1: %w", err) }
-		defer compCollectTab1.Close()
-
-		compCollectTab2, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create company collect tab 2: %w", err) }
-		defer compCollectTab2.Close()
-
-		// Post Search Tabs
-		postSearchTab1, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create post search tab 1: %w", err) }
-		defer postSearchTab1.Close()
-
-		postSearchTab2, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create post search tab 2: %w", err) }
-		defer postSearchTab2.Close()
-
-		// Post Collection Tabs
-		postCollectTab1, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create post collect tab 1: %w", err) }
-		defer postCollectTab1.Close()
-
-		postCollectTab2, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create post collect tab 2: %w", err) }
-		defer postCollectTab2.Close()
-
-		companySearchEngine1 := lsearch.New(navigator.New(compSearchTab1, e.cfg.Search), e.cfg.DebugBrowser)
-		companySearchEngine2 := lsearch.New(navigator.New(compSearchTab2, e.cfg.Search), e.cfg.DebugBrowser)
-
-		compCollector1 := collector.NewCompanyCollector(navigator.New(compCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
-		compCollector2 := collector.NewCompanyCollector(navigator.New(compCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
-
-		postSearchEngine1 := lsearch.New(navigator.New(postSearchTab1, e.cfg.Search), e.cfg.DebugBrowser)
-		postSearchEngine2 := lsearch.New(navigator.New(postSearchTab2, e.cfg.Search), e.cfg.DebugBrowser)
-
-		postCollector1 := collector.NewPostCollector(navigator.New(postCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
-		postCollector2 := collector.NewPostCollector(navigator.New(postCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
-
 		maxPages := plan.SearchBudget.MaxPagesPerQuery
 		if maxPages <= 0 {
 			maxPages = e.cfg.Search.MaxPages
@@ -308,250 +257,10 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 		if maxPages <= 0 {
 			maxPages = 5
 		}
-
-		var searchCompWg sync.WaitGroup
-		var searchPostWg sync.WaitGroup
-		var collectCompWg sync.WaitGroup
-		var collectPostWg sync.WaitGroup
-
-		processDiscoveredCompany := func(raw types.DiscoveredURL) {
-			norm := normalizer.NormalizeURL(raw.URL)
-			key := norm
-			if key == "" && raw.CompanyName != "" {
-				key = strings.ToLower(strings.TrimSpace(raw.CompanyName))
-			}
-			if key == "" {
-				return
-			}
-
-			seenMu.Lock()
-			isDuplicate := seenURLs[key]
-			if !isDuplicate {
-				seenURLs[key] = true
-			}
-			seenMu.Unlock()
-
-			discoveredMu.Lock()
-			discoveredURLs = append(discoveredURLs, raw)
-			discoveredMu.Unlock()
-
-			if !isDuplicate {
-				companyURLsChan <- raw
-			}
-		}
-
-		processDiscoveredPost := func(raw types.DiscoveredURL) {
-			norm := normalizer.NormalizeURL(raw.URL)
-			key := norm
-			if key == "" {
-				return
-			}
-
-			seenMu.Lock()
-			isDuplicate := seenURLs[key]
-			if !isDuplicate {
-				seenURLs[key] = true
-			}
-			seenMu.Unlock()
-
-			discoveredMu.Lock()
-			discoveredURLs = append(discoveredURLs, raw)
-			discoveredMu.Unlock()
-
-			if !isDuplicate {
-				postURLsChan <- raw
-			}
-		}
-
-		// Start Search workers
-		searchCompWg.Add(2)
-		go func() {
-			defer searchCompWg.Done()
-			for idx, cQuery := range plan.CompanyQueries {
-				if idx%2 != 0 { continue }
-				e.logger.Info("Searching LinkedIn Companies (Tab 1)", "query", cQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(plan.CompanyQueries)))
-				res, sErr := companySearchEngine1.Search(ctx, cQuery.Query, types.SearchTypeCompany, maxPages)
-				if sErr != nil {
-					e.logger.Error("company_search_failed", "query", cQuery.Query, "error", sErr)
-					continue
-				}
-				for _, r := range res {
-					r.ParentQuery = cQuery.ParentQuery
-					r.ExpansionType = cQuery.ExpansionType
-					r.PlannerCategory = cQuery.PlannerCategory
-					processDiscoveredCompany(r)
-				}
-				discoveredMu.Lock()
-				metrics.PagesCrawled++
-				discoveredMu.Unlock()
-			}
-		}()
-
-		go func() {
-			defer searchCompWg.Done()
-			for idx, cQuery := range plan.CompanyQueries {
-				if idx%2 == 0 { continue }
-				e.logger.Info("Searching LinkedIn Companies (Tab 2)", "query", cQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(plan.CompanyQueries)))
-				res, sErr := companySearchEngine2.Search(ctx, cQuery.Query, types.SearchTypeCompany, maxPages)
-				if sErr != nil {
-					e.logger.Error("company_search_failed", "query", cQuery.Query, "error", sErr)
-					continue
-				}
-				for _, r := range res {
-					r.ParentQuery = cQuery.ParentQuery
-					r.ExpansionType = cQuery.ExpansionType
-					r.PlannerCategory = cQuery.PlannerCategory
-					processDiscoveredCompany(r)
-				}
-				discoveredMu.Lock()
-				metrics.PagesCrawled++
-				discoveredMu.Unlock()
-			}
-		}()
-
-		searchPostWg.Add(2)
-		go func() {
-			defer searchPostWg.Done()
-			for idx, pQuery := range plan.PostQueries {
-				if idx%2 != 0 { continue }
-				e.logger.Info("Searching LinkedIn Posts (Tab 1)", "query", pQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(plan.PostQueries)))
-				res, sErr := postSearchEngine1.Search(ctx, pQuery.Query, types.SearchTypePost, maxPages)
-				if sErr != nil {
-					e.logger.Error("post_search_failed", "query", pQuery.Query, "error", sErr)
-					continue
-				}
-				for _, r := range res {
-					r.ParentQuery = pQuery.ParentQuery
-					r.ExpansionType = pQuery.ExpansionType
-					r.PlannerCategory = pQuery.PlannerCategory
-					processDiscoveredPost(r)
-				}
-				discoveredMu.Lock()
-				metrics.PagesCrawled++
-				discoveredMu.Unlock()
-			}
-		}()
-
-		go func() {
-			defer searchPostWg.Done()
-			for idx, pQuery := range plan.PostQueries {
-				if idx%2 == 0 { continue }
-				e.logger.Info("Searching LinkedIn Posts (Tab 2)", "query", pQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(plan.PostQueries)))
-				res, sErr := postSearchEngine2.Search(ctx, pQuery.Query, types.SearchTypePost, maxPages)
-				if sErr != nil {
-					e.logger.Error("post_search_failed", "query", pQuery.Query, "error", sErr)
-					continue
-				}
-				for _, r := range res {
-					r.ParentQuery = pQuery.ParentQuery
-					r.ExpansionType = pQuery.ExpansionType
-					r.PlannerCategory = pQuery.PlannerCategory
-					processDiscoveredPost(r)
-				}
-				discoveredMu.Lock()
-				metrics.PagesCrawled++
-				discoveredMu.Unlock()
-			}
-		}()
-
-		// Start Collection workers
-		collectCompWg.Add(2)
-		go func() {
-			defer collectCompWg.Done()
-			for urlTarget := range companyURLsChan {
-				e.logger.Info("Collecting Company (Tab 1)", "url", urlTarget.URL)
-				page, cErr := compCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-				if cErr != nil {
-					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
-					continue
-				}
-				page.ParentQuery = urlTarget.ParentQuery
-				page.ExpansionType = urlTarget.ExpansionType
-				page.PlannerCategory = urlTarget.PlannerCategory
-				pagesMu.Lock()
-				rawPages = append(rawPages, *page)
-				metrics.CompaniesCollected++
-				pagesMu.Unlock()
-			}
-		}()
-
-		go func() {
-			defer collectCompWg.Done()
-			for urlTarget := range companyURLsChan {
-				e.logger.Info("Collecting Company (Tab 2)", "url", urlTarget.URL)
-				page, cErr := compCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-				if cErr != nil {
-					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
-					continue
-				}
-				page.ParentQuery = urlTarget.ParentQuery
-				page.ExpansionType = urlTarget.ExpansionType
-				page.PlannerCategory = urlTarget.PlannerCategory
-				pagesMu.Lock()
-				rawPages = append(rawPages, *page)
-				metrics.CompaniesCollected++
-				pagesMu.Unlock()
-			}
-		}()
-
-		collectPostWg.Add(2)
-		go func() {
-			defer collectPostWg.Done()
-			for urlTarget := range postURLsChan {
-				e.logger.Info("Collecting Post (Tab 1)", "url", urlTarget.URL)
-				page, pErr := postCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-				if pErr != nil {
-					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
-					continue
-				}
-				page.ParentQuery = urlTarget.ParentQuery
-				page.ExpansionType = urlTarget.ExpansionType
-				page.PlannerCategory = urlTarget.PlannerCategory
-				pagesMu.Lock()
-				rawPages = append(rawPages, *page)
-				metrics.PostsCollected++
-				pagesMu.Unlock()
-			}
-		}()
-
-		go func() {
-			defer collectPostWg.Done()
-			for urlTarget := range postURLsChan {
-				e.logger.Info("Collecting Post (Tab 2)", "url", urlTarget.URL)
-				page, pErr := postCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-				if pErr != nil {
-					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
-					continue
-				}
-				page.ParentQuery = urlTarget.ParentQuery
-				page.ExpansionType = urlTarget.ExpansionType
-				page.PlannerCategory = urlTarget.PlannerCategory
-				pagesMu.Lock()
-				rawPages = append(rawPages, *page)
-				metrics.PostsCollected++
-				pagesMu.Unlock()
-			}
-		}()
-
-		// Close channels when searches finish
-		go func() {
-			searchCompWg.Wait()
-			close(companyURLsChan)
-		}()
-
-		go func() {
-			searchPostWg.Wait()
-			close(postURLsChan)
-		}()
-
-		// Wait for all to finish
-		searchCompWg.Wait()
-		searchPostWg.Wait()
-		collectCompWg.Wait()
-		collectPostWg.Wait()
-
-		if metrics.PagesCrawled > 0 {
-			metrics.AverageSearchTime = time.Since(searchStart) / time.Duration(metrics.PagesCrawled)
+		var err error
+		discoveredURLs, rawPages, err = e.executeSearchAndCollect(ctx, plan.CompanyQueries, plan.PostQueries, maxPages, metrics)
+		if err != nil {
+			return nil, err
 		}
 
 		for _, u := range discoveredURLs {
@@ -615,136 +324,49 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	}
 	metrics.DuplicateURLsRemoved = duplicateCount
 
-	// --- Stage 4 & 5: Collectors (Resumable) ---
-	// rawPages and collectorPath are already declared and loaded above.
-
-	if len(rawPages) == 0 {
-		e.logger.Info("Starting Parallel 4-Tab Detail Collection (Resumed Search)")
-
-		// Spawn 4 browser tabs
-		compCollectTab1, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create company collect tab 1: %w", err) }
-		defer compCollectTab1.Close()
-
-		compCollectTab2, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create company collect tab 2: %w", err) }
-		defer compCollectTab2.Close()
-
-		postCollectTab1, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create post collect tab 1: %w", err) }
-		defer postCollectTab1.Close()
-
-		postCollectTab2, err := e.navigator.Browser().NewTab()
-		if err != nil { return nil, fmt.Errorf("failed to create post collect tab 2: %w", err) }
-		defer postCollectTab2.Close()
-
-		compCollector1 := collector.NewCompanyCollector(navigator.New(compCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
-		compCollector2 := collector.NewCompanyCollector(navigator.New(compCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
-
-		postCollector1 := collector.NewPostCollector(navigator.New(postCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
-		postCollector2 := collector.NewPostCollector(navigator.New(postCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
-
-		companyURLsChan := make(chan types.DiscoveredURL, 1000)
-		postURLsChan := make(chan types.DiscoveredURL, 1000)
-
-		var pagesMu sync.Mutex
-		var collectCompWg sync.WaitGroup
-		var collectPostWg sync.WaitGroup
-
-		// Start Collection workers
-		collectCompWg.Add(2)
-		go func() {
-			defer collectCompWg.Done()
-			for urlTarget := range companyURLsChan {
-				e.logger.Info("Collecting Company (Tab 1)", "url", urlTarget.URL)
-				page, cErr := compCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-				if cErr != nil {
-					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
-					continue
-				}
-				page.ParentQuery = urlTarget.ParentQuery
-				page.ExpansionType = urlTarget.ExpansionType
-				page.PlannerCategory = urlTarget.PlannerCategory
-				pagesMu.Lock()
-				rawPages = append(rawPages, *page)
-				metrics.CompaniesCollected++
-				pagesMu.Unlock()
-			}
-		}()
-
-		go func() {
-			defer collectCompWg.Done()
-			for urlTarget := range companyURLsChan {
-				e.logger.Info("Collecting Company (Tab 2)", "url", urlTarget.URL)
-				page, cErr := compCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-				if cErr != nil {
-					e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
-					continue
-				}
-				page.ParentQuery = urlTarget.ParentQuery
-				page.ExpansionType = urlTarget.ExpansionType
-				page.PlannerCategory = urlTarget.PlannerCategory
-				pagesMu.Lock()
-				rawPages = append(rawPages, *page)
-				metrics.CompaniesCollected++
-				pagesMu.Unlock()
-			}
-		}()
-
-		collectPostWg.Add(2)
-		go func() {
-			defer collectPostWg.Done()
-			for urlTarget := range postURLsChan {
-				e.logger.Info("Collecting Post (Tab 1)", "url", urlTarget.URL)
-				page, pErr := postCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-				if pErr != nil {
-					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
-					continue
-				}
-				page.ParentQuery = urlTarget.ParentQuery
-				page.ExpansionType = urlTarget.ExpansionType
-				page.PlannerCategory = urlTarget.PlannerCategory
-				pagesMu.Lock()
-				rawPages = append(rawPages, *page)
-				metrics.PostsCollected++
-				pagesMu.Unlock()
-			}
-		}()
-
-		go func() {
-			defer collectPostWg.Done()
-			for urlTarget := range postURLsChan {
-				e.logger.Info("Collecting Post (Tab 2)", "url", urlTarget.URL)
-				page, pErr := postCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
-				if pErr != nil {
-					e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
-					continue
-				}
-				page.ParentQuery = urlTarget.ParentQuery
-				page.ExpansionType = urlTarget.ExpansionType
-				page.PlannerCategory = urlTarget.PlannerCategory
-				pagesMu.Lock()
-				rawPages = append(rawPages, *page)
-				metrics.PostsCollected++
-				pagesMu.Unlock()
-			}
-		}()
-
-		// Feed the channels and close them
+	// --- Stage 4 & 5: Detail Collection (Resumable path) ---
+	if len(rawPages) == 0 && len(discoveredURLs) > 0 {
+		e.logger.Info("Starting Detail Collection for Resumed Search")
+		companyURLs := make([]types.DiscoveredURL, 0)
+		postURLs := make([]types.DiscoveredURL, 0)
 		for _, item := range normalizedURLsMap {
 			if item.Type == "company" {
-				companyURLsChan <- item
+				companyURLs = append(companyURLs, item)
 			} else {
-				postURLsChan <- item
+				postURLs = append(postURLs, item)
 			}
 		}
-		close(companyURLsChan)
-		close(postURLsChan)
 
-		// Wait for collection to finish
-		collectCompWg.Wait()
-		collectPostWg.Wait()
+		compTab, _ := e.navigator.Browser().NewTab()
+		defer compTab.Close()
+		postTab, _ := e.navigator.Browser().NewTab()
+		defer postTab.Close()
 
+		compCollector := collector.NewCompanyCollector(navigator.New(compTab, e.cfg.Search), e.cfg.DebugBrowser)
+		postCollector := collector.NewPostCollector(navigator.New(postTab, e.cfg.Search), e.cfg.DebugBrowser)
+
+		for _, item := range companyURLs {
+			e.logger.Info("Collecting Company (Resume)", "url", item.URL)
+			page, cErr := compCollector.Collect(ctx, item.URL, item.SourceQuery)
+			if cErr == nil {
+				page.ParentQuery = item.ParentQuery
+				page.ExpansionType = item.ExpansionType
+				page.PlannerCategory = item.PlannerCategory
+				rawPages = append(rawPages, *page)
+				metrics.CompaniesCollected++
+			}
+		}
+		for _, item := range postURLs {
+			e.logger.Info("Collecting Post (Resume)", "url", item.URL)
+			page, pErr := postCollector.Collect(ctx, item.URL, item.SourceQuery)
+			if pErr == nil {
+				page.ParentQuery = item.ParentQuery
+				page.ExpansionType = item.ExpansionType
+				page.PlannerCategory = item.PlannerCategory
+				rawPages = append(rawPages, *page)
+				metrics.PostsCollected++
+			}
+		}
 		pagesBytes, _ := json.MarshalIndent(rawPages, "", "  ")
 		_ = os.WriteFile(collectorPath, pagesBytes, 0644)
 	}
@@ -764,99 +386,296 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	}
 
 	if len(mergedCandidates) == 0 {
-		var candidatesList []merge.CandidateCompany
+		mergedCandidates = parseAndMerge(rawPages)
+		mergeBytes, _ := json.MarshalIndent(mergedCandidates, "", "  ")
+		_ = os.WriteFile(mergePath, mergeBytes, 0644)
+	}
 
-		for _, page := range rawPages {
-			if page.Type == "company" {
-				entity := parser.ParseCompany(page)
-				nameClean := strings.ToLower(strings.TrimSpace(entity.Name))
-				if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
-					continue
-				}
-				candidatesList = append(candidatesList, merge.CandidateCompany{
-					Name:                entity.Name,
-					LinkedInURL:         entity.LinkedInURL,
-					Website:             entity.Website,
-					About:               entity.About,
-					Description:         entity.Description,
-					Industry:            entity.Industry,
-					EmployeeCount:       entity.Employees,
-					Followers:           entity.Followers,
-					Headquarters:        entity.Headquarters,
-					Founded:             entity.Founded,
-					CompanyType:         entity.CompanyType,
-					Specialities:        entity.Specialties,
-					WebsiteDomain:       cleanDomain(entity.Website),
-					ProfileCompleteness: "Low",
-					Evidences: []graph.Evidence{
-						{
-							PageURL:    entity.LinkedInURL,
-							PageType:   "company",
-							Snippet:    entity.About,
-							Confidence: 80,
-						},
-					},
-					DiscoverySources:      []string{"LinkedIn Company Search"},
-					DiscoveredFromQueries: []string{page.SourceQuery},
-					FirstSeen:             page.FetchedAt.Format(time.RFC3339),
-					LastSeen:              page.FetchedAt.Format(time.RFC3339),
-					LastUpdated:           page.FetchedAt.Format(time.RFC3339),
-					ParentQuery:           page.ParentQuery,
-					ExpansionType:         page.ExpansionType,
-					PlannerCategory:       page.PlannerCategory,
-				})
-			} else {
-				entity := parser.ParsePost(page)
-				pubCompany := entity.Company
-				if pubCompany == "" || strings.ToLower(pubCompany) == "unknown" {
-					pubCompany = entity.Publisher
-				}
-				nameClean := strings.ToLower(strings.TrimSpace(pubCompany))
-				if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
-					continue
-				}
+	// --- Stage 6.5: Adaptive Discovery Loop ---
+	var memory *adaptive.DiscoveryMemory
+	if e.cfg.AdaptiveDiscoveryEnabled {
+		e.logger.Info("Starting Adaptive Discovery Engine")
 
-				candidatesList = append(candidatesList, merge.CandidateCompany{
-					Name:                pubCompany,
-					LinkedInURL:         "",
-					Website:             "",
-					About:               "",
-					Description:         "",
-					Industry:            "Unknown",
-					EmployeeCount:       "Unknown",
-					Followers:           "Unknown",
-					Headquarters:        "Unknown",
-					Founded:             "Unknown",
-					CompanyType:         "Unknown",
-					Specialities:        nil,
-					WebsiteDomain:       "",
-					ProfileCompleteness: "Low",
-					Posts:               []parser.PostEntity{*entity},
-					Evidences: []graph.Evidence{
-						{
-							PageURL:    entity.URL,
-							PageType:   "post",
-							Snippet:    entity.PostText,
-							Confidence: 60,
-						},
-					},
-					DiscoverySources:      []string{"LinkedIn Post Search"},
-					DiscoveredFromQueries: []string{page.SourceQuery},
-					FirstSeen:             page.FetchedAt.Format(time.RFC3339),
-					LastSeen:              page.FetchedAt.Format(time.RFC3339),
-					LastUpdated:           page.FetchedAt.Format(time.RFC3339),
-					ParentQuery:           page.ParentQuery,
-					ExpansionType:         page.ExpansionType,
-					PlannerCategory:       page.PlannerCategory,
-				})
+		if e.resume {
+			if loadedMem, err := adaptive.LoadMemoryFromFile(filepath.Join(checkpointDir, "adaptive_memory.json")); err == nil {
+				memory = loadedMem
+				e.logger.Info("resumed_adaptive_memory_from_checkpoint", "iterations", memory.CompletedIterations)
 			}
 		}
 
-		e.logger.Info("merging_and_deduplicating_companies", "count", len(candidatesList))
-		mergedCandidates = merge.Merge(candidatesList)
+		if memory == nil {
+			memory = adaptive.NewDiscoveryMemory()
+			memory.CompletedIterations = 0
 
-		mergeBytes, _ := json.MarshalIndent(mergedCandidates, "", "  ")
-		_ = ioutil.WriteFile(mergePath, mergeBytes, 0644)
+			// Populate memory with initial run info
+			for _, q := range plan.CompanyQueries {
+				memory.PlannerQueries = append(memory.PlannerQueries, q.Query)
+				memory.ExpandedQueries = append(memory.ExpandedQueries, q.Query)
+				memory.SearchedQueries = append(memory.SearchedQueries, q.Query)
+				if q.Category != "" && !contains(memory.SearchedCategories, q.Category) {
+					memory.SearchedCategories = append(memory.SearchedCategories, q.Category)
+				}
+			}
+			for _, q := range plan.PostQueries {
+				memory.PlannerQueries = append(memory.PlannerQueries, q.Query)
+				memory.ExpandedQueries = append(memory.ExpandedQueries, q.Query)
+				memory.SearchedQueries = append(memory.SearchedQueries, q.Query)
+				if q.Category != "" && !contains(memory.SearchedCategories, q.Category) {
+					memory.SearchedCategories = append(memory.SearchedCategories, q.Category)
+				}
+			}
+		}
+
+		// Update discovered companies list
+		memory.DiscoveredCompanies = nil
+		memory.DiscoveredURLs = nil
+		for _, c := range mergedCandidates {
+			memory.DiscoveredCompanies = append(memory.DiscoveredCompanies, c.Name)
+			if c.LinkedInURL != "" {
+				memory.DiscoveredURLs = append(memory.DiscoveredURLs, c.LinkedInURL)
+			}
+		}
+
+		// Initial coverage analysis
+		analyzer := adaptive.NewCoverageAnalyzer()
+		coverage := analyzer.Analyze(mergedCandidates, plan)
+
+		// Set initial metrics
+		metrics.DiscoveryIterations = memory.CompletedIterations
+		metrics.NewCompaniesPerIteration = []int{len(mergedCandidates)}
+
+		// Build page URL to source query map
+		pageQueryMap := make(map[string]string)
+		for _, page := range rawPages {
+			pageQueryMap[strings.ToLower(strings.TrimSpace(page.URL))] = page.SourceQuery
+		}
+
+		// Set initial queries metrics
+		for _, q := range memory.SearchedQueries {
+			compsFound := 0
+			postsFound := 0
+			for _, c := range mergedCandidates {
+				if contains(c.DiscoveredFromQueries, q) {
+					compsFound++
+				}
+				for _, post := range c.Posts {
+					if pageQueryMap[strings.ToLower(strings.TrimSpace(post.URL))] == q {
+						postsFound++
+					}
+				}
+			}
+			memory.QueryMetrics[q] = adaptive.QueryEffectiveness{
+				Query:          q,
+				CompaniesFound: compsFound,
+				PostsFound:     postsFound,
+			}
+			if compsFound == 0 && postsFound == 0 && !contains(memory.FailedQueries, q) {
+				memory.FailedQueries = append(memory.FailedQueries, q)
+			}
+		}
+
+		adaptivePlanner := adaptive.NewAdaptivePlanner(e.cfg.LLMProvider)
+		expansionEngine := expansion.NewEngine(
+			e.cfg.LLMProvider,
+			e.cfg.MaxTotalCompanyQueries,
+			e.cfg.MaxTotalPostQueries,
+			e.cfg.MinConfidenceThreshold,
+			e.cfg.MaxDiversityConcentration,
+		)
+
+		previousCompanyCount := len(mergedCandidates)
+
+		for memory.CompletedIterations < e.cfg.MaxAdaptiveIterations {
+			iterationNum := memory.CompletedIterations + 1
+
+			// 1. Check Stop Conditions
+			if len(memory.SearchedQueries) >= e.cfg.MaximumQueries {
+				e.logger.Info("Stop condition met: Maximum queries limit reached", "searched", len(memory.SearchedQueries), "limit", e.cfg.MaximumQueries)
+				break
+			}
+			if time.Since(pipelineStart) >= e.cfg.MaximumRuntime {
+				e.logger.Info("Stop condition met: Maximum runtime limit reached", "duration", time.Since(pipelineStart), "limit", e.cfg.MaximumRuntime)
+				break
+			}
+
+			e.logger.Info(fmt.Sprintf("Iteration %d starting...", iterationNum))
+
+			// 2. Generate Adaptive Strategy
+			adaptivePlan, err := adaptivePlanner.Plan(ctx, marketGraph, businessGraph, plan, coverage, memory)
+			if err != nil {
+				e.logger.Error("adaptive_planning_failed_stopping_loop", "error", err)
+				break
+			}
+
+			if len(adaptivePlan.CompanyQueries) == 0 && len(adaptivePlan.PostQueries) == 0 {
+				e.logger.Info("Stop condition met: Adaptive planner generated 0 new queries")
+				break
+			}
+
+			metrics.AdaptiveQueriesGenerated += len(adaptivePlan.CompanyQueries) + len(adaptivePlan.PostQueries)
+
+			// 3. Expand Queries
+			expAdaptivePlan, _, err := expansionEngine.Expand(ctx, adaptivePlan)
+			if err != nil {
+				e.logger.Error("adaptive_expansion_failed_stopping_loop", "error", err)
+				break
+			}
+
+			// 4. Filter searched/duplicate queries
+			var nextCompanyQueries []types.QueryStrategy
+			for _, cq := range expAdaptivePlan.CompanyQueries {
+				if !contains(memory.SearchedQueries, cq.Query) {
+					nextCompanyQueries = append(nextCompanyQueries, cq)
+					memory.ExpandedQueries = append(memory.ExpandedQueries, cq.Query)
+				}
+			}
+			var nextPostQueries []types.QueryStrategy
+			for _, pq := range expAdaptivePlan.PostQueries {
+				if !contains(memory.SearchedQueries, pq.Query) {
+					nextPostQueries = append(nextPostQueries, pq)
+					memory.ExpandedQueries = append(memory.ExpandedQueries, pq.Query)
+				}
+			}
+
+			if len(nextCompanyQueries) == 0 && len(nextPostQueries) == 0 {
+				e.logger.Info("Stop condition met: All generated queries were already searched")
+				break
+			}
+
+			// 5. Run Search & Collect
+			newURLs, newPages, err := e.executeSearchAndCollect(ctx, nextCompanyQueries, nextPostQueries, e.cfg.MaximumPages, metrics)
+			if err != nil {
+				e.logger.Error("adaptive_search_collect_failed_stopping_loop", "error", err)
+				break
+			}
+
+			for _, u := range newURLs {
+				if u.Type == "company" {
+					metrics.CompaniesFound++
+					metrics.AdaptiveCompaniesFound++
+				} else {
+					metrics.PostsFound++
+					metrics.AdaptivePostsFound++
+				}
+			}
+
+			rawPages = append(rawPages, newPages...)
+			discoveredURLs = append(discoveredURLs, newURLs...)
+
+			// Register searched queries in memory
+			for _, cq := range nextCompanyQueries {
+				memory.SearchedQueries = append(memory.SearchedQueries, cq.Query)
+				if cq.Category != "" && !contains(memory.SearchedCategories, cq.Category) {
+					memory.SearchedCategories = append(memory.SearchedCategories, cq.Category)
+				}
+			}
+			for _, pq := range nextPostQueries {
+				memory.SearchedQueries = append(memory.SearchedQueries, pq.Query)
+				if pq.Category != "" && !contains(memory.SearchedCategories, pq.Category) {
+					memory.SearchedCategories = append(memory.SearchedCategories, pq.Category)
+				}
+			}
+
+			// 6. Merge Results
+			mergedCandidates = parseAndMerge(rawPages)
+
+			// Rebuild page query map
+			for _, page := range rawPages {
+				pageQueryMap[strings.ToLower(strings.TrimSpace(page.URL))] = page.SourceQuery
+			}
+
+			newCompanyCount := len(mergedCandidates) - previousCompanyCount
+
+			e.logger.Info(fmt.Sprintf("Iteration %d complete: Companies Found: %d | New Companies: %d", iterationNum, len(mergedCandidates), newCompanyCount))
+
+			memory.CompletedIterations = iterationNum
+			metrics.DiscoveryIterations = iterationNum
+			metrics.NewCompaniesPerIteration = append(metrics.NewCompaniesPerIteration, newCompanyCount)
+
+			// Update query metrics and failed queries
+			for _, cq := range nextCompanyQueries {
+				compsFound := 0
+				postsFound := 0
+				for _, c := range mergedCandidates {
+					if contains(c.DiscoveredFromQueries, cq.Query) {
+						compsFound++
+					}
+					for _, post := range c.Posts {
+						if pageQueryMap[strings.ToLower(strings.TrimSpace(post.URL))] == cq.Query {
+							postsFound++
+						}
+					}
+				}
+				memory.QueryMetrics[cq.Query] = adaptive.QueryEffectiveness{
+					Query:          cq.Query,
+					CompaniesFound: compsFound,
+					PostsFound:     postsFound,
+				}
+				if compsFound == 0 && postsFound == 0 && !contains(memory.FailedQueries, cq.Query) {
+					memory.FailedQueries = append(memory.FailedQueries, cq.Query)
+				}
+			}
+			for _, pq := range nextPostQueries {
+				compsFound := 0
+				postsFound := 0
+				for _, c := range mergedCandidates {
+					if contains(c.DiscoveredFromQueries, pq.Query) {
+						compsFound++
+					}
+					for _, post := range c.Posts {
+						if pageQueryMap[strings.ToLower(strings.TrimSpace(post.URL))] == pq.Query {
+							postsFound++
+						}
+					}
+				}
+				memory.QueryMetrics[pq.Query] = adaptive.QueryEffectiveness{
+					Query:          pq.Query,
+					CompaniesFound: compsFound,
+					PostsFound:     postsFound,
+				}
+				if compsFound == 0 && postsFound == 0 && !contains(memory.FailedQueries, pq.Query) {
+					memory.FailedQueries = append(memory.FailedQueries, pq.Query)
+				}
+			}
+
+			memory.DiscoveredCompanies = nil
+			memory.DiscoveredURLs = nil
+			for _, c := range mergedCandidates {
+				memory.DiscoveredCompanies = append(memory.DiscoveredCompanies, c.Name)
+				if c.LinkedInURL != "" {
+					memory.DiscoveredURLs = append(memory.DiscoveredURLs, c.LinkedInURL)
+				}
+			}
+
+			// Value-based stop condition
+			if newCompanyCount < e.cfg.MinimumNewCompanies {
+				e.logger.Info("Stop condition met: Marginal yield (new companies discovered) below threshold", "new", newCompanyCount, "threshold", e.cfg.MinimumNewCompanies)
+				break
+			}
+
+			coverage = analyzer.Analyze(mergedCandidates, plan)
+			previousCompanyCount = len(mergedCandidates)
+
+			// Overwrite checkpoints
+			checkpointMergePath := filepath.Join(checkpointDir, "merge.json")
+			mergeBytes, _ := json.MarshalIndent(mergedCandidates, "", "  ")
+			_ = os.WriteFile(checkpointMergePath, mergeBytes, 0644)
+
+			checkpointCollectorPath := filepath.Join(checkpointDir, "collector.json")
+			pagesBytes, _ := json.MarshalIndent(rawPages, "", "  ")
+			_ = os.WriteFile(checkpointCollectorPath, pagesBytes, 0644)
+
+			checkpointSearchPath := filepath.Join(checkpointDir, "search.json")
+			urlsBytes, _ := json.MarshalIndent(discoveredURLs, "", "  ")
+			_ = os.WriteFile(checkpointSearchPath, urlsBytes, 0644)
+
+			_ = memory.SaveToFile(filepath.Join(checkpointDir, "adaptive_memory.json"))
+		}
+
+		totalQueries := len(memory.SearchedQueries)
+		if totalQueries > 0 {
+			metrics.PlannerEfficiency = float64(len(mergedCandidates)) / float64(totalQueries)
+		}
 	}
 
 	// --- Stage 7: Signal Extractor (Resumable) ---
@@ -996,22 +815,65 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 						"name", c.Name,
 					)
 
-					decision, pErr := e.prioritizer.Score(ctx, c, plan.VendorSummary)
+					var evs []qualification.Evidence
+					for _, ev := range c.Evidences {
+						evs = append(evs, qualification.Evidence{
+							PageURL:    ev.PageURL,
+							PageType:   ev.PageType,
+							Snippet:    ev.Snippet,
+							Confidence: ev.Confidence,
+						})
+					}
+					for _, post := range c.Posts {
+						evs = append(evs, qualification.Evidence{
+							PageURL:    post.URL,
+							PageType:   "post",
+							Snippet:    post.PostText,
+							Confidence: 70,
+						})
+					}
+
+					qInput := qualification.QualificationInput{
+						BusinessDescription: plan.VendorSummary,
+						ICP:                 plan.CustomerUnderstanding,
+						Company: qualification.CompanySummary{
+							Name:        c.Name,
+							LinkedInURL: c.LinkedInURL,
+							Website:     c.Website,
+							About:       c.About,
+							Description: c.Description,
+							Industry:    c.Industry,
+							Employees:   c.EmployeeCount,
+							Location:    c.Location,
+							Specialties: c.Specialities,
+						},
+						Evidence: evs,
+					}
+
+					decision, pErr := e.qualificationEngine.EvaluateCompany(ctx, qInput)
 					if pErr != nil {
-						e.logger.Error("prioritization_scoring_failed", "company", c.Name, "error", pErr)
-						decision = &prioritization.PriorityDecision{
-							Priority:      50,
-							Confidence:    50,
-							Reasoning:     "Prioritization evaluation failed.",
-							NeedsResearch: true,
+						e.logger.Error("qualification_evaluation_failed", "company", c.Name, "error", pErr)
+						decision = &qualification.QualificationResult{
+							Decision:           qualification.LowPriority,
+							Confidence:          50,
+							QualificationScore: 40,
+							Reasoning:           "Qualification evaluation failed.",
+							NeedsHumanReview:   true,
 						}
 					}
 
-					// Add prioritization fields directly to company signals/meta
-					c.Signals = append(c.Signals, fmt.Sprintf("[Priority] %d/100", decision.Priority))
+					// Add prioritization/qualification fields directly to company signals/meta
+					c.Signals = append(c.Signals, fmt.Sprintf("[Qualification Score] %d/100", decision.QualificationScore))
 					c.Signals = append(c.Signals, fmt.Sprintf("[Confidence] %d/100", decision.Confidence))
+					c.Signals = append(c.Signals, fmt.Sprintf("[Decision] %s", decision.Decision))
+					if len(decision.BuyingSignals) > 0 {
+						c.Signals = append(c.Signals, fmt.Sprintf("[Buying Signals] %s", strings.Join(decision.BuyingSignals, ", ")))
+					}
+					if len(decision.NegativeSignals) > 0 {
+						c.Signals = append(c.Signals, fmt.Sprintf("[Negative Signals] %s", strings.Join(decision.NegativeSignals, ", ")))
+					}
 					c.Signals = append(c.Signals, fmt.Sprintf("[Reasoning] %s", decision.Reasoning))
-					c.Signals = append(c.Signals, fmt.Sprintf("[Needs Research] %v", decision.NeedsResearch))
+					c.Signals = append(c.Signals, fmt.Sprintf("[Needs Human Review] %v", decision.NeedsHumanReview))
 
 					if c.ID == "" {
 						c.ID = merge.ResolveStableID(c)
@@ -1026,6 +888,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 						"headquarters": c.Headquarters,
 					}
 
+					legacyPriority := decision.QualificationScore
+					legacyNeedsResearch := decision.ShouldResearch()
+
 					journal := types.JournalEntry{
 						CompanyName:      c.Name,
 						LinkedInURL:      c.LinkedInURL,
@@ -1035,11 +900,18 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 						FetchedAt:        time.Now(),
 						ParsedMetadata:   parsedMeta,
 						ExtractedSignals: c.Signals,
-						Priority:         decision.Priority,
+						Priority:         legacyPriority,
 						Confidence:       decision.Confidence,
 						Reasoning:        decision.Reasoning,
-						NeedsResearch:    decision.NeedsResearch,
+						NeedsResearch:    legacyNeedsResearch,
 						GraphNodeID:      compNodeID,
+
+						// Qualification Engine fields
+						QualificationScore: decision.QualificationScore,
+						Decision:           string(decision.Decision),
+						BuyingSignals:      decision.BuyingSignals,
+						NegativeSignals:    decision.NegativeSignals,
+						NeedsHumanReview:   decision.NeedsHumanReview,
 					}
 
 					results <- result{index: j.index, company: c, journal: journal}
@@ -1073,6 +945,23 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 
 		journalBytes, _ := json.MarshalIndent(journalEntries, "", "  ")
 		_ = ioutil.WriteFile(filepath.Join(checkpointDir, "journal.json"), journalBytes, 0644)
+	}
+
+	// Update query metrics with qualified company counts
+	if e.cfg.AdaptiveDiscoveryEnabled && memory != nil {
+		for q, qm := range memory.QueryMetrics {
+			qualifiedCount := 0
+			for _, c := range finalCompanies {
+				if contains(c.DiscoveredFromQueries, q) {
+					if isQualified(c) {
+						qualifiedCount++
+					}
+				}
+			}
+			qm.QualifiedCompanies = qualifiedCount
+			memory.QueryMetrics[q] = qm
+		}
+		_ = memory.SaveToFile(filepath.Join(checkpointDir, "adaptive_memory.json"))
 	}
 
 	// --- Stage 9: Graph Output Assembly ---
@@ -1320,6 +1209,419 @@ func contains(arr []string, term string) bool {
 	term = strings.ToLower(strings.TrimSpace(term))
 	for _, item := range arr {
 		if strings.ToLower(strings.TrimSpace(item)) == term {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) executeSearchAndCollect(
+	ctx context.Context,
+	companyQueries []types.QueryStrategy,
+	postQueries []types.QueryStrategy,
+	maxPages int,
+	metrics *PipelineMetrics,
+) ([]types.DiscoveredURL, []types.RawPage, error) {
+	e.logger.Info("Starting Concurrent 8-Tab Search & Collect", "company_queries", len(companyQueries), "post_queries", len(postQueries))
+	searchStart := time.Now()
+
+	var discoveredURLs []types.DiscoveredURL
+	var rawPages []types.RawPage
+
+	var discoveredMu sync.Mutex
+	var pagesMu sync.Mutex
+	var seenMu sync.Mutex
+	seenURLs := make(map[string]bool)
+
+	companyURLsChan := make(chan types.DiscoveredURL, 1000)
+	postURLsChan := make(chan types.DiscoveredURL, 1000)
+
+	// Spawn 8 browser tabs
+	compSearchTab1, err := e.navigator.Browser().NewTab()
+	if err != nil { return nil, nil, fmt.Errorf("failed to create company search tab 1: %w", err) }
+	defer compSearchTab1.Close()
+
+	compSearchTab2, err := e.navigator.Browser().NewTab()
+	if err != nil { return nil, nil, fmt.Errorf("failed to create company search tab 2: %w", err) }
+	defer compSearchTab2.Close()
+
+	compCollectTab1, err := e.navigator.Browser().NewTab()
+	if err != nil { return nil, nil, fmt.Errorf("failed to create company collect tab 1: %w", err) }
+	defer compCollectTab1.Close()
+
+	compCollectTab2, err := e.navigator.Browser().NewTab()
+	if err != nil { return nil, nil, fmt.Errorf("failed to create company collect tab 2: %w", err) }
+	defer compCollectTab2.Close()
+
+	postSearchTab1, err := e.navigator.Browser().NewTab()
+	if err != nil { return nil, nil, fmt.Errorf("failed to create post search tab 1: %w", err) }
+	defer postSearchTab1.Close()
+
+	postSearchTab2, err := e.navigator.Browser().NewTab()
+	if err != nil { return nil, nil, fmt.Errorf("failed to create post search tab 2: %w", err) }
+	defer postSearchTab2.Close()
+
+	postCollectTab1, err := e.navigator.Browser().NewTab()
+	if err != nil { return nil, nil, fmt.Errorf("failed to create post collect tab 1: %w", err) }
+	defer postCollectTab1.Close()
+
+	postCollectTab2, err := e.navigator.Browser().NewTab()
+	if err != nil { return nil, nil, fmt.Errorf("failed to create post collect tab 2: %w", err) }
+	defer postCollectTab2.Close()
+
+	companySearchEngine1 := lsearch.New(navigator.New(compSearchTab1, e.cfg.Search), e.cfg.DebugBrowser)
+	companySearchEngine2 := lsearch.New(navigator.New(compSearchTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+	compCollector1 := collector.NewCompanyCollector(navigator.New(compCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
+	compCollector2 := collector.NewCompanyCollector(navigator.New(compCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+	postSearchEngine1 := lsearch.New(navigator.New(postSearchTab1, e.cfg.Search), e.cfg.DebugBrowser)
+	postSearchEngine2 := lsearch.New(navigator.New(postSearchTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+	postCollector1 := collector.NewPostCollector(navigator.New(postCollectTab1, e.cfg.Search), e.cfg.DebugBrowser)
+	postCollector2 := collector.NewPostCollector(navigator.New(postCollectTab2, e.cfg.Search), e.cfg.DebugBrowser)
+
+	var searchCompWg sync.WaitGroup
+	var searchPostWg sync.WaitGroup
+	var collectCompWg sync.WaitGroup
+	var collectPostWg sync.WaitGroup
+
+	processDiscoveredCompany := func(raw types.DiscoveredURL) {
+		norm := normalizer.NormalizeURL(raw.URL)
+		key := norm
+		if key == "" && raw.CompanyName != "" {
+			key = strings.ToLower(strings.TrimSpace(raw.CompanyName))
+		}
+		if key == "" {
+			return
+		}
+
+		seenMu.Lock()
+		isDuplicate := seenURLs[key]
+		if !isDuplicate {
+			seenURLs[key] = true
+		}
+		seenMu.Unlock()
+
+		discoveredMu.Lock()
+		discoveredURLs = append(discoveredURLs, raw)
+		discoveredMu.Unlock()
+
+		if !isDuplicate {
+			companyURLsChan <- raw
+		}
+	}
+
+	processDiscoveredPost := func(raw types.DiscoveredURL) {
+		norm := normalizer.NormalizeURL(raw.URL)
+		key := norm
+		if key == "" {
+			return
+		}
+
+		seenMu.Lock()
+		isDuplicate := seenURLs[key]
+		if !isDuplicate {
+			seenURLs[key] = true
+		}
+		seenMu.Unlock()
+
+		discoveredMu.Lock()
+		discoveredURLs = append(discoveredURLs, raw)
+		discoveredMu.Unlock()
+
+		if !isDuplicate {
+			postURLsChan <- raw
+		}
+	}
+
+	// Start Search workers
+	searchCompWg.Add(2)
+	go func() {
+		defer searchCompWg.Done()
+		for idx, cQuery := range companyQueries {
+			if idx%2 != 0 { continue }
+			e.logger.Info("Searching LinkedIn Companies (Tab 1)", "query", cQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(companyQueries)))
+			res, sErr := companySearchEngine1.Search(ctx, cQuery.Query, types.SearchTypeCompany, maxPages)
+			if sErr != nil {
+				e.logger.Error("company_search_failed", "query", cQuery.Query, "error", sErr)
+				continue
+			}
+			for _, r := range res {
+				r.ParentQuery = cQuery.ParentQuery
+				r.ExpansionType = cQuery.ExpansionType
+				r.PlannerCategory = cQuery.PlannerCategory
+				processDiscoveredCompany(r)
+			}
+			discoveredMu.Lock()
+			metrics.PagesCrawled++
+			discoveredMu.Unlock()
+		}
+	}()
+
+	go func() {
+		defer searchCompWg.Done()
+		for idx, cQuery := range companyQueries {
+			if idx%2 == 0 { continue }
+			e.logger.Info("Searching LinkedIn Companies (Tab 2)", "query", cQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(companyQueries)))
+			res, sErr := companySearchEngine2.Search(ctx, cQuery.Query, types.SearchTypeCompany, maxPages)
+			if sErr != nil {
+				e.logger.Error("company_search_failed", "query", cQuery.Query, "error", sErr)
+				continue
+			}
+			for _, r := range res {
+				r.ParentQuery = cQuery.ParentQuery
+				r.ExpansionType = cQuery.ExpansionType
+				r.PlannerCategory = cQuery.PlannerCategory
+				processDiscoveredCompany(r)
+			}
+			discoveredMu.Lock()
+			metrics.PagesCrawled++
+			discoveredMu.Unlock()
+		}
+	}()
+
+	searchPostWg.Add(2)
+	go func() {
+		defer searchPostWg.Done()
+		for idx, pQuery := range postQueries {
+			if idx%2 != 0 { continue }
+			e.logger.Info("Searching LinkedIn Posts (Tab 1)", "query", pQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(postQueries)))
+			res, sErr := postSearchEngine1.Search(ctx, pQuery.Query, types.SearchTypePost, maxPages)
+			if sErr != nil {
+				e.logger.Error("post_search_failed", "query", pQuery.Query, "error", sErr)
+				continue
+			}
+			for _, r := range res {
+				r.ParentQuery = pQuery.ParentQuery
+				r.ExpansionType = pQuery.ExpansionType
+				r.PlannerCategory = pQuery.PlannerCategory
+				processDiscoveredPost(r)
+			}
+			discoveredMu.Lock()
+			metrics.PagesCrawled++
+			discoveredMu.Unlock()
+		}
+	}()
+
+	go func() {
+		defer searchPostWg.Done()
+		for idx, pQuery := range postQueries {
+			if idx%2 == 0 { continue }
+			e.logger.Info("Searching LinkedIn Posts (Tab 2)", "query", pQuery.Query, "progress", fmt.Sprintf("%d/%d", idx+1, len(postQueries)))
+			res, sErr := postSearchEngine2.Search(ctx, pQuery.Query, types.SearchTypePost, maxPages)
+			if sErr != nil {
+				e.logger.Error("post_search_failed", "query", pQuery.Query, "error", sErr)
+				continue
+			}
+			for _, r := range res {
+				r.ParentQuery = pQuery.ParentQuery
+				r.ExpansionType = pQuery.ExpansionType
+				r.PlannerCategory = pQuery.PlannerCategory
+				processDiscoveredPost(r)
+			}
+			discoveredMu.Lock()
+			metrics.PagesCrawled++
+			discoveredMu.Unlock()
+		}
+	}()
+
+	// Start Collection workers
+	collectCompWg.Add(2)
+	go func() {
+		defer collectCompWg.Done()
+		for urlTarget := range companyURLsChan {
+			e.logger.Info("Collecting Company (Tab 1)", "url", urlTarget.URL)
+			page, cErr := compCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+			if cErr != nil {
+				e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
+				continue
+			}
+			page.ParentQuery = urlTarget.ParentQuery
+			page.ExpansionType = urlTarget.ExpansionType
+			page.PlannerCategory = urlTarget.PlannerCategory
+			pagesMu.Lock()
+			rawPages = append(rawPages, *page)
+			metrics.CompaniesCollected++
+			pagesMu.Unlock()
+		}
+	}()
+
+	go func() {
+		defer collectCompWg.Done()
+		for urlTarget := range companyURLsChan {
+			e.logger.Info("Collecting Company (Tab 2)", "url", urlTarget.URL)
+			page, cErr := compCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+			if cErr != nil {
+				e.logger.Error("company_collect_failed", "url", urlTarget.URL, "error", cErr)
+				continue
+			}
+			page.ParentQuery = urlTarget.ParentQuery
+			page.ExpansionType = urlTarget.ExpansionType
+			page.PlannerCategory = urlTarget.PlannerCategory
+			pagesMu.Lock()
+			rawPages = append(rawPages, *page)
+			metrics.CompaniesCollected++
+			pagesMu.Unlock()
+		}
+	}()
+
+	collectPostWg.Add(2)
+	go func() {
+		defer collectPostWg.Done()
+		for urlTarget := range postURLsChan {
+			e.logger.Info("Collecting Post (Tab 1)", "url", urlTarget.URL)
+			page, pErr := postCollector1.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+			if pErr != nil {
+				e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
+				continue
+			}
+			page.ParentQuery = urlTarget.ParentQuery
+			page.ExpansionType = urlTarget.ExpansionType
+			page.PlannerCategory = urlTarget.PlannerCategory
+			pagesMu.Lock()
+			rawPages = append(rawPages, *page)
+			metrics.PostsCollected++
+			pagesMu.Unlock()
+		}
+	}()
+
+	go func() {
+		defer collectPostWg.Done()
+		for urlTarget := range postURLsChan {
+			e.logger.Info("Collecting Post (Tab 2)", "url", urlTarget.URL)
+			page, pErr := postCollector2.Collect(ctx, urlTarget.URL, urlTarget.SourceQuery)
+			if pErr != nil {
+				e.logger.Error("post_collect_failed", "url", urlTarget.URL, "error", pErr)
+				continue
+			}
+			page.ParentQuery = urlTarget.ParentQuery
+			page.ExpansionType = urlTarget.ExpansionType
+			page.PlannerCategory = urlTarget.PlannerCategory
+			pagesMu.Lock()
+			rawPages = append(rawPages, *page)
+			metrics.PostsCollected++
+			pagesMu.Unlock()
+		}
+	}()
+
+	// Close channels when searches finish
+	go func() {
+		searchCompWg.Wait()
+		close(companyURLsChan)
+	}()
+
+	go func() {
+		searchPostWg.Wait()
+		close(postURLsChan)
+	}()
+
+	// Wait for all to finish
+	searchCompWg.Wait()
+	searchPostWg.Wait()
+	collectCompWg.Wait()
+	collectPostWg.Wait()
+
+	if metrics.PagesCrawled > 0 {
+		metrics.AverageSearchTime = time.Since(searchStart) / time.Duration(metrics.PagesCrawled)
+	}
+
+	return discoveredURLs, rawPages, nil
+}
+
+func parseAndMerge(rawPages []types.RawPage) []merge.CandidateCompany {
+	var candidatesList []merge.CandidateCompany
+	for _, page := range rawPages {
+		if page.Type == "company" {
+			entity := parser.ParseCompany(page)
+			nameClean := strings.ToLower(strings.TrimSpace(entity.Name))
+			if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
+				continue
+			}
+			candidatesList = append(candidatesList, merge.CandidateCompany{
+				Name:                entity.Name,
+				LinkedInURL:         entity.LinkedInURL,
+				Website:             entity.Website,
+				About:               entity.About,
+				Description:         entity.Description,
+				Industry:            entity.Industry,
+				EmployeeCount:       entity.Employees,
+				Followers:           entity.Followers,
+				Headquarters:        entity.Headquarters,
+				Founded:             entity.Founded,
+				CompanyType:         entity.CompanyType,
+				Specialities:        entity.Specialties,
+				WebsiteDomain:       cleanDomain(entity.Website),
+				ProfileCompleteness: "Low",
+				Evidences: []graph.Evidence{
+					{
+						PageURL:    entity.LinkedInURL,
+						PageType:   "company",
+						Snippet:    entity.About,
+						Confidence: 80,
+					},
+				},
+				DiscoverySources:      []string{"LinkedIn Company Search"},
+				DiscoveredFromQueries: []string{page.SourceQuery},
+				FirstSeen:             page.FetchedAt.Format(time.RFC3339),
+				LastSeen:              page.FetchedAt.Format(time.RFC3339),
+				LastUpdated:           page.FetchedAt.Format(time.RFC3339),
+				ParentQuery:           page.ParentQuery,
+				ExpansionType:         page.ExpansionType,
+				PlannerCategory:       page.PlannerCategory,
+			})
+		} else {
+			entity := parser.ParsePost(page)
+			pubCompany := entity.Company
+			if pubCompany == "" || strings.ToLower(pubCompany) == "unknown" {
+				pubCompany = entity.Publisher
+			}
+			nameClean := strings.ToLower(strings.TrimSpace(pubCompany))
+			if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
+				continue
+			}
+
+			candidatesList = append(candidatesList, merge.CandidateCompany{
+				Name:                pubCompany,
+				LinkedInURL:         "",
+				Website:             "",
+				About:               "",
+				Description:         "",
+				Industry:            "Unknown",
+				EmployeeCount:       "Unknown",
+				Followers:           "Unknown",
+				Headquarters:        "Unknown",
+				Founded:             "Unknown",
+				CompanyType:         "Unknown",
+				Specialities:        nil,
+				WebsiteDomain:       "",
+				ProfileCompleteness: "Low",
+				Posts:               []parser.PostEntity{*entity},
+				Evidences: []graph.Evidence{
+					{
+						PageURL:    entity.URL,
+						PageType:   "post",
+						Snippet:    entity.PostText,
+						Confidence: 60,
+					},
+				},
+				DiscoverySources:      []string{"LinkedIn Post Search"},
+				DiscoveredFromQueries: []string{page.SourceQuery},
+				FirstSeen:             page.FetchedAt.Format(time.RFC3339),
+				LastSeen:              page.FetchedAt.Format(time.RFC3339),
+				LastUpdated:           page.FetchedAt.Format(time.RFC3339),
+				ParentQuery:           page.ParentQuery,
+				ExpansionType:         page.ExpansionType,
+				PlannerCategory:       page.PlannerCategory,
+			})
+		}
+	}
+	return merge.Merge(candidatesList)
+}
+
+func isQualified(c merge.CandidateCompany) bool {
+	for _, s := range c.Signals {
+		if strings.Contains(s, "[Decision] HOT_LEAD") || strings.Contains(s, "[Decision] QUALIFIED") {
 			return true
 		}
 	}

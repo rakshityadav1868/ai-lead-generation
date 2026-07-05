@@ -7,6 +7,19 @@ business
 *.exe
 *.test
 *.out
+
+
+# Runtime outputs
+.discovery/
+.debug/
+
+# Generated graphs
+.discovery-graph.json
+
+.market-graph.json
+.business-graph.json
+
+# Screenshots & dumps
 *.png
 *.html
 *.json

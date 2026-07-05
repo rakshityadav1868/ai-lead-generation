@@ -20,6 +20,15 @@ type Config struct {
 	MaxTotalPostQueries       int
 	MinConfidenceThreshold    int
 	MaxDiversityConcentration float64
+	WorkerCount               int
+
+	// Adaptive Discovery Configuration
+	AdaptiveDiscoveryEnabled   bool
+	MaxAdaptiveIterations      int
+	MinimumNewCompanies        int
+	MaximumQueries             int
+	MaximumPages               int
+	MaximumRuntime             time.Duration
 }
 
 func DefaultConfig(provider llm.Provider) Config {
@@ -42,5 +51,14 @@ func DefaultConfig(provider llm.Provider) Config {
 		MaxTotalPostQueries:       50,
 		MinConfidenceThreshold:    70,
 		MaxDiversityConcentration: 0.35,
+		WorkerCount:               10,
+
+		// Adaptive defaults
+		AdaptiveDiscoveryEnabled:   true,
+		MaxAdaptiveIterations:      3,
+		MinimumNewCompanies:        10,
+		MaximumQueries:             100,
+		MaximumPages:               5,
+		MaximumRuntime:             10 * time.Minute,
 	}
 }
