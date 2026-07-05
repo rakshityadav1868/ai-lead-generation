@@ -52,6 +52,10 @@ const (
 	NodeTypeBusinessGraph    NodeType = "business_graph"
 	NodeTypeMarketGraph      NodeType = "market_graph"
 	NodeTypeDiscoverySignal  NodeType = "discovery_signal"
+
+	// Research Engine Nodes.
+	NodeTypeResearchVerdict NodeType = "research_verdict"
+	NodeTypeResearchReport  NodeType = "research_report"
 )
 
 // validNodeTypes contains the full set of allowed node types.
@@ -99,6 +103,10 @@ var validNodeTypes = map[NodeType]bool{
 	NodeTypeBusinessGraph:    true,
 	NodeTypeMarketGraph:      true,
 	NodeTypeDiscoverySignal:  true,
+
+	// Research Engine Node Types
+	NodeTypeResearchVerdict: true,
+	NodeTypeResearchReport:  true,
 }
 
 // IsValidNodeType reports whether the given string is a recognized node type.
@@ -172,6 +180,10 @@ const (
 
 	RelTypePublishedBy        RelationType = "PUBLISHED_BY"
 	RelTypeMentions           RelationType = "MENTIONS"
+
+	// Research Engine Relation Types.
+	RelTypeHasVerdict         RelationType = "HAS_VERDICT"
+	RelTypeHasReport          RelationType = "HAS_REPORT"
 	RelTypeAssertsUseOf       RelationType = "ASSERTS_USE_OF"
 	RelTypeAssertsMigration   RelationType = "ASSERTS_MIGRATION"
 	RelTypeAssertsCompetitor  RelationType = "ASSERTS_COMPETITOR"
@@ -244,6 +256,8 @@ var validRelationTypes = map[RelationType]bool{
 	RelTypeAssertsCompetitor:  true,
 	RelTypeAssertsTool:        true,
 	RelTypeAssertsVendor:      true,
+	RelTypeHasVerdict:         true,
+	RelTypeHasReport:          true,
 }
 
 // IsValidRelationType reports whether the given string is a recognized relationship type.
