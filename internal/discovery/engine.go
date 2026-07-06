@@ -1547,11 +1547,11 @@ func cleanDomain(website string) string {
 	if website == "" {
 		return ""
 	}
-	d := strings.ToLower(website)
+	d := strings.ToLower(strings.TrimSpace(website))
 	d = strings.TrimPrefix(d, "https://")
 	d = strings.TrimPrefix(d, "http://")
 	d = strings.TrimPrefix(d, "www.")
-	if idx := strings.Index(d, "/"); idx >= 0 {
+	if idx := strings.IndexAny(d, "/?#"); idx >= 0 {
 		d = d[:idx]
 	}
 	return d

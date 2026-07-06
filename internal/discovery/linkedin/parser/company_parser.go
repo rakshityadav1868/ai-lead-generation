@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"html"
 	"regexp"
 	"strings"
 
@@ -48,10 +49,7 @@ func ParseCompany(page types.RawPage) *CompanyEntity {
 		description = extractRegex(html, `<p class="[^"]*about[^"]*">([^<]+)</p>`)
 	}
 
-	website := extractRegex(html, `href="([^"]+)"[^>]*>Visit website`)
-	if website == "" {
-		website = extractRegex(html, `websiteDomain":"([^"]+)"`)
-	}
+	website := extractWebsite(html)
 
 	industry := extractRegex(html, `industry":"([^"]+)"`)
 	employees := extractRegex(html, `staffCountRange":{"start":\d+,"end":\d+}`)
@@ -70,6 +68,38 @@ func ParseCompany(page types.RawPage) *CompanyEntity {
 		CompanyType:  "Unknown",
 		Specialties:  nil,
 	}
+}
+
+// LinkedIn company pages embed the company website inside JSON blobs rather than
+// as a plain anchor. The two most reliable sources are the `websiteUrl` field on
+// the company record and the `VIEW_WEBSITE` call-to-action button.
+var (
+	websiteURLPattern = regexp.MustCompile(`"websiteUrl":"(https?://[^"]+)"`)
+	websiteCTAPattern = regexp.MustCompile(`"type":"VIEW_WEBSITE"[^}]*?"url":"(https?://[^"]+)"`)
+)
+
+func extractWebsite(rawHTML string) string {
+	if m := websiteURLPattern.FindStringSubmatch(rawHTML); len(m) > 1 {
+		return cleanWebsite(m[1])
+	}
+	if m := websiteCTAPattern.FindStringSubmatch(rawHTML); len(m) > 1 {
+		return cleanWebsite(m[1])
+	}
+	// Legacy fallback for older / logged-out markup where the website was a plain anchor.
+	if w := extractRegex(rawHTML, `href="([^"]+)"[^>]*>\s*Visit website`); w != "" {
+		return cleanWebsite(w)
+	}
+	return ""
+}
+
+// cleanWebsite decodes HTML entities (e.g. &amp;) and strips the UTM tracking
+// query string that LinkedIn appends to outbound website links.
+func cleanWebsite(raw string) string {
+	w := html.UnescapeString(strings.TrimSpace(raw))
+	if idx := strings.IndexAny(w, "?#"); idx >= 0 {
+		w = w[:idx]
+	}
+	return w
 }
 
 func extractRegex(html, pattern string) string {
