@@ -14,9 +14,11 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/extractor"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/classifier"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/collector"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/navigator"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/parser"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/post"
 	lsearch "github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/search"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/expansion"
@@ -93,16 +95,25 @@ type Result struct {
 }
 
 type Engine struct {
-	cfg              Config
-	planner          *planner.Planner
-	navigator        *navigator.Navigator
-	searchEngine     *lsearch.LinkedInSearchEngine
-	companyCollector *collector.CompanyCollector
-	postCollector    *collector.PostCollector
+	cfg                 Config
+	planner             *planner.Planner
+	navigator           *navigator.Navigator
+	searchEngine        *lsearch.LinkedInSearchEngine
+	companyCollector    *collector.CompanyCollector
+	postCollector       *collector.PostCollector
 	signalExtractor     *extractor.SignalExtractor
 	qualificationEngine *qualification.LeadQualificationEngine
 	logger              *slog.Logger
 	resume              bool
+	tabPool             *TabPool
+	cache               *DiscoveryCache
+	metricsTracker      *MetricsTracker
+	globalSeen          map[string]bool
+	globalSeenMu        sync.Mutex
+	discoveredURLs      []types.DiscoveredURL
+	discoveredMu        sync.Mutex
+	rawPages            []types.RawPage
+	pagesMu             sync.Mutex
 }
 
 func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) *Engine {
@@ -110,17 +121,29 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 		logger = slog.Default()
 	}
 	nav := navigator.New(b, cfg.Search)
+
+	cache := NewDiscoveryCache(cfg.CacheFilePath, cfg.CacheTTL)
+
+	var pool *TabPool
+	if b != nil {
+		pool = NewTabPool(b, cfg.MaxBrowserTabs)
+	}
+
 	return &Engine{
-		cfg:              cfg,
-		planner:          planner.New(cfg.LLMProvider),
-		navigator:        nav,
-		searchEngine:     lsearch.New(nav, cfg.DebugBrowser),
-		companyCollector: collector.NewCompanyCollector(nav, cfg.DebugBrowser),
-		postCollector:    collector.NewPostCollector(nav, cfg.DebugBrowser),
+		cfg:                 cfg,
+		planner:             planner.New(cfg.LLMProvider),
+		navigator:           nav,
+		searchEngine:        lsearch.New(nav, cfg.DebugBrowser),
+		companyCollector:    collector.NewCompanyCollector(nav, cfg.DebugBrowser),
+		postCollector:       collector.NewPostCollector(nav, cfg.DebugBrowser),
 		signalExtractor:     extractor.New(cfg.LLMProvider),
 		qualificationEngine: qualification.New(cfg.LLMProvider),
 		logger:              logger,
 		resume:              resume,
+		tabPool:             pool,
+		cache:               cache,
+		metricsTracker:      GlobalTracker,
+		globalSeen:          make(map[string]bool),
 	}
 }
 
@@ -170,7 +193,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 
 	if plan == nil {
 		e.logger.Info("discovery_planning_started", "root_url", marketGraph.Metadata.RootURL)
+		e.metricsTracker.PlannerStart = time.Now()
 		plan, err = e.planner.Plan(ctx, marketGraph, businessGraph)
+		e.metricsTracker.PlannerEnd = time.Now()
 		if err != nil {
 			return nil, fmt.Errorf("discovery engine: planning failed: %w", err)
 		}
@@ -213,6 +238,7 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 			"original_posts", len(plan.PostQueries),
 		)
 
+		e.metricsTracker.ExpansionStart = time.Now()
 		expansionEngine := expansion.NewEngine(
 			e.cfg.LLMProvider,
 			e.cfg.MaxTotalCompanyQueries,
@@ -224,6 +250,7 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 		var expPlan *types.PlannerStrategy
 		var expMetricsVal *types.PipelineMetrics
 		expPlan, expMetricsVal, err = expansionEngine.Expand(ctx, plan)
+		e.metricsTracker.ExpansionEnd = time.Now()
 		if err != nil {
 			return nil, fmt.Errorf("discovery engine: query expansion failed: %w", err)
 		}
@@ -484,7 +511,7 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	}
 
 	if len(mergedCandidates) == 0 {
-		mergedCandidates = parseAndMerge(rawPages)
+		mergedCandidates = e.parseAndMerge(ctx, rawPages)
 		mergeBytes, _ := json.MarshalIndent(mergedCandidates, "", "  ")
 		_ = os.WriteFile(mergePath, mergeBytes, 0644)
 	}
@@ -684,7 +711,7 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 			}
 
 			// 6. Merge Results
-			mergedCandidates = parseAndMerge(rawPages)
+			mergedCandidates = e.parseAndMerge(ctx, rawPages)
 
 			// Rebuild page query map
 			for _, page := range rawPages {
@@ -1414,7 +1441,10 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	var rawCandidatesCount int
 	for _, page := range rawPages {
 		if page.Type == "company" {
-			entity := parser.ParseCompany(page)
+			entity, err := parser.ParseCompany(page)
+			if err != nil || entity == nil {
+				continue
+			}
 			nameClean := strings.ToLower(strings.TrimSpace(entity.Name))
 			if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
 				continue
@@ -1956,18 +1986,68 @@ func (e *Engine) executeSearchAndCollect(
 	return discoveredURLs, rawPages, nil
 }
 
-func parseAndMerge(rawPages []types.RawPage) []merge.CandidateCompany {
+func (e *Engine) parseAndMerge(ctx context.Context, rawPages []types.RawPage) []merge.CandidateCompany {
 	var candidatesList []merge.CandidateCompany
+
+	// companyCache maps normalized company URL -> *merge.CandidateCompany
+	companyCache := make(map[string]*merge.CandidateCompany)
+	// also cache by company name (lowercase, clean) for fallback name matching
+	nameCache := make(map[string]*merge.CandidateCompany)
+
+	// Helper to register/merge a company candidate in the local cache
+	registerCompany := func(c merge.CandidateCompany) *merge.CandidateCompany {
+		normURL := normalizer.NormalizeURL(c.LinkedInURL)
+		var existing *merge.CandidateCompany
+		var key string
+
+		if normURL != "" {
+			key = normURL
+			existing = companyCache[key]
+		}
+		if existing == nil {
+			nameKey := strings.ToLower(strings.TrimSpace(c.Name))
+			if nameKey != "" {
+				existing = nameCache[nameKey]
+			}
+		}
+
+		if existing != nil {
+			// Merge the new company info into existing
+			merged := merge.Merge([]merge.CandidateCompany{*existing, c})
+			if len(merged) > 0 {
+				*existing = merged[0]
+			}
+			return existing
+		}
+
+		// Insert new
+		heapCopy := c
+		if normURL != "" {
+			companyCache[normURL] = &heapCopy
+		}
+		nameKey := strings.ToLower(strings.TrimSpace(c.Name))
+		if nameKey != "" {
+			nameCache[nameKey] = &heapCopy
+		}
+		return &heapCopy
+	}
+
+	// PASS 1: Parse and cache all company-like pages.
 	for _, page := range rawPages {
-		if page.Type == "company" {
-			entity := parser.ParseCompany(page)
+		kind := classifier.ClassifyURL(page.URL)
+		if classifier.IsCompanyLike(kind) {
+			entity, err := parser.ParseCompany(page)
+			if err != nil || entity == nil {
+				continue
+			}
 			nameClean := strings.ToLower(strings.TrimSpace(entity.Name))
 			if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
 				continue
 			}
-			candidatesList = append(candidatesList, merge.CandidateCompany{
+
+			c := merge.CandidateCompany{
 				Name:                entity.Name,
-				LinkedInURL:         entity.LinkedInURL,
+				LinkedInURL:         page.URL,
 				Website:             entity.Website,
 				About:               entity.About,
 				Description:         entity.Description,
@@ -1982,7 +2062,7 @@ func parseAndMerge(rawPages []types.RawPage) []merge.CandidateCompany {
 				ProfileCompleteness: "Low",
 				Evidences: []graph.Evidence{
 					{
-						PageURL:    entity.LinkedInURL,
+						PageURL:    page.URL,
 						PageType:   "company",
 						Snippet:    entity.About,
 						Confidence: 80,
@@ -1996,53 +2076,260 @@ func parseAndMerge(rawPages []types.RawPage) []merge.CandidateCompany {
 				ParentQuery:           page.ParentQuery,
 				ExpansionType:         page.ExpansionType,
 				PlannerCategory:       page.PlannerCategory,
-			})
-		} else {
-			entity := parser.ParsePost(page)
-			pubCompany := entity.Company
-			if pubCompany == "" || strings.ToLower(pubCompany) == "unknown" {
-				pubCompany = entity.Publisher
 			}
-			nameClean := strings.ToLower(strings.TrimSpace(pubCompany))
-			if nameClean == "" || nameClean == "unknown" || nameClean == "n/a" || nameClean == "post | linkedin" || nameClean == "linkedin" || nameClean == "generic author" {
+
+			if err := validateCandidate(&c); err != nil {
+				e.logger.Warn("invalid_candidate_skipped", "url", page.URL, "error", err)
 				continue
 			}
 
-			candidatesList = append(candidatesList, merge.CandidateCompany{
-				Name:                pubCompany,
-				LinkedInURL:         "",
-				Website:             "",
-				About:               "",
-				Description:         "",
-				Industry:            "Unknown",
-				EmployeeCount:       "Unknown",
-				Followers:           "Unknown",
-				Headquarters:        "Unknown",
-				Founded:             "Unknown",
-				CompanyType:         "Unknown",
-				Specialities:        nil,
-				WebsiteDomain:       "",
-				ProfileCompleteness: "Low",
-				Posts:               []parser.PostEntity{*entity},
-				Evidences: []graph.Evidence{
-					{
-						PageURL:    entity.URL,
-						PageType:   "post",
-						Snippet:    entity.PostText,
-						Confidence: 60,
-					},
-				},
-				DiscoverySources:      []string{"LinkedIn Post Search"},
-				DiscoveredFromQueries: []string{page.SourceQuery},
-				FirstSeen:             page.FetchedAt.Format(time.RFC3339),
-				LastSeen:              page.FetchedAt.Format(time.RFC3339),
-				LastUpdated:           page.FetchedAt.Format(time.RFC3339),
-				ParentQuery:           page.ParentQuery,
-				ExpansionType:         page.ExpansionType,
-				PlannerCategory:       page.PlannerCategory,
-			})
+			registerCompany(c)
 		}
 	}
+
+	// Queue for Level 5/6 mention search resolution
+	type mentionSearchJob struct {
+		companyName string
+		confidence  int
+		pe          types.PostEvidence
+		pageInfo    types.RawPage
+	}
+	var mentionJobs []mentionSearchJob
+
+	// PASS 2: Process post pages, resolve them to companies.
+	for _, page := range rawPages {
+		kind := classifier.ClassifyURL(page.URL)
+		if classifier.IsPostLike(kind) {
+			res := post.Resolve(page.URL, page.HTML)
+			if res.RejectedReason != "" {
+				e.logger.Debug("post_rejected", "url", page.URL, "reason", res.RejectedReason)
+				continue
+			}
+
+			// Process Direct resolved candidates (Level 1–4)
+			for _, candidate := range res.Candidates {
+				if candidate.LinkedInURL == "" {
+					continue
+				}
+
+				normURL := normalizer.NormalizeURL(candidate.LinkedInURL)
+				pe := res.BuildPostEvidence(candidate)
+
+				// Check cache
+				existing := companyCache[normURL]
+				if existing == nil {
+					nameKey := strings.ToLower(strings.TrimSpace(candidate.CompanyName))
+					if nameKey != "" {
+						existing = nameCache[nameKey]
+					}
+				}
+
+				if existing != nil {
+					existing.PostEvidences = append(existing.PostEvidences, pe)
+					existing.Rebuild()
+				} else {
+					// COLLECT & PARSE the company page
+					e.logger.Info("resolving_post_company_page", "post", page.URL, "company_url", normURL)
+					
+					var compPage *types.RawPage
+					if cached, found := e.cache.GetPage(normURL); found {
+						compPage = cached
+					} else if e.tabPool != nil {
+						tab, leaseErr := e.tabPool.NewTab(ctx)
+						if leaseErr == nil {
+							cc := collector.NewCompanyCollector(navigator.New(tab, e.cfg.Search), e.cfg.DebugBrowser)
+							compPage, _ = cc.Collect(ctx, normURL, page.SourceQuery)
+							tab.Close()
+							if compPage != nil {
+								e.cache.SetPage(normURL, compPage)
+							}
+						}
+					}
+					
+					if compPage != nil {
+						compPage.ParentQuery = page.ParentQuery
+						compPage.ExpansionType = page.ExpansionType
+						compPage.PlannerCategory = page.PlannerCategory
+
+						entity, parseErr := parser.ParseCompany(*compPage)
+						if parseErr == nil && entity != nil {
+							c := merge.CandidateCompany{
+								Name:                entity.Name,
+								LinkedInURL:         normURL,
+								Website:             entity.Website,
+								About:               entity.About,
+								Description:         entity.Description,
+								Industry:            entity.Industry,
+								EmployeeCount:       entity.Employees,
+								Followers:           entity.Followers,
+								Headquarters:        entity.Headquarters,
+								Founded:             entity.Founded,
+								CompanyType:         entity.CompanyType,
+								Specialities:        entity.Specialties,
+								WebsiteDomain:       cleanDomain(entity.Website),
+								ProfileCompleteness: "Low",
+								PostEvidences:       []types.PostEvidence{pe},
+								DiscoverySources:      []string{"LinkedIn Post Search"},
+								DiscoveredFromQueries: []string{page.SourceQuery},
+								FirstSeen:             page.FetchedAt.Format(time.RFC3339),
+								LastSeen:              page.FetchedAt.Format(time.RFC3339),
+								LastUpdated:           page.FetchedAt.Format(time.RFC3339),
+								ParentQuery:           page.ParentQuery,
+								ExpansionType:         page.ExpansionType,
+								PlannerCategory:       page.PlannerCategory,
+							}
+							if validateCandidate(&c) == nil {
+								registerCompany(c)
+							}
+						}
+					}
+				}
+			}
+
+			// Queue mention resolution candidates (Level 5–6)
+			for _, candidate := range res.Candidates {
+				if candidate.LinkedInURL == "" && candidate.CompanyName != "" {
+					pe := res.BuildPostEvidence(candidate)
+					mentionJobs = append(mentionJobs, mentionSearchJob{
+						companyName: candidate.CompanyName,
+						confidence:  candidate.Confidence,
+						pe:          pe,
+						pageInfo:    page,
+					})
+				}
+			}
+		}
+	}
+
+	// PASS 3: Mention Search Fallback resolution (Level 5–6)
+	maxSearches := e.cfg.MaxMentionSearches
+	if maxSearches <= 0 {
+		maxSearches = 20
+	}
+	searchCount := 0
+
+	for _, job := range mentionJobs {
+		if searchCount >= maxSearches {
+			e.logger.Warn("mention_resolution_skipped_cap_reached", "name", job.companyName)
+			continue
+		}
+
+		nameKey := strings.ToLower(strings.TrimSpace(job.companyName))
+		existing := nameCache[nameKey]
+
+		if existing != nil {
+			existing.PostEvidences = append(existing.PostEvidences, job.pe)
+			existing.Rebuild()
+			continue
+		}
+
+		e.logger.Info("resolving_company_mention_via_search", "name", job.companyName)
+		searchCount++
+
+		var resURL string
+		if cachedURL, found := e.cache.GetMention(nameKey); found {
+			resURL = cachedURL
+		} else if e.tabPool != nil {
+			tab, leaseErr := e.tabPool.NewTab(ctx)
+			if leaseErr == nil {
+				searchEngine := lsearch.New(navigator.New(tab, e.cfg.Search), e.cfg.DebugBrowser)
+				results, sErr := searchEngine.Search(ctx, job.companyName, types.SearchTypeCompany, 1, nil)
+				tab.Close()
+				if sErr == nil && len(results) > 0 {
+					resURL = normalizer.NormalizeURL(results[0].URL)
+					e.cache.SetMention(nameKey, resURL)
+				}
+			}
+		}
+
+		if resURL == "" {
+			continue
+		}
+
+		kind := classifier.ClassifyURL(resURL)
+		if !classifier.IsCompanyLike(kind) {
+			continue
+		}
+
+		existing = companyCache[resURL]
+		if existing != nil {
+			existing.PostEvidences = append(existing.PostEvidences, job.pe)
+			existing.Rebuild()
+			continue
+		}
+
+		// Collect and parse company details
+		var compPage *types.RawPage
+		if cached, found := e.cache.GetPage(resURL); found {
+			compPage = cached
+		} else if e.tabPool != nil {
+			tab, leaseErr := e.tabPool.NewTab(ctx)
+			if leaseErr == nil {
+				cc := collector.NewCompanyCollector(navigator.New(tab, e.cfg.Search), e.cfg.DebugBrowser)
+				compPage, _ = cc.Collect(ctx, resURL, job.pageInfo.SourceQuery)
+				tab.Close()
+				if compPage != nil {
+					e.cache.SetPage(resURL, compPage)
+				}
+			}
+		}
+
+		if compPage != nil {
+			compPage.ParentQuery = job.pageInfo.ParentQuery
+			compPage.ExpansionType = job.pageInfo.ExpansionType
+			compPage.PlannerCategory = job.pageInfo.PlannerCategory
+
+			entity, parseErr := parser.ParseCompany(*compPage)
+			if parseErr == nil && entity != nil {
+				c := merge.CandidateCompany{
+					Name:                entity.Name,
+					LinkedInURL:         resURL,
+					Website:             entity.Website,
+					About:               entity.About,
+					Description:         entity.Description,
+					Industry:            entity.Industry,
+					EmployeeCount:       entity.Employees,
+					Followers:           entity.Followers,
+					Headquarters:        entity.Headquarters,
+					Founded:             entity.Founded,
+					CompanyType:         entity.CompanyType,
+					Specialities:        entity.Specialties,
+					WebsiteDomain:       cleanDomain(entity.Website),
+					ProfileCompleteness: "Low",
+					PostEvidences:       []types.PostEvidence{job.pe},
+					DiscoverySources:      []string{"LinkedIn Post Search"},
+					DiscoveredFromQueries: []string{job.pageInfo.SourceQuery},
+					FirstSeen:             job.pageInfo.FetchedAt.Format(time.RFC3339),
+					LastSeen:              job.pageInfo.FetchedAt.Format(time.RFC3339),
+					LastUpdated:           job.pageInfo.FetchedAt.Format(time.RFC3339),
+					ParentQuery:           job.pageInfo.ParentQuery,
+					ExpansionType:         job.pageInfo.ExpansionType,
+					PlannerCategory:       job.pageInfo.PlannerCategory,
+				}
+				if validateCandidate(&c) == nil {
+					registerCompany(c)
+				}
+			}
+		}
+	}
+
+	// Gather all unique companies from cache
+	for _, c := range companyCache {
+		candidatesList = append(candidatesList, *c)
+	}
+	for _, c := range nameCache {
+		found := false
+		for _, added := range candidatesList {
+			if added.LinkedInURL == c.LinkedInURL {
+				found = true
+				break
+			}
+		}
+		if !found {
+			candidatesList = append(candidatesList, *c)
+		}
+	}
+
 	return merge.Merge(candidatesList)
 }
 
@@ -2053,6 +2340,20 @@ func isQualified(c merge.CandidateCompany) bool {
 		}
 	}
 	return false
+}
+
+func validateCandidate(c *merge.CandidateCompany) error {
+	if c.LinkedInURL == "" {
+		return fmt.Errorf("missing canonical LinkedIn company URL")
+	}
+	kind := classifier.ClassifyURL(c.LinkedInURL)
+	if !classifier.IsCompanyLike(kind) {
+		return fmt.Errorf("URL %q classifies as %q; expected company, showcase, or school", c.LinkedInURL, kind)
+	}
+	if strings.TrimSpace(c.Name) == "" {
+		return fmt.Errorf("missing company name")
+	}
+	return nil
 }
 
 func fileExists(filename string) bool {

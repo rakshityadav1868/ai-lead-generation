@@ -118,10 +118,13 @@ func TestParsers(t *testing.T) {
 	pageCompany := types.RawPage{
 		URL:  "https://www.linkedin.com/company/clerk",
 		HTML: "<!-- MOCK COMPANY PAGE FOR https://www.linkedin.com/company/clerk -->",
-		Type: "company",
+		Type: string(types.PageKindCompany),
 	}
 
-	comp := parser.ParseCompany(pageCompany)
+	comp, err := parser.ParseCompany(pageCompany)
+	if err != nil {
+		t.Fatalf("ParseCompany failed: %v", err)
+	}
 	if comp.Name != "Clerk" {
 		t.Errorf("expected company name Clerk, got %q", comp.Name)
 	}
@@ -129,7 +132,7 @@ func TestParsers(t *testing.T) {
 	pagePost := types.RawPage{
 		URL:  "https://www.linkedin.com/posts/clerk-dev_figma-migration",
 		HTML: "<!-- MOCK POST PAGE FOR https://www.linkedin.com/posts/clerk-dev_figma-migration -->",
-		Type: "post",
+		Type: string(types.PageKindPost),
 	}
 
 	post := parser.ParsePost(pagePost)
@@ -322,6 +325,21 @@ func TestEngine_Run(t *testing.T) {
 	}
 	if result.Metrics.CoverageDiversityScore != 0.5 {
 		t.Errorf("expected coverage diversity score 0.5, got %f", result.Metrics.CoverageDiversityScore)
+	}
+
+	// Regression guard for the streaming-collection fix: the concurrent
+	// collectors must actually receive URLs and produce collected pages.
+	// Before the fix, the page callback marked every URL seen, so the final
+	// push saw only duplicates and the concurrent collectors were starved.
+	if result.Metrics.CompaniesCollected == 0 {
+		t.Error("expected concurrent collection to collect at least one company page (collector starvation regression)")
+	}
+	candidateNodes := 0
+	if result.Graph != nil {
+		candidateNodes = len(result.Graph.GetNodesByType(graph.NodeTypeCandidateCompany))
+	}
+	if candidateNodes == 0 {
+		t.Error("expected at least one candidate_company node in the discovery graph")
 	}
 }
 
@@ -688,3 +706,228 @@ func TestEngine_IncrementalRun(t *testing.T) {
 		t.Errorf("Expected positive unchanged companies on run 2, got 0")
 	}
 }
+
+func TestParseAndMerge(t *testing.T) {
+	// Setup MOCK environment
+	t.Setenv("MOCK_LINKEDIN", "true")
+	cfg := DefaultConfig(nil)
+	b, err := browser.NewChromedpBrowser(true, t.TempDir())
+	if err != nil {
+		t.Fatalf("failed to create browser: %v", err)
+	}
+	defer b.Close()
+	e := NewEngine(cfg, b, nil, false)
+	ctx := context.Background()
+
+	t.Run("Company search page -> CandidateCompany", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/company/clerk",
+				HTML: "<!-- MOCK COMPANY PAGE FOR https://www.linkedin.com/company/clerk -->",
+				Type: string(types.PageKindCompany),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 candidate, got %d", len(merged))
+		}
+		c := merged[0]
+		if c.Name != "Clerk" || c.LinkedInURL != "https://www.linkedin.com/company/clerk" {
+			t.Errorf("unexpected company info: %+v", c)
+		}
+	})
+
+	t.Run("Post with company URL -> Resolved to company page", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/posts/test-post-1",
+				HTML: `We migrating templates from Canva to Figma. Check out <a href="https://www.linkedin.com/company/clerk">Clerk</a>.`,
+				Type: string(types.PageKindPost),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 candidate resolved from post, got %d", len(merged))
+		}
+		c := merged[0]
+		if c.Name != "Clerk" {
+			t.Errorf("expected Clerk, got %q", c.Name)
+		}
+		if len(c.PostEvidences) != 1 {
+			t.Fatalf("expected 1 PostEvidence, got %d", len(c.PostEvidences))
+		}
+		pe := c.PostEvidences[0]
+		if pe.ResolutionMethod != types.ResolvedByCompanyURL || pe.Confidence != 100 {
+			t.Errorf("expected ResolvedByCompanyURL (100), got %s (%d)", pe.ResolutionMethod, pe.Confidence)
+		}
+	})
+
+	t.Run("Post with author URN -> resolved with author_company", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/posts/test-post-2",
+				HTML: `{"actorNavigationUrl":"https://www.linkedin.com/company/clerk"}`,
+				Type: string(types.PageKindPost),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 candidate, got %d", len(merged))
+		}
+		c := merged[0]
+		if c.Name != "Clerk" {
+			t.Errorf("expected Clerk, got %q", c.Name)
+		}
+		if len(c.PostEvidences) != 1 {
+			t.Fatalf("expected 1 PostEvidence, got %d", len(c.PostEvidences))
+		}
+		pe := c.PostEvidences[0]
+		if pe.ResolutionMethod != types.ResolvedByAuthorCompany || pe.Confidence != 100 {
+			t.Errorf("expected ResolvedByAuthorCompany (100), got %s (%d)", pe.ResolutionMethod, pe.Confidence)
+		}
+	})
+
+	t.Run("Post with org URN -> resolved with org_urn", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/posts/test-post-3",
+				HTML: `urn:li:fsd_company:111111`,
+				Type: string(types.PageKindPost),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 candidate, got %d", len(merged))
+		}
+		pe := merged[0].PostEvidences[0]
+		if pe.ResolutionMethod != types.ResolvedByOrgURN || pe.Confidence != 95 {
+			t.Errorf("expected ResolvedByOrgURN (95), got %s (%d)", pe.ResolutionMethod, pe.Confidence)
+		}
+	})
+
+	t.Run("Post with tagged mention -> resolved with tagged_company", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/posts/test-post-4",
+				HTML: `We worked with <a href="/company/clerk">@Clerk</a> on this.`,
+				Type: string(types.PageKindPost),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 candidate, got %d", len(merged))
+		}
+		pe := merged[0].PostEvidences[0]
+		if pe.ResolutionMethod != types.ResolvedByCompanyURL || pe.Confidence != 100 {
+			t.Errorf("expected ResolvedByCompanyURL (100), got %s (%d)", pe.ResolutionMethod, pe.Confidence)
+		}
+	})
+
+	t.Run("Post with plain text mention only -> resolve via search fallback", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/posts/test-post-5",
+				HTML: `<meta name="description" content="We worked with Clerk Inc on this.">`,
+				Type: string(types.PageKindPost),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 candidate resolved from mention search, got %d", len(merged))
+		}
+		pe := merged[0].PostEvidences[0]
+		if pe.ResolutionMethod != types.ResolvedByCompanyMention || pe.Confidence != 70 {
+			t.Errorf("expected ResolvedByCompanyMention (70), got %s (%d)", pe.ResolutionMethod, pe.Confidence)
+		}
+	})
+
+	t.Run("Post without company signals -> rejected/discarded", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/posts/boring-post",
+				HTML: `Just a post discussing general weather.`,
+				Type: string(types.PageKindPost),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 0 {
+			t.Errorf("expected 0 candidates, got %d", len(merged))
+		}
+	})
+
+	t.Run("Non-company types -> rejected/discarded", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/in/someperson",
+				HTML: `Some person profile`,
+				Type: string(types.PageKindPerson),
+			},
+			{
+				URL:  "https://www.linkedin.com/events/someevent",
+				HTML: `Some event page`,
+				Type: string(types.PageKindEvent),
+			},
+			{
+				URL:  "https://www.linkedin.com/newsletters/somenewsletter",
+				HTML: `Some newsletter page`,
+				Type: string(types.PageKindNewsletter),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 0 {
+			t.Errorf("expected 0 candidates, got %d", len(merged))
+		}
+	})
+
+	t.Run("Duplicate posts reference same company -> merged correctly with multiple evidence", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/posts/clerk-post-1",
+				HTML: `migrating to Canva to Figma <a href="/company/clerk">Clerk</a>`,
+				Type: string(types.PageKindPost),
+			},
+			{
+				URL:  "https://www.linkedin.com/posts/clerk-post-2",
+				HTML: `hiring first product designer at <a href="/company/clerk">Clerk</a>`,
+				Type: string(types.PageKindPost),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 company candidate, got %d", len(merged))
+		}
+		c := merged[0]
+		if len(c.PostEvidences) != 2 {
+			t.Errorf("expected 2 PostEvidence entries, got %d", len(c.PostEvidences))
+		}
+	})
+
+	t.Run("Showcase page -> accepted as company-like", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/showcase/clerk-enterprise",
+				HTML: "<!-- MOCK COMPANY PAGE FOR https://www.linkedin.com/company/clerk -->",
+				Type: string(types.PageKindShowcase),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 candidate, got %d", len(merged))
+		}
+	})
+
+	t.Run("School page -> accepted as company-like", func(t *testing.T) {
+		pages := []types.RawPage{
+			{
+				URL:  "https://www.linkedin.com/school/mit",
+				HTML: "<!-- MOCK COMPANY PAGE FOR https://www.linkedin.com/company/clerk -->",
+				Type: string(types.PageKindSchool),
+			},
+		}
+		merged := e.parseAndMerge(ctx, pages)
+		if len(merged) != 1 {
+			t.Fatalf("expected 1 candidate, got %d", len(merged))
+		}
+	})
+}
+

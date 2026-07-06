@@ -1,10 +1,12 @@
 package parser
 
 import (
+	"fmt"
 	"html"
 	"regexp"
 	"strings"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/classifier"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 )
 
@@ -23,36 +25,34 @@ type CompanyEntity struct {
 	Specialties  []string `json:"specialties"`
 }
 
-func ParseCompany(page types.RawPage) *CompanyEntity {
-	html := page.HTML
+func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 	url := page.URL
+	kind := classifier.ClassifyURL(url)
+	if !classifier.IsCompanyLike(kind) {
+		return nil, fmt.Errorf("parser: page %q has kind %q; only company, showcase, and school pages are accepted", url, kind)
+	}
+
+	htmlVal := page.HTML
 	lowURL := strings.ToLower(url)
 
 	// Check if this is a mock page comment
-	if strings.Contains(html, "<!-- MOCK COMPANY PAGE") {
-		return getMockCompanyEntity(lowURL)
+	if strings.Contains(htmlVal, "<!-- MOCK COMPANY PAGE") {
+		return getMockCompanyEntity(lowURL), nil
 	}
 
 	// Parsing actual HTML details via standard meta/title extractors
-	title := extractRegex(html, `<title>([^<]+)</title>`)
-	name := title
-	if idx := strings.Index(name, "|"); idx >= 0 {
-		name = name[:idx]
-	}
-	if idx := strings.Index(name, "-"); idx >= 0 {
-		name = name[:idx]
-	}
-	name = strings.TrimSpace(name)
+	title := extractRegex(htmlVal, `<title>([^<]+)</title>`)
+	name := cleanCompanyName(title)
 
-	description := extractRegex(html, `<meta name="description" content="([^"]+)"`)
+	description := extractRegex(htmlVal, `<meta name="description" content="([^"]+)"`)
 	if description == "" {
-		description = extractRegex(html, `<p class="[^"]*about[^"]*">([^<]+)</p>`)
+		description = extractRegex(htmlVal, `<p class="[^"]*about[^"]*">([^<]+)</p>`)
 	}
 
-	website := extractWebsite(html)
+	website := extractWebsite(htmlVal)
 
-	industry := extractRegex(html, `industry":"([^"]+)"`)
-	employees := extractRegex(html, `staffCountRange":{"start":\d+,"end":\d+}`)
+	industry := extractRegex(htmlVal, `industry":"([^"]+)"`)
+	employees := extractRegex(htmlVal, `staffCountRange":{"start":\d+,"end":\d+}`)
 
 	return &CompanyEntity{
 		Name:         name,
@@ -67,7 +67,7 @@ func ParseCompany(page types.RawPage) *CompanyEntity {
 		Founded:      "Unknown",
 		CompanyType:  "Unknown",
 		Specialties:  nil,
-	}
+	}, nil
 }
 
 // LinkedIn company pages embed the company website inside JSON blobs rather than
@@ -100,6 +100,39 @@ func cleanWebsite(raw string) string {
 		w = w[:idx]
 	}
 	return w
+}
+
+// titleBadgePrefix matches the "(3) " unread-notification badge LinkedIn prepends
+// to the page <title> when logged in.
+var titleBadgePrefix = regexp.MustCompile(`^\(\d+\)\s*`)
+
+// linkedInTabSuffixes are the section-tab names LinkedIn appends to a company
+// page title as ": <Tab>" (the collector lands on the Overview tab).
+var linkedInTabSuffixes = []string{
+	"Overview", "About", "Posts", "Jobs", "People", "Life",
+	"Videos", "Events", "Insights", "Products", "Home",
+}
+
+// cleanCompanyName turns a LinkedIn company page <title> such as
+// "(3) GrackerAI: Overview | LinkedIn" into the bare company name "GrackerAI".
+func cleanCompanyName(title string) string {
+	name := title
+	// Drop "| LinkedIn" (and anything after the first pipe).
+	if idx := strings.Index(name, "|"); idx >= 0 {
+		name = name[:idx]
+	}
+	name = strings.TrimSpace(name)
+	// Drop the leading "(N) " notification badge count.
+	name = titleBadgePrefix.ReplaceAllString(name, "")
+	// Drop a trailing ": <Tab>" section suffix (only known tab names, so real
+	// company names containing a colon are left intact).
+	for _, tab := range linkedInTabSuffixes {
+		if strings.HasSuffix(name, ": "+tab) {
+			name = strings.TrimSuffix(name, ": "+tab)
+			break
+		}
+	}
+	return strings.TrimSpace(name)
 }
 
 func extractRegex(html, pattern string) string {

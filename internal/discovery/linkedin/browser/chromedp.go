@@ -416,10 +416,36 @@ func (b *ChromedpBrowser) Close() error {
 
 func (b *ChromedpBrowser) NewTab() (Browser, error) {
 	tabCtx, tabCancel := chromedp.NewContext(b.ctx)
-	if err := chromedp.Run(tabCtx); err != nil {
-		tabCancel()
-		return nil, fmt.Errorf("chromedp: failed to initialize tab: %w", err)
+
+	blockedPatterns := []*network.BlockPattern{
+		{URLPattern: "*://*/*.png", Block: true},
+		{URLPattern: "*://*/*.jpg", Block: true},
+		{URLPattern: "*://*/*.jpeg", Block: true},
+		{URLPattern: "*://*/*.gif", Block: true},
+		{URLPattern: "*://*/*.svg", Block: true},
+		{URLPattern: "*://*/*.woff", Block: true},
+		{URLPattern: "*://*/*.woff2", Block: true},
+		{URLPattern: "*://*/*.ttf", Block: true},
+		{URLPattern: "*://*/*.eot", Block: true},
+		{URLPattern: "*://*/*.mp4", Block: true},
+		{URLPattern: "*://*/*.webm", Block: true},
+		{URLPattern: "*://*/*.ogg", Block: true},
+		{URLPattern: "*://*/*.mp3", Block: true},
+		{URLPattern: "*://*/*analytics*", Block: true},
+		{URLPattern: "*://*/*ads*", Block: true},
+		{URLPattern: "*://*/*tracking*", Block: true},
+		{URLPattern: "*://*/*doubleclick*", Block: true},
 	}
+
+	err := chromedp.Run(tabCtx,
+		network.Enable(),
+		network.SetBlockedURLs().WithURLPatterns(blockedPatterns),
+	)
+	if err != nil {
+		tabCancel()
+		return nil, fmt.Errorf("chromedp: failed to configure request blocking on tab: %w", err)
+	}
+
 	return &ChromedpBrowser{
 		ctx:    tabCtx,
 		cancel: tabCancel,

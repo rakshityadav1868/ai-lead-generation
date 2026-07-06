@@ -41,7 +41,8 @@ CRITICAL RULES:
   - 'post_query_groups' MUST ONLY contain queries designed to search LinkedIn Posts/Content (e.g. targeting competitor comparisons, migrations, hiring announcements, and pain points like 'Mem0 vs Zep', 'Letta alternative', 'replacing Google Alerts', 'looking for Google Alerts alternative', 'switching from VisualPing', 'hiring first PR manager').
 - ELIMINATE SEMANTIC DUPLICATES: Ensure no duplicate queries, no wording variations of the same query, and no repeated intent. Every query must represent a unique discovery angle.
 - DO NOT GENERATE GENERIC SEARCHES: Never output generic keywords (e.g., "AI Startup", "Software Company", "Marketing Company", "Legal Firm", "Financial Company"). Instead, generate intent-rich searches.
-- DYNAMIC QUERY GENERATION: Do not generate a fixed number of queries. Dynamically decide the query count based on ICP breadth, market complexity, competitors, use cases, and confidence (can be anywhere from 15 to 60 company queries and 15 to 60 post queries).
+- RECALL-FIRST BREADTH: Discovery is intentionally recall-first — a downstream Research engine performs rejection, so your job is broad, intelligent retrieval, NOT precision filtering. Generate a RICH strategy: aim for 25-40 company_query_groups queries and 25-40 post_query_groups queries (more when the ICP is broad). Organize them into MANY orthogonal categories such as: Competitor Users, Alternative Users, Technology Users, CRM Users, Support Software Users, Hiring Intent, Funding, Expansion, Growth, Migration, Pain Signals, Buying Signals, Compliance, Industry, Sub-Industry, Use Cases, Job Postings, Communities, Founder Posts, Employee Posts, Marketing Stack, Engineering Stack, Integrations, AI Adoption, Customer Support Maturity, Website Modernization, Digital Transformation, Automation Adoption. Each category should contain multiple orthogonal search strategies. Prefer coverage over repetition.
+- RICH STRUCTURED ICP: Populate the 'icp_profile' object as completely as the evidence allows. It is the canonical buying model. Fill every dimension you can defensibly infer from the Business and Market graphs (segmentation, firmographics, geography, technographics — tech stack, cloud, CRM, marketing/support/analytics platforms, CMS, payment, integrations, developer tools, open-source usage; signals & triggers — hiring, expansion, funding, leadership, technology adoption, buying triggers, pain points, behavioral, search intent; competitive — competitors, competitor customers, alternatives, migration patterns; compliance & maturity — compliance requirements, digital/AI/automation maturity, website characteristics; buying committee — departments, decision makers, influencers, economic/technical buyers, end users, champions, job titles; GTM context — use cases, customer segments, communities, tech keywords). NEVER fabricate a dimension you cannot infer — omit it instead (unknown over hallucination). Keep each array to 3-8 of the most discovery-useful values.
 
 Your output MUST be a single, valid JSON object matching the following JSON schema:
 {
@@ -70,6 +71,17 @@ Your output MUST be a single, valid JSON object matching the following JSON sche
     "end_users": "string",
     "buying_committee": "string"
   },
+  "icp_profile": {
+    "primary_icp": "string", "secondary_icp": "string", "expansion_icp": "string", "negative_icp": "string",
+    "industries": ["string"], "sub_industries": ["string"], "company_sizes": ["string"], "employee_ranges": ["string"], "revenue_ranges": ["string"], "funding_stages": ["string"], "growth_stages": ["string"], "business_models": ["string"],
+    "regions": ["string"], "countries": ["string"], "cities": ["string"], "languages": ["string"],
+    "tech_stack": ["string"], "cloud_providers": ["string"], "crm_systems": ["string"], "marketing_platforms": ["string"], "support_platforms": ["string"], "cms": ["string"], "payment_providers": ["string"], "analytics_platforms": ["string"], "integrations": ["string"], "developer_tools": ["string"], "open_source_usage": ["string"],
+    "hiring_patterns": ["string"], "hiring_keywords": ["string"], "expansion_signals": ["string"], "funding_signals": ["string"], "leadership_signals": ["string"], "technology_adoption": ["string"], "buying_triggers": ["string"], "pain_points": ["string"], "behavioral_signals": ["string"], "search_intent": ["string"],
+    "competitors": ["string"], "competitor_customers": ["string"], "alternative_products": ["string"], "migration_patterns": ["string"],
+    "compliance_requirements": ["string"], "digital_maturity": "string", "ai_adoption": "string", "automation_maturity": "string", "website_characteristics": ["string"],
+    "departments": ["string"], "buying_committee": ["string"], "decision_makers": ["string"], "influencers": ["string"], "economic_buyers": ["string"], "technical_buyers": ["string"], "end_users": ["string"], "champions": ["string"], "job_titles": ["string"], "job_descriptions": ["string"],
+    "use_cases": ["string"], "customer_segments": ["string"], "communities": ["string"], "tech_keywords": ["string"]
+  },
   "discovery_dimensions": {
     "industries": ["string"],
     "technologies": ["string"],
@@ -77,7 +89,15 @@ Your output MUST be a single, valid JSON object matching the following JSON sche
     "alternative_products": ["string"],
     "integrations": ["string"],
     "job_titles": ["string"],
-    "pain_points": ["string"]
+    "pain_points": ["string"],
+    "sub_industries": ["string"],
+    "hiring_keywords": ["string"],
+    "buying_triggers": ["string"],
+    "migration_patterns": ["string"],
+    "communities": ["string"],
+    "use_cases": ["string"],
+    "regions": ["string"],
+    "certifications": ["string"]
   },
   "discovery_hypotheses": [
     {
@@ -148,8 +168,10 @@ func (p *Planner) Plan(ctx context.Context, marketGraph *graph.KnowledgeGraph, b
 	resp, err := p.provider.Complete(ctx, llm.CompletionRequest{
 		SystemPrompt: plannerSystemPrompt,
 		UserPrompt:   userPrompt,
-		MaxTokens:    8000,
-		Temperature:  0.2,
+		// The rich ICP profile plus 25-40 queries per type needs a larger
+		// output budget than the legacy 8k.
+		MaxTokens:   16000,
+		Temperature: 0.2,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("planner: LLM complete: %w", err)

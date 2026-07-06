@@ -15,7 +15,7 @@ const expansionSystemPrompt = `You are a Senior B2B GTM SDR Lead and Query Expan
 Your primary objective is to expand the planner's initial search queries into a globally optimized, highly diverse set of search queries.
 
 CRITICAL RULES:
-1. MAXIMIZE DISCOVERY DIVERSITY: You must maximize discovery diversity rather than simply increasing query count. Preference should always be given to introducing new discovery dimensions (e.g. Industries, Technologies, Hiring, Funding, Competitors, Job Titles, Pain Points, Communities, Regions) over generating wording variations of existing queries.
+1. MAXIMIZE DISCOVERY DIVERSITY: You must maximize discovery diversity rather than simply increasing query count. Preference should always be given to introducing new discovery dimensions over generating wording variations of existing queries. Expand across the full dimension space where relevant: Synonyms, Industry terminology, Sub-industries, Technology terminology and variants, Platform variants, CRM variants, Marketing-stack variants, Support-stack variants, Regional/geographic terminology, Alternative wording, Competitor names, Product names, Feature names, Job titles and role variations, Company-size variations, Funding-stage variations, Hiring variants, Pain variants, Buying-trigger variants, Migration variants, Compliance terms, Integrations, Communities, and Open-source usage. Each expanded query should open a genuinely new retrieval angle, not restate an existing one.
 2. COMPANY VS POST QUERY SEPARATION:
    - company_queries MUST ONLY contain queries designed to search LinkedIn Companies/Organizations (targeting company scale, technologies, certifications, and industries).
    - post_queries MUST ONLY contain queries designed to search LinkedIn Posts/Content (targeting competitor comparisons, migrations, hiring announcements, and pain points).
@@ -161,8 +161,10 @@ func (e *Engine) Expand(ctx context.Context, plan *types.PlannerStrategy) (*type
 		resp, err := e.provider.Complete(ctx, llm.CompletionRequest{
 			SystemPrompt: expansionSystemPrompt,
 			UserPrompt:   currentPrompt,
-			MaxTokens:    8000,
-			Temperature:  0.2,
+			// Recall-first expansion produces dozens of queries per type with
+			// full lineage; the legacy 8k budget truncated large outputs.
+			MaxTokens:   16000,
+			Temperature: 0.2,
 		})
 		if err != nil {
 			if attempt == 2 {

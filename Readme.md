@@ -282,28 +282,50 @@ No module recreates information.
 ```
 .
 ├── cmd/
+│   ├── crawler/      # website crawler
+│   ├── business/     # Business Understanding Engine
+│   ├── market/       # Market Understanding Engine
+│   ├── discovery/    # LinkedIn Discovery Engine
+│   ├── research/     # Research Engine (rejection-first)
+│   ├── qualify/      # Qualification Engine (post-research ranking)
+│   ├── contacts/     # Contact Discovery Engine
+│   └── outreach/     # Outreach Engine (draft + human approval)
 ├── internal/
+│   ├── crawler/
 │   ├── business/
 │   ├── market/
 │   ├── discovery/
 │   ├── research/
-│   ├── qualification/
-│   ├── decisionmaker/
-│   ├── graph/
-│   └── orchestrator/
-│
-├── docs/
-│   ├── 00-product-architecture.md
-│   ├── 01-system-architecture.md
-│   ├── 02-business-understanding.md
-│   ├── 03-market-understanding.md
-│   ├── 04-discovery-engine.md
-│   ├── 05-research-engine.md
-│   ├── 06-qualification-engine.md
-│   └── 07-decision-maker-engine.md
-│
+│   ├── qualify/
+│   ├── contacts/
+│   ├── outreach/
+│   └── graph/        # unified Knowledge Graph model
+├── prd/              # canonical Product Requirements Document (5 volumes)
+├── docs/             # per-engine architecture docs + PRD gap analysis
 └── README.md
 ```
+
+---
+
+# Running the Pipeline
+
+Each engine is an independent, resumable CLI. The output of one stage is the
+input of the next:
+
+```bash
+go run ./cmd/crawler   -url https://yourcompany.com        # crawl session
+go run ./cmd/business                                      # → business-graph.json
+go run ./cmd/market                                        # → market-graph.json
+go run ./cmd/discovery                                     # → discovery-graph.json (+ .discovery/ checkpoints)
+go run ./cmd/research                                      # → research-graph.json (+ .research/ memory & reports)
+go run ./cmd/qualify                                       # → .qualify/opportunities.json + qualified-graph.json
+go run ./cmd/contacts                                      # → .contacts/contacts.json + contacts-graph.json
+go run ./cmd/outreach                                      # → .outreach/ drafts (pending approval)
+go run ./cmd/outreach -list                                # review queue
+go run ./cmd/outreach -approve <draft-id> -note "ok"       # human approval (audit-logged)
+```
+
+API keys live in `.env` (see `.env` key names; never commit secrets).
 
 ---
 
@@ -345,7 +367,7 @@ The MVP does not include
 
 - CRM
 - Team collaboration
-- Automated outreach
+- Automated sending (outreach is drafted and requires human approval)
 - Campaign management
 - Analytics
 - Billing

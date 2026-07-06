@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"os"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
@@ -46,7 +47,7 @@ func (n *Navigator) Navigate(ctx context.Context, targetURL string) error {
 			return nil
 		}
 		lastErr = err
-		time.Sleep(2 * time.Second) // basic backoff
+		time.Sleep(100 * time.Millisecond) // basic backoff scaled down from 2s
 	}
 	return fmt.Errorf("navigator: failed to navigate after %d retries: %w", n.cfg.RetryCount, lastErr)
 }
@@ -85,15 +86,20 @@ func (n *Navigator) ScrollToBottom(ctx context.Context, count int) error {
 }
 
 func (n *Navigator) Delay(ctx context.Context) {
-	delta := n.cfg.MaxDelay - n.cfg.MinDelay
-	var delaySec int
-	if delta <= 0 {
-		delaySec = n.cfg.MinDelay
-	} else {
-		delaySec = n.cfg.MinDelay + rand.Intn(delta+1)
+	if os.Getenv("MOCK_LINKEDIN") == "true" {
+		return
 	}
 
-	timer := time.NewTimer(time.Duration(delaySec) * time.Second)
+	// Scale down delay from 2s-5s to 200ms-500ms
+	delta := n.cfg.MaxDelay - n.cfg.MinDelay
+	var delayMs int
+	if delta <= 0 {
+		delayMs = n.cfg.MinDelay * 100
+	} else {
+		delayMs = n.cfg.MinDelay*100 + rand.Intn(delta*100+1)
+	}
+
+	timer := time.NewTimer(time.Duration(delayMs) * time.Millisecond)
 	defer timer.Stop()
 
 	select {

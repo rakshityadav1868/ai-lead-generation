@@ -1,25 +1,27 @@
 .env
-.discovery/
-.debug/
-debug/
+.DS_Store
+
+# Secrets / auth material — never commit
+cookies.txt
+
+# Compiled binaries
 main
 business
 *.exe
 *.test
 *.out
 
-
-# Runtime outputs
+# Runtime state / checkpoints
 .discovery/
+.research/
+.contacts/
+.outreach/
+.qualify/
 .debug/
-
-# Generated graphs
-.discovery-graph.json
-
-.market-graph.json
-.business-graph.json
+debug/
 
 # Screenshots & dumps
 *.png
 *.html
 *.json
+!package.json

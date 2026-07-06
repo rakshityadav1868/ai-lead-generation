@@ -35,15 +35,16 @@ const (
 	NodeTypeSearchStrategy NodeType = "search_strategy"
 
 	// New Redesigned KG Nodes.
-	NodeTypeEvidence       NodeType = "evidence"
-	NodeTypeInference      NodeType = "inference"
-	NodeTypeCapability     NodeType = "capability"
-	NodeTypeMarketInsight  NodeType = "market_insight"
+	NodeTypeEvidence      NodeType = "evidence"
+	NodeTypeInference     NodeType = "inference"
+	NodeTypeCapability    NodeType = "capability"
+	NodeTypeMarketInsight NodeType = "market_insight"
 
 	// Discovery Engine Nodes.
 	NodeTypeCandidateCompany NodeType = "candidate_company"
 	NodeTypeDiscoverySource  NodeType = "discovery_source"
 	NodeTypeSelectionReason  NodeType = "selection_reason"
+	NodeTypeLinkedInPost     NodeType = "linkedin_post"
 
 	NodeTypeHypothesis       NodeType = "hypothesis"
 	NodeTypeObjective        NodeType = "objective"
@@ -56,6 +57,11 @@ const (
 	// Research Engine Nodes.
 	NodeTypeResearchVerdict NodeType = "research_verdict"
 	NodeTypeResearchReport  NodeType = "research_report"
+
+	// Revenue Activation Nodes (Qualification, Contacts, Outreach).
+	NodeTypeOpportunity NodeType = "opportunity"
+	NodeTypeContact     NodeType = "contact"
+	NodeTypeOutreach    NodeType = "outreach"
 )
 
 // validNodeTypes contains the full set of allowed node types.
@@ -96,6 +102,7 @@ var validNodeTypes = map[NodeType]bool{
 	NodeTypeCandidateCompany: true,
 	NodeTypeDiscoverySource:  true,
 	NodeTypeSelectionReason:  true,
+	NodeTypeLinkedInPost:     true,
 	NodeTypeHypothesis:       true,
 	NodeTypeObjective:        true,
 	NodeTypeQuery:            true,
@@ -107,6 +114,11 @@ var validNodeTypes = map[NodeType]bool{
 	// Research Engine Node Types
 	NodeTypeResearchVerdict: true,
 	NodeTypeResearchReport:  true,
+
+	// Revenue Activation Node Types
+	NodeTypeOpportunity: true,
+	NodeTypeContact:     true,
+	NodeTypeOutreach:    true,
 }
 
 // IsValidNodeType reports whether the given string is a recognized node type.
@@ -118,22 +130,22 @@ func IsValidNodeType(nt NodeType) bool {
 type RelationType string
 
 const (
-	RelTypeOffers              RelationType = "OFFERS"
-	RelTypeSolves              RelationType = "SOLVES"
-	RelTypeExperiencedBy       RelationType = "EXPERIENCED_BY"
-	RelTypeHasBuyer            RelationType = "HAS_BUYER"
-	RelTypeContains            RelationType = "CONTAINS"
-	RelTypeTargets             RelationType = "TARGETS"
-	RelTypeIntegrates          RelationType = "INTEGRATES_WITH"
-	RelTypeCompetesWith        RelationType = "COMPETES_WITH"
-	RelTypeSupports            RelationType = "SUPPORTS"
-	RelTypeUses                RelationType = "USES"
-	RelTypeBelongsTo           RelationType = "BELONGS_TO"
-	RelTypeProduces            RelationType = "PRODUCES"
-	RelTypeWorksIn             RelationType = "WORKS_IN"
-	RelTypeServes              RelationType = "SERVES"
-	RelTypePricedAs            RelationType = "PRICED_AS"
-	RelTypeDeployedIn          RelationType = "DEPLOYED_IN"
+	RelTypeOffers               RelationType = "OFFERS"
+	RelTypeSolves               RelationType = "SOLVES"
+	RelTypeExperiencedBy        RelationType = "EXPERIENCED_BY"
+	RelTypeHasBuyer             RelationType = "HAS_BUYER"
+	RelTypeContains             RelationType = "CONTAINS"
+	RelTypeTargets              RelationType = "TARGETS"
+	RelTypeIntegrates           RelationType = "INTEGRATES_WITH"
+	RelTypeCompetesWith         RelationType = "COMPETES_WITH"
+	RelTypeSupports             RelationType = "SUPPORTS"
+	RelTypeUses                 RelationType = "USES"
+	RelTypeBelongsTo            RelationType = "BELONGS_TO"
+	RelTypeProduces             RelationType = "PRODUCES"
+	RelTypeWorksIn              RelationType = "WORKS_IN"
+	RelTypeServes               RelationType = "SERVES"
+	RelTypePricedAs             RelationType = "PRICED_AS"
+	RelTypeDeployedIn           RelationType = "DEPLOYED_IN"
 	RelTypeHasMarketPosition    RelationType = "HAS_MARKET_POSITION"
 	RelTypeUsesBuyingMotion     RelationType = "USES_BUYING_MOTION"
 	RelTypeHasTechnicalMaturity RelationType = "HAS_TECHNICAL_MATURITY"
@@ -154,41 +166,47 @@ const (
 	RelTypeIndustry    RelationType = "INDUSTRY"
 
 	// Discovery Engine Relation Types.
-	RelTypeDiscoveredVia      RelationType = "DISCOVERED_VIA"
-	RelTypeSelectedFor        RelationType = "SELECTED_FOR"
-	RelTypeMatchesICP         RelationType = "MATCHES_ICP"
-	RelTypeUsesTechnology     RelationType = "USES_TECHNOLOGY"
-	RelTypeShowsBuyingSignal  RelationType = "SHOWS_BUYING_SIGNAL"
-	RelTypeUsesCompetitor     RelationType = "USES_COMPETITOR"
-	RelTypeHasGrowthSignal    RelationType = "HAS_GROWTH_SIGNAL"
-	RelTypeHasIntentSignal    RelationType = "HAS_INTENT_SIGNAL"
-	RelTypeHasEvidence        RelationType = "HAS_EVIDENCE"
-	RelTypeRequiresResearch   RelationType = "REQUIRES_RESEARCH"
+	RelTypeDiscoveredVia     RelationType = "DISCOVERED_VIA"
+	RelTypeSelectedFor       RelationType = "SELECTED_FOR"
+	RelTypeMatchesICP        RelationType = "MATCHES_ICP"
+	RelTypeUsesTechnology    RelationType = "USES_TECHNOLOGY"
+	RelTypeShowsBuyingSignal RelationType = "SHOWS_BUYING_SIGNAL"
+	RelTypeUsesCompetitor    RelationType = "USES_COMPETITOR"
+	RelTypeHasGrowthSignal   RelationType = "HAS_GROWTH_SIGNAL"
+	RelTypeHasIntentSignal   RelationType = "HAS_INTENT_SIGNAL"
+	RelTypeHasEvidence       RelationType = "HAS_EVIDENCE"
+	RelTypeRequiresResearch  RelationType = "REQUIRES_RESEARCH"
 
-	RelTypeSupportedBy        RelationType = "SUPPORTED_BY"
-	RelTypeAsserts            RelationType = "ASSERTS"
-	RelTypeFoundBy            RelationType = "FOUND_BY"
-	RelTypeTargetsObjective   RelationType = "TARGETS_OBJECTIVE"
-	RelTypeConfirmsHypothesis RelationType = "CONFIRMS_HYPOTHESIS"
+	RelTypeSupportedBy         RelationType = "SUPPORTED_BY"
+	RelTypeAsserts             RelationType = "ASSERTS"
+	RelTypeFoundBy             RelationType = "FOUND_BY"
+	RelTypeTargetsObjective    RelationType = "TARGETS_OBJECTIVE"
+	RelTypeConfirmsHypothesis  RelationType = "CONFIRMS_HYPOTHESIS"
 	RelTypeHasBuyerEligibility RelationType = "HAS_BUYER_ELIGIBILITY"
-	RelTypeDerivedFrom        RelationType = "DERIVED_FROM"
-	RelTypeConfirms           RelationType = "CONFIRMS"
+	RelTypeDerivedFrom         RelationType = "DERIVED_FROM"
+	RelTypeConfirms            RelationType = "CONFIRMS"
 
-	RelTypeHasSignal          RelationType = "HAS_SIGNAL"
-	RelTypeDiscoveredFrom     RelationType = "DISCOVERED_FROM"
-	RelTypeGeneratedFrom      RelationType = "GENERATED_FROM"
+	RelTypeHasSignal      RelationType = "HAS_SIGNAL"
+	RelTypeDiscoveredFrom RelationType = "DISCOVERED_FROM"
+	RelTypeGeneratedFrom  RelationType = "GENERATED_FROM"
 
-	RelTypePublishedBy        RelationType = "PUBLISHED_BY"
-	RelTypeMentions           RelationType = "MENTIONS"
+	RelTypePublishedBy RelationType = "PUBLISHED_BY"
+	RelTypeMentions    RelationType = "MENTIONS"
+
+	// Revenue Activation Relation Types (Qualification, Contacts, Outreach).
+	RelTypeHasOpportunity    RelationType = "HAS_OPPORTUNITY"
+	RelTypeContactFor        RelationType = "CONTACT_FOR"
+	RelTypeGeneratedOutreach RelationType = "GENERATED_OUTREACH"
+	RelTypeAddressedTo       RelationType = "ADDRESSED_TO"
 
 	// Research Engine Relation Types.
-	RelTypeHasVerdict         RelationType = "HAS_VERDICT"
-	RelTypeHasReport          RelationType = "HAS_REPORT"
-	RelTypeAssertsUseOf       RelationType = "ASSERTS_USE_OF"
-	RelTypeAssertsMigration   RelationType = "ASSERTS_MIGRATION"
-	RelTypeAssertsCompetitor  RelationType = "ASSERTS_COMPETITOR"
-	RelTypeAssertsTool        RelationType = "ASSERTS_TOOL"
-	RelTypeAssertsVendor      RelationType = "ASSERTS_VENDOR"
+	RelTypeHasVerdict        RelationType = "HAS_VERDICT"
+	RelTypeHasReport         RelationType = "HAS_REPORT"
+	RelTypeAssertsUseOf      RelationType = "ASSERTS_USE_OF"
+	RelTypeAssertsMigration  RelationType = "ASSERTS_MIGRATION"
+	RelTypeAssertsCompetitor RelationType = "ASSERTS_COMPETITOR"
+	RelTypeAssertsTool       RelationType = "ASSERTS_TOOL"
+	RelTypeAssertsVendor     RelationType = "ASSERTS_VENDOR"
 )
 
 // validRelationTypes contains the full set of allowed relationship types.
@@ -229,35 +247,41 @@ var validRelationTypes = map[RelationType]bool{
 	RelTypeIndustry:    true,
 
 	// Discovery Engine Relation Types
-	RelTypeDiscoveredVia:     true,
-	RelTypeSelectedFor:       true,
-	RelTypeMatchesICP:        true,
-	RelTypeUsesTechnology:    true,
-	RelTypeShowsBuyingSignal: true,
-	RelTypeUsesCompetitor:    true,
-	RelTypeHasGrowthSignal:   true,
-	RelTypeHasIntentSignal:   true,
-	RelTypeRequiresResearch:  true,
-	RelTypeSupportedBy:        true,
-	RelTypeAsserts:            true,
-	RelTypeFoundBy:            true,
-	RelTypeTargetsObjective:   true,
-	RelTypeConfirmsHypothesis: true,
+	RelTypeDiscoveredVia:       true,
+	RelTypeSelectedFor:         true,
+	RelTypeMatchesICP:          true,
+	RelTypeUsesTechnology:      true,
+	RelTypeShowsBuyingSignal:   true,
+	RelTypeUsesCompetitor:      true,
+	RelTypeHasGrowthSignal:     true,
+	RelTypeHasIntentSignal:     true,
+	RelTypeRequiresResearch:    true,
+	RelTypeSupportedBy:         true,
+	RelTypeAsserts:             true,
+	RelTypeFoundBy:             true,
+	RelTypeTargetsObjective:    true,
+	RelTypeConfirmsHypothesis:  true,
 	RelTypeHasBuyerEligibility: true,
-	RelTypeDerivedFrom:        true,
-	RelTypeConfirms:           true,
-	RelTypeHasSignal:          true,
-	RelTypeDiscoveredFrom:     true,
-	RelTypeGeneratedFrom:      true,
-	RelTypePublishedBy:        true,
-	RelTypeMentions:           true,
-	RelTypeAssertsUseOf:       true,
-	RelTypeAssertsMigration:   true,
-	RelTypeAssertsCompetitor:  true,
-	RelTypeAssertsTool:        true,
-	RelTypeAssertsVendor:      true,
-	RelTypeHasVerdict:         true,
-	RelTypeHasReport:          true,
+	RelTypeDerivedFrom:         true,
+	RelTypeConfirms:            true,
+	RelTypeHasSignal:           true,
+	RelTypeDiscoveredFrom:      true,
+	RelTypeGeneratedFrom:       true,
+	RelTypePublishedBy:         true,
+	RelTypeMentions:            true,
+	RelTypeAssertsUseOf:        true,
+	RelTypeAssertsMigration:    true,
+	RelTypeAssertsCompetitor:   true,
+	RelTypeAssertsTool:         true,
+	RelTypeAssertsVendor:       true,
+	RelTypeHasVerdict:          true,
+	RelTypeHasReport:           true,
+
+	// Revenue Activation Relation Types
+	RelTypeHasOpportunity:    true,
+	RelTypeContactFor:        true,
+	RelTypeGeneratedOutreach: true,
+	RelTypeAddressedTo:       true,
 }
 
 // IsValidRelationType reports whether the given string is a recognized relationship type.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/parser"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
@@ -64,6 +65,7 @@ type CandidateCompany struct {
 	ProfileCompleteness string
 
 	Posts            []parser.PostEntity
+	PostEvidences    []types.PostEvidence
 	Evidences        []graph.Evidence
 	Signals          []string
 	DiscoverySources []string // "LinkedIn Company Search", "LinkedIn Post Search"
@@ -482,6 +484,20 @@ func mergeTwo(dest, src CandidateCompany, matched []string) CandidateCompany {
 		}
 	}
 
+	for _, pe := range src.PostEvidences {
+		peURL := strings.ToLower(strings.TrimSpace(pe.URL))
+		duplicate := false
+		for _, existing := range dest.PostEvidences {
+			if strings.ToLower(strings.TrimSpace(existing.URL)) == peURL {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			dest.PostEvidences = append(dest.PostEvidences, pe)
+		}
+	}
+
 	for _, ev := range src.Evidences {
 		evURL := strings.ToLower(strings.TrimSpace(ev.PageURL))
 		duplicate := false
@@ -733,6 +749,33 @@ func (c *CandidateCompany) InitializeEvidence(fetchedAt time.Time, query string,
 }
 
 func (c *CandidateCompany) Rebuild() {
+	// Propagate buying signals from PostEvidences to Signals
+	for _, pe := range c.PostEvidences {
+		for _, sig := range pe.BuyingSignals {
+			if !contains(c.Signals, sig) {
+				c.Signals = append(c.Signals, sig)
+			}
+		}
+	}
+
+	// Add PostEvidences to the flat Evidence list
+	for _, pe := range c.PostEvidences {
+		evType := EvidenceTypeEmployeePost // Default
+		// Heuristic to check if author looks like a founder/executive if we can,
+		// or if we just default.
+		desc := pe.Text
+		if len(desc) > 100 {
+			desc = desc[:100] + "..."
+		}
+		c.Evidence = append(c.Evidence, Evidence{
+			Type:        evType,
+			Source:      "LinkedIn Post Resolution",
+			Confidence:  pe.Confidence,
+			Timestamp:   pe.Published,
+			Description: fmt.Sprintf("Post by %s: %s (Method: %s)", pe.Author, desc, pe.ResolutionMethod),
+		})
+	}
+
 	// Deduplicate fields
 	c.Specialities = deduplicateStringSlice(c.Specialities)
 	c.DiscoverySources = deduplicateStringSlice(c.DiscoverySources)

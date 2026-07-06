@@ -25,27 +25,36 @@ func main() {
 
 	// --- Flags ---
 	var (
-		inputFlag      = flag.String("graph", "market-graph.json", "Path to input Market Knowledge Graph")
-		businessFlag   = flag.String("business-graph", "", "Path to Business Knowledge Graph (optional)")
-		providerFlag   = flag.String("provider", "gemini", "LLM provider: gemini | deepseek")
-		modelFlag      = flag.String("model", "gemini-2.5-flash", "LLM model name")
-		outputFlag     = flag.String("output", "discovery-graph.json", "Path to write Discovery Knowledge Graph")
-		maxCompFlag    = flag.Int("max-companies", 100, "Max candidate companies to select")
-		logLevel       = flag.String("log-level", "info", "Log level: debug | info | warn | error")
-		resumeFlag       = flag.Bool("resume", false, "Resume execution from the latest checkpoint under .discovery/")
-		profileFlag      = flag.String("chrome-profile", "", "Path to Chrome profile directory (e.g. $HOME/Library/Application Support/Google/Chrome/Profile 2)")
-		debugBrowserFlag = flag.Bool("debug-browser", false, "Enable browser debugging mode dumping page HTML")
-		headlessFlag     = flag.Bool("headless", false, "Run Chrome in headless mode (default: false — recommended)")
-		debugSessionFlag = flag.Bool("debug-session", false, "Print browser session debug diagnostics and exit without running GTM discovery")
-		workersFlag      = flag.Int("workers", 10, "Number of concurrent workers for discovery (default: 10, min: 1, max: 25)")
+		inputFlag          = flag.String("graph", "market-graph.json", "Path to input Market Knowledge Graph")
+		businessFlag       = flag.String("business-graph", "", "Path to Business Knowledge Graph (optional)")
+		providerFlag       = flag.String("provider", "gemini", "LLM provider: gemini | deepseek")
+		modelFlag          = flag.String("model", "gemini-2.5-flash", "LLM model name")
+		outputFlag         = flag.String("output", "discovery-graph.json", "Path to write Discovery Knowledge Graph")
+		maxCompFlag        = flag.Int("max-companies", 2000, "Max candidate companies to select (recall-first; Research filters for precision)")
+		logLevel           = flag.String("log-level", "info", "Log level: debug | info | warn | error")
+		resumeFlag         = flag.Bool("resume", false, "Resume execution from the latest checkpoint under .discovery/")
+		profileFlag        = flag.String("chrome-profile", "", "Path to Chrome profile directory (e.g. $HOME/Library/Application Support/Google/Chrome/Profile 2)")
+		browserFlag        = flag.String("browser", "chrome", "Browser engine: chrome | firefox (firefox uses Firefox Developer Edition via geckodriver)")
+		firefoxProfileFlag = flag.String("firefox-profile", "", "Persistent Firefox profile directory (default: ~/.ai-lead-generation/firefox-profile)")
+		debugBrowserFlag   = flag.Bool("debug-browser", false, "Enable browser debugging mode dumping page HTML")
+		headlessFlag       = flag.Bool("headless", false, "Run the browser in headless mode (default: false — recommended)")
+		debugSessionFlag   = flag.Bool("debug-session", false, "Print browser session debug diagnostics and exit without running GTM discovery")
+		workersFlag        = flag.Int("workers", 10, "Legacy worker hint (retained; tab pool now autoscales, see -min-tabs/-max-tabs)")
+
+		// Browser parallelism / autoscaling flags
+		minTabsFlag        = flag.Int("min-tabs", 6, "Minimum concurrent browser tabs when there is work")
+		maxTabsFlag        = flag.Int("max-tabs", 24, "Maximum concurrent browser tabs (autoscaling ceiling; raise toward 64-100 for aggressive recall)")
+		maxConcurrentFlag  = flag.Int("max-concurrent-requests", 100, "Hard cap on total concurrent browser tabs (rate-limit guard)")
+		searchTabShareFlag = flag.Float64("search-tab-share", 0.4, "Fraction of tabs devoted to search; the rest collect (collection is the bottleneck)")
+		tabsPerQueryFlag   = flag.Float64("tabs-per-query", 0.5, "Desired total tabs per pending search query (autoscaling slope)")
 
 		// Adaptive flags
-		adaptiveFlag     = flag.Bool("adaptive", true, "Enable Adaptive Discovery Engine")
-		maxAdaptiveFlag  = flag.Int("max-adaptive-iter", 3, "Max iterations for Adaptive Discovery")
-		minNewCompFlag   = flag.Int("min-new-companies", 10, "Minimum new companies required to continue adaptive discovery")
-		maxQueriesFlag   = flag.Int("max-queries", 100, "Maximum cumulative queries allowed across iterations")
-		maxPagesFlag     = flag.Int("max-pages", 5, "Maximum pages searched per query")
-		maxRuntimeFlag   = flag.Duration("max-runtime", 10*time.Minute, "Maximum runtime allowed for adaptive discovery")
+		adaptiveFlag    = flag.Bool("adaptive", true, "Enable Adaptive Discovery Engine")
+		maxAdaptiveFlag = flag.Int("max-adaptive-iter", 4, "Max iterations for Adaptive Discovery")
+		minNewCompFlag  = flag.Int("min-new-companies", 15, "Minimum new companies required to continue adaptive discovery")
+		maxQueriesFlag  = flag.Int("max-queries", 250, "Maximum cumulative queries allowed across iterations")
+		maxPagesFlag    = flag.Int("max-pages", 600, "GLOBAL page budget across all queries in a pass (primary recall lever)")
+		maxRuntimeFlag  = flag.Duration("max-runtime", 20*time.Minute, "Maximum runtime allowed for adaptive discovery")
 
 		// Better Search Coverage Engine flags
 		maxDupRateFlag       = flag.Float64("max-dup-rate", 0.70, "Maximum duplicate rate allowed before stopping query search early")
@@ -75,7 +84,7 @@ func main() {
 	if *debugSessionFlag {
 		fmt.Println("Running Standalone Session Debug Tool...")
 		// Explicitly launch the browser
-		b, err := browser.NewChromedpBrowser(*headlessFlag, *profileFlag)
+		b, err := launchBrowser(*browserFlag, *headlessFlag, *profileFlag, *firefoxProfileFlag)
 		if err != nil {
 			fmt.Printf("Error: failed to launch browser: %v\n", err)
 			os.Exit(1)
@@ -191,10 +200,10 @@ func main() {
 	}
 
 	// --- Initialize Browser & Validate Session ---
-	logger.Info("initializing_linkedin_browser_session")
-	b, err := browser.NewChromedpBrowser(*headlessFlag, *profileFlag)
+	logger.Info("initializing_linkedin_browser_session", "browser", *browserFlag)
+	b, err := launchBrowser(*browserFlag, *headlessFlag, *profileFlag, *firefoxProfileFlag)
 	if err != nil {
-		logger.Error("failed to launch Chrome browser", "error", err)
+		logger.Error("failed to launch browser", "browser", *browserFlag, "error", err)
 		os.Exit(1)
 	}
 	defer b.Close()
@@ -242,6 +251,12 @@ func main() {
 	cfg.ModelName = resolvedModel
 	cfg.DebugBrowser = *debugBrowserFlag
 	cfg.WorkerCount = *workersFlag
+
+	cfg.MinBrowserTabs = *minTabsFlag
+	cfg.MaxBrowserTabs = *maxTabsFlag
+	cfg.MaxConcurrentRequests = *maxConcurrentFlag
+	cfg.SearchTabShare = *searchTabShareFlag
+	cfg.TabsPerQuery = *tabsPerQueryFlag
 
 	cfg.AdaptiveDiscoveryEnabled = *adaptiveFlag
 	cfg.MaxAdaptiveIterations = *maxAdaptiveFlag
@@ -379,6 +394,26 @@ func printSummary(result *discovery.Result, outputPath string) {
 	fmt.Printf("\n  Graph Saved:              %s\n", outputPath)
 	fmt.Printf("  Total Duration:           %s\n", m.TotalDuration.Round(time.Millisecond))
 	fmt.Printf("%s\n", div)
+}
+
+// launchBrowser constructs the configured browser engine. "firefox" drives
+// Firefox Developer Edition via geckodriver, authenticating with the LinkedIn
+// li_at cookie from the LINKEDIN_LI_AT environment variable. "chrome" (default)
+// uses the persistent Chrome profile via the DevTools Protocol.
+func launchBrowser(engine string, headless bool, chromeProfile, firefoxProfile string) (browser.Browser, error) {
+	switch strings.ToLower(strings.TrimSpace(engine)) {
+	case "firefox":
+		liAt := os.Getenv("LINKEDIN_LI_AT")
+		if liAt == "" && strings.ToLower(os.Getenv("MOCK_LINKEDIN")) != "true" {
+			fmt.Println("NOTE: LINKEDIN_LI_AT is not set in .env. Firefox will reuse its persistent profile;")
+			fmt.Println("      if that profile is not already logged into LinkedIn, add the li_at cookie to .env.")
+		}
+		return browser.NewFirefoxBrowser(headless, liAt, firefoxProfile)
+	case "chrome", "":
+		return browser.NewChromedpBrowser(headless, chromeProfile)
+	default:
+		return nil, fmt.Errorf("unsupported browser engine %q (use chrome | firefox)", engine)
+	}
 }
 
 func loadEnv(filename string) {
