@@ -1,0 +1,172 @@
+package quality
+
+import (
+	"testing"
+
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+)
+
+func richCandidate(name, url, site string) merge.CandidateCompany {
+	return merge.CandidateCompany{
+		Name: name, LinkedInURL: url, Website: site, WebsiteDomain: "acme.io",
+		Description: "desc", Industry: "Software", EmployeeCount: "51-200",
+		Followers: "1000", Headquarters: "SF", Location: "SF",
+		CompanyType: "Privately Held", Specialities: []string{"x"},
+		Evidence: []merge.Evidence{{Confidence: 90}, {Confidence: 70}},
+		Signals:  []string{"[Decision] QUALIFIED", "hiring"},
+	}
+}
+
+func TestCompletenessFullAndSparse(t *testing.T) {
+	if s, missing := Completeness(richCandidate("Acme", "https://linkedin.com/company/acme", "https://acme.io")); s != 100 || len(missing) != 0 {
+		t.Errorf("full candidate: score=%d missing=%v want 100/none", s, missing)
+	}
+	sparse := merge.CandidateCompany{Name: "Acme"}
+	if s, missing := Completeness(sparse); s >= 30 || len(missing) == 0 {
+		t.Errorf("sparse: score=%d missing=%v", s, missing)
+	}
+}
+
+func TestDeriveConfidenceEvidenceAware(t *testing.T) {
+	strong := richCandidate("Acme", "https://linkedin.com/company/acme", "https://acme.io")
+	weak := merge.CandidateCompany{Name: "Weak", LinkedInURL: "https://linkedin.com/company/weak"}
+
+	sc, reasons := DeriveConfidence(strong)
+	wc, _ := DeriveConfidence(weak)
+	if sc <= wc {
+		t.Errorf("strong candidate confidence %d should exceed weak %d", sc, wc)
+	}
+	if len(reasons) == 0 {
+		t.Error("confidence must carry reasons")
+	}
+	// Missing metadata reduces but does not zero confidence when evidence exists.
+	thinButEvidenced := merge.CandidateCompany{
+		Name: "Evidenced", LinkedInURL: "https://linkedin.com/company/e",
+		Evidence: []merge.Evidence{{Confidence: 95}},
+	}
+	if c, _ := DeriveConfidence(thinButEvidenced); c == 0 {
+		t.Error("strong evidence should keep confidence above zero despite thin metadata")
+	}
+}
+
+func TestQualityScoreOrdering(t *testing.T) {
+	strong := QualityScore(richCandidate("Acme", "https://linkedin.com/company/acme", "https://acme.io"))
+	weak := QualityScore(merge.CandidateCompany{Name: "W", LinkedInURL: "https://linkedin.com/company/w"})
+	if strong <= weak {
+		t.Errorf("strong quality %d should exceed weak %d", strong, weak)
+	}
+}
+
+func TestValidateRejectsInvalidAndDuplicates(t *testing.T) {
+	cands := []merge.CandidateCompany{
+		richCandidate("Acme", "https://www.linkedin.com/company/acme", "https://acme.io"),
+		// Duplicate LinkedIn URL (different casing / trailing slash).
+		richCandidate("Acme Inc", "https://linkedin.com/company/acme/", "https://acme.io"),
+		// Placeholder name.
+		{Name: "LinkedIn", LinkedInURL: "https://linkedin.com/company/x"},
+		// Not a company URL (a person).
+		{Name: "Somebody", LinkedInURL: "https://linkedin.com/in/somebody"},
+		// Missing URL.
+		{Name: "NoURL"},
+	}
+	accepted, rejected := ValidateCandidates(cands, DefaultThresholds())
+
+	if len(accepted) != 1 || accepted[0].Name == "" {
+		t.Fatalf("expected 1 accepted unique company, got %d", len(accepted))
+	}
+	reasons := map[RejectReason]int{}
+	for _, r := range rejected {
+		reasons[r.Reason]++
+		if r.Reason == "" {
+			t.Error("every rejection needs a reason")
+		}
+	}
+	if reasons[ReasonInvalidName] == 0 {
+		t.Error("expected an invalid_name rejection")
+	}
+	if reasons[ReasonNotCompanyURL] == 0 {
+		t.Error("expected a not_company_url rejection")
+	}
+	if reasons[ReasonMissingURL] == 0 {
+		t.Error("expected a missing_linkedin_url rejection")
+	}
+	if reasons[ReasonDuplicateURL]+reasons[ReasonDuplicateName]+reasons[ReasonDuplicateWebsite] == 0 {
+		t.Error("expected a duplicate rejection")
+	}
+}
+
+func TestValidateStrongEvidenceRescuesThinMetadata(t *testing.T) {
+	thin := merge.CandidateCompany{
+		Name: "Evidenced Co", LinkedInURL: "https://linkedin.com/company/evidenced",
+		Evidence: []merge.Evidence{{Confidence: 95}},
+	}
+	accepted, rejected := ValidateCandidates([]merge.CandidateCompany{thin}, DefaultThresholds())
+	if len(accepted) != 1 {
+		t.Fatalf("strong evidence should rescue thin metadata, got rejected=%v", rejected)
+	}
+}
+
+func TestValidateDeterministicDedupWinner(t *testing.T) {
+	// Higher-quality duplicate must win regardless of input order.
+	high := richCandidate("Acme", "https://linkedin.com/company/acme", "https://acme.io")
+	low := merge.CandidateCompany{Name: "Acme", LinkedInURL: "https://linkedin.com/company/acme"}
+
+	a1, _ := ValidateCandidates([]merge.CandidateCompany{low, high}, DefaultThresholds())
+	a2, _ := ValidateCandidates([]merge.CandidateCompany{high, low}, DefaultThresholds())
+	if len(a1) != 1 || len(a2) != 1 {
+		t.Fatal("expected single dedup winner")
+	}
+	if QualityScore(a1[0]) != QualityScore(a2[0]) || QualityScore(a1[0]) != QualityScore(high) {
+		t.Error("dedup winner must be the higher-quality candidate, order-independent")
+	}
+}
+
+func TestReports(t *testing.T) {
+	accepted := []merge.CandidateCompany{
+		richCandidate("Acme", "https://linkedin.com/company/acme", "https://acme.io"),
+		{Name: "Beta", LinkedInURL: "https://linkedin.com/company/beta", Website: "https://beta.io",
+			Industry: "SaaS", Evidences: []graph.Evidence{{Confidence: 80}}, Signals: []string{"funding"}},
+	}
+	rejected := []RejectedCandidate{{Name: "X", Reason: ReasonInvalidName}, {Name: "Y", Reason: ReasonDuplicateURL}}
+	outcomes := []ParseOutcome{{OK: true}, {OK: true}, {OK: false, ErrCode: "login_wall"}}
+
+	rep := BuildReport(outcomes, len(accepted)+len(rejected), accepted, rejected)
+
+	if rep.Parser.PagesParsed != 3 || rep.Parser.Succeeded != 2 || rep.Parser.Failed != 1 {
+		t.Errorf("parser report wrong: %+v", rep.Parser)
+	}
+	if rep.Parser.FailureByCode["login_wall"] != 1 {
+		t.Error("parser report should count login_wall failure")
+	}
+	if rep.Metadata.Coverage["name"] != 1.0 {
+		t.Errorf("name coverage should be 1.0, got %v", rep.Metadata.Coverage["name"])
+	}
+	if rep.Metadata.Coverage["website"] != 1.0 {
+		t.Errorf("website coverage should be 1.0, got %v", rep.Metadata.Coverage["website"])
+	}
+	if rep.Graph.Accepted != 2 || rep.Graph.Rejected != 2 {
+		t.Errorf("graph report counts wrong: %+v", rep.Graph)
+	}
+	if rep.Graph.RejectionByReason["invalid_name"] != 1 {
+		t.Error("graph report should tally invalid_name")
+	}
+	if rep.Signals.TotalSignals == 0 || rep.Signals.EvidenceBacked == 0 {
+		t.Errorf("signal report should count evidence-backed signals: %+v", rep.Signals)
+	}
+	// Histogram buckets should sum to accepted count.
+	sum := 0
+	for _, v := range rep.Graph.CompletenessHistogram {
+		sum += v
+	}
+	if sum != len(accepted) {
+		t.Errorf("histogram sums to %d, want %d", sum, len(accepted))
+	}
+}
+
+func TestTopReasons(t *testing.T) {
+	got := TopReasons(map[string]int{"a": 5, "b": 2, "c": 9}, 2)
+	if len(got) != 2 || got[0] != "c (9)" || got[1] != "a (5)" {
+		t.Errorf("TopReasons = %v", got)
+	}
+}

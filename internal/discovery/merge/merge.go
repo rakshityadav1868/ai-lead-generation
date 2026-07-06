@@ -29,6 +29,10 @@ const (
 	EvidenceTypeExpandedQuery EvidenceType = "ExpandedQuery"
 )
 
+// EvidenceParserVersion identifies the extraction code that produced an
+// evidence item, stamped into every Evidence for provenance/auditability.
+const EvidenceParserVersion = "discovery-parser/1.0"
+
 type Evidence struct {
 	Type        EvidenceType  `json:"type"`
 	Source      string        `json:"source"`
@@ -37,6 +41,12 @@ type Evidence struct {
 	Timestamp   time.Time     `json:"timestamp"`
 	Description string        `json:"description"`
 	Age         time.Duration `json:"age"`
+
+	// Provenance (spec §7). Every evidence item records where it came from,
+	// why it was extracted, and by which parser version.
+	SourceURL        string `json:"source_url,omitempty"`
+	ExtractionReason string `json:"extraction_reason,omitempty"`
+	ParserVersion    string `json:"parser_version,omitempty"`
 }
 
 type DiscoveryEvent struct {
@@ -697,11 +707,14 @@ func (c *CandidateCompany) InitializeEvidence(fetchedAt time.Time, query string,
 	// Add Website evidence if Website exists
 	if c.Website != "" {
 		c.Evidence = append(c.Evidence, Evidence{
-			Type:        EvidenceTypeWebsite,
-			Source:      "Website",
-			Confidence:  90,
-			Timestamp:   fetchedAt,
-			Description: fmt.Sprintf("Company website: %s", c.Website),
+			Type:             EvidenceTypeWebsite,
+			Source:           "Website",
+			Confidence:       90,
+			Timestamp:        fetchedAt,
+			Description:      fmt.Sprintf("Company website: %s", c.Website),
+			SourceURL:        c.Website,
+			ExtractionReason: "company website resolved from LinkedIn profile",
+			ParserVersion:    EvidenceParserVersion,
 		})
 	}
 
@@ -712,12 +725,15 @@ func (c *CandidateCompany) InitializeEvidence(fetchedAt time.Time, query string,
 			evType = EvidenceTypeExpandedQuery
 		}
 		c.Evidence = append(c.Evidence, Evidence{
-			Type:        evType,
-			Source:      "Planner",
-			Query:       query,
-			Confidence:  80,
-			Timestamp:   fetchedAt,
-			Description: fmt.Sprintf("Discovered via query: %s", query),
+			Type:             evType,
+			Source:           "Planner",
+			Query:            query,
+			Confidence:       80,
+			Timestamp:        fetchedAt,
+			Description:      fmt.Sprintf("Discovered via query: %s", query),
+			SourceURL:        c.LinkedInURL,
+			ExtractionReason: "discovered via planner/expansion query",
+			ParserVersion:    EvidenceParserVersion,
 		})
 	}
 
@@ -737,11 +753,14 @@ func (c *CandidateCompany) InitializeEvidence(fetchedAt time.Time, query string,
 			desc = desc[:100] + "..."
 		}
 		c.Evidence = append(c.Evidence, Evidence{
-			Type:        evType,
-			Source:      "LinkedIn Post",
-			Confidence:  70,
-			Timestamp:   post.Timestamp,
-			Description: fmt.Sprintf("Post by %s: %s", post.Publisher, desc),
+			Type:             evType,
+			Source:           "LinkedIn Post",
+			Confidence:       70,
+			Timestamp:        post.Timestamp,
+			Description:      fmt.Sprintf("Post by %s: %s", post.Publisher, desc),
+			SourceURL:        post.URL,
+			ExtractionReason: "author/company resolved from LinkedIn post",
+			ParserVersion:    EvidenceParserVersion,
 		})
 	}
 

@@ -59,6 +59,25 @@ type MetricsTracker struct {
 	// Concurrency
 	PeakConcurrentPages int
 	activePages         int
+
+	// Staged Worker Pool metrics
+	SearchJobsCompleted  int
+	CompanyJobsCompleted int
+	PostJobsCompleted    int
+	MentionJobsCompleted int
+
+	HTMLCacheHits       int
+	HTMLCacheMisses     int
+	SearchCacheHits     int
+	SearchCacheMisses   int
+
+	BrowserRestarts     int
+	TabCrashes          int
+
+	PeakActiveTabs      int
+	activeTabs          int
+	totalActiveTabTime  time.Duration
+	totalActiveWorkerTime time.Duration
 }
 
 var GlobalTracker = &MetricsTracker{
@@ -170,7 +189,94 @@ func (m *MetricsTracker) DecrementActivePages() {
 	}
 }
 
-func (m *MetricsTracker) PrintReport(configuredWorkers int) {
+func (m *MetricsTracker) IncrementActiveTabs() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.activeTabs++
+	if m.activeTabs > m.PeakActiveTabs {
+		m.PeakActiveTabs = m.activeTabs
+	}
+}
+
+func (m *MetricsTracker) DecrementActiveTabs(d time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.activeTabs--
+	if m.activeTabs < 0 {
+		m.activeTabs = 0
+	}
+	m.totalActiveTabTime += d
+}
+
+func (m *MetricsTracker) AddWorkerActiveTime(d time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.totalActiveWorkerTime += d
+}
+
+func (m *MetricsTracker) AddJobCompleted(jobType string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch jobType {
+	case "search_company", "search_post":
+		m.SearchJobsCompleted++
+	case "collect_company":
+		m.CompanyJobsCompleted++
+	case "collect_post":
+		m.PostJobsCompleted++
+	case "search_mention":
+		m.MentionJobsCompleted++
+	}
+}
+
+func (m *MetricsTracker) AddHTMLCacheHit() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.HTMLCacheHits++
+	m.CacheHits++
+}
+
+func (m *MetricsTracker) AddHTMLCacheMiss() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.HTMLCacheMisses++
+	m.CacheMisses++
+}
+
+func (m *MetricsTracker) AddSearchCacheHit() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.SearchCacheHits++
+	m.CacheHits++
+}
+
+func (m *MetricsTracker) AddSearchCacheMiss() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.SearchCacheMisses++
+	m.CacheMisses++
+}
+
+func (m *MetricsTracker) RecordBrowserRestart() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.BrowserRestarts++
+}
+
+func (m *MetricsTracker) RecordTabCrash() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.TabCrashes++
+}
+
+type WorkerStats struct {
+	ID            int
+	JobsCompleted int
+	ActiveTime    time.Duration
+	TotalTime     time.Duration
+}
+
+func (m *MetricsTracker) PrintReport(configuredWorkers int, stats []WorkerStats) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -250,5 +356,77 @@ func (m *MetricsTracker) PrintReport(configuredWorkers int) {
 	fmt.Printf("Cache Hit Rate:            %.1f%% (%d hits / %d misses)\n", cacheHitRate, m.CacheHits, m.CacheMisses)
 	fmt.Printf("Duplicates Avoided:        %d\n", m.DuplicatesAvoided)
 	fmt.Println("======================================================")
+	fmt.Println()
+
+	// Calculate worker pool utilization
+	var totalActiveWorkerTime time.Duration
+	var totalWorkerDuration time.Duration
+	for _, s := range stats {
+		totalActiveWorkerTime += s.ActiveTime
+		totalWorkerDuration += s.TotalTime
+	}
+
+	workerUtil := 0.0
+	if totalWorkerDuration > 0 {
+		workerUtil = float64(totalActiveWorkerTime) / float64(totalWorkerDuration) * 100.0
+	}
+
+	// Calculate cache breakdown rates
+	htmlHitRate := 0.0
+	totalHTMLCache := m.HTMLCacheHits + m.HTMLCacheMisses
+	if totalHTMLCache > 0 {
+		htmlHitRate = float64(m.HTMLCacheHits) / float64(totalHTMLCache) * 100.0
+	}
+
+	searchHitRate := 0.0
+	totalSearchCache := m.SearchCacheHits + m.SearchCacheMisses
+	if totalSearchCache > 0 {
+		searchHitRate = float64(m.SearchCacheHits) / float64(totalSearchCache) * 100.0
+	}
+
+	avgActiveTabs := 0.0
+	if totalRuntime > 0 {
+		avgActiveTabs = float64(m.totalActiveTabTime) / float64(totalRuntime)
+	}
+
+	avgSearchTime := time.Duration(0)
+	if m.SearchCount > 0 {
+		avgSearchTime = m.SearchActiveTime / time.Duration(m.SearchCount)
+	}
+
+	fmt.Println("──────────────────────────────────────────────────────")
+	fmt.Println("  Worker Pool Summary")
+	fmt.Println("──────────────────────────────────────────────────────")
+	fmt.Println()
+	fmt.Printf("  Workers:                 %d\n", configuredWorkers)
+	fmt.Printf("  Chrome Processes:         1\n")
+	fmt.Printf("  Tabs Created:            %d\n", configuredWorkers)
+	fmt.Printf("  Peak Active Tabs:        %d\n", m.PeakActiveTabs)
+	fmt.Printf("  Average Active Tabs:     %.1f\n", avgActiveTabs)
+	fmt.Printf("  Browser Restarts:         %d\n", m.BrowserRestarts)
+	fmt.Printf("  Tab Crashes:             %d\n", m.TabCrashes)
+	fmt.Println()
+	fmt.Println("  Jobs")
+	fmt.Printf("  Search Jobs:            %d\n", m.SearchJobsCompleted)
+	fmt.Printf("  Company Jobs:           %d\n", m.CompanyJobsCompleted)
+	fmt.Printf("  Post Jobs:              %d\n", m.PostJobsCompleted)
+	fmt.Printf("  Mention Jobs:           %d\n", m.MentionJobsCompleted)
+	fmt.Println()
+	fmt.Println("  Timing")
+	fmt.Printf("  Avg Search:            %s\n", avgSearchTime.Round(time.Millisecond))
+	fmt.Printf("  Avg Navigation:        %s\n", avgNavigation.Round(time.Millisecond))
+	fmt.Printf("  Avg Parse:             %s\n", avgParse.Round(time.Millisecond))
+	fmt.Printf("  Avg Merge:             %s\n", avgMerge.Round(time.Millisecond))
+	fmt.Printf("  Queue Wait:            %s\n", avgQueueWait.Round(time.Millisecond))
+	fmt.Println()
+	fmt.Printf("  Worker Utilization:      %.0f%%\n", workerUtil)
+	fmt.Printf("  HTML Cache Hit:          %.0f%%\n", htmlHitRate)
+	fmt.Printf("  Search Cache Hit:        %.0f%%\n", searchHitRate)
+	fmt.Println()
+	fmt.Println("  Jobs Per Worker:")
+	for _, s := range stats {
+		fmt.Printf("  Worker %d: %d\n", s.ID, s.JobsCompleted)
+	}
+	fmt.Println("──────────────────────────────────────────────────────")
 	fmt.Println()
 }

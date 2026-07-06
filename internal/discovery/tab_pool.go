@@ -8,68 +8,70 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
 )
 
-type PoolTab struct {
-	browser.Browser
-	pool *TabPool
-}
-
-func (t *PoolTab) Close() error {
-	err := t.Browser.Close()
-	t.pool.release()
-	return err
-}
-
 type TabPool struct {
 	master browser.Browser
-	sem    chan struct{}
+	tabs   chan browser.Browser
 	mu     sync.Mutex
 	closed bool
+	size   int
 }
 
-func NewTabPool(master browser.Browser, maxConcurrent int) *TabPool {
-	if maxConcurrent <= 0 {
-		maxConcurrent = 24
+func NewTabPool(master browser.Browser, size int) *TabPool {
+	if size <= 0 {
+		size = 24
 	}
 	return &TabPool{
 		master: master,
-		sem:    make(chan struct{}, maxConcurrent),
+		tabs:   make(chan browser.Browser, size),
+		size:   size,
 	}
 }
 
-func (p *TabPool) NewTab(ctx context.Context) (browser.Browser, error) {
+func (p *TabPool) Initialize(ctx context.Context) error {
+	for i := 0; i < p.size; i++ {
+		tab, err := p.master.NewTab()
+		if err != nil {
+			// Clean up opened tabs on failure
+			p.Close()
+			return fmt.Errorf("tab pool: failed to pre-create tab %d: %w", i+1, err)
+		}
+		p.tabs <- tab
+	}
+	return nil
+}
+
+func (p *TabPool) Acquire(ctx context.Context) (browser.Browser, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case p.sem <- struct{}{}:
+	case tab, ok := <-p.tabs:
+		if !ok {
+			return nil, fmt.Errorf("tab pool is closed")
+		}
+		return tab, nil
 	}
-
-	p.mu.Lock()
-	if p.closed {
-		<-p.sem
-		p.mu.Unlock()
-		return nil, fmt.Errorf("tab pool: closed")
-	}
-	p.mu.Unlock()
-
-	tab, err := p.master.NewTab()
-	if err != nil {
-		<-p.sem
-		return nil, err
-	}
-
-	return &PoolTab{
-		Browser: tab,
-		pool:    p,
-	}, nil
 }
 
-func (p *TabPool) release() {
-	<-p.sem
+func (p *TabPool) Release(tab browser.Browser) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		tab.Close()
+		return
+	}
+	p.tabs <- tab
 }
 
 func (p *TabPool) Close() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return nil
+	}
 	p.closed = true
+	close(p.tabs)
+	for tab := range p.tabs {
+		tab.Close()
+	}
 	return nil
 }

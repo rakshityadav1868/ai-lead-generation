@@ -17,6 +17,10 @@ const (
 	Qualified   QualificationDecision = "QUALIFIED"
 	LowPriority QualificationDecision = "LOW_PRIORITY"
 	Reject      QualificationDecision = "REJECT"
+	// NeedsEnrichment means the company is not disqualified but lacks enough
+	// metadata to decide. It must be enriched (e.g. from its website) and
+	// re-evaluated — never rejected outright for missing data.
+	NeedsEnrichment QualificationDecision = "NEEDS_ENRICHMENT"
 )
 
 type CompanySummary struct {
@@ -53,10 +57,65 @@ type QualificationResult struct {
 	NegativeSignals    []string              `json:"negative_signals"`
 	Reasoning          string                `json:"reasoning"`
 	NeedsHumanReview   bool                  `json:"needs_human_review"`
+
+	// Evidence-driven explainability (spec §7). Matched/failed dimensions come
+	// from the LLM when provided; MissingDimensions is computed deterministically
+	// from the company metadata so a decision always explains what it lacked.
+	MatchedDimensions []string `json:"matched_dimensions,omitempty"`
+	FailedDimensions  []string `json:"failed_dimensions,omitempty"`
+	MissingDimensions []string `json:"missing_dimensions,omitempty"`
+	EvidenceIDs       []string `json:"evidence_ids,omitempty"`
 }
 
 func (q *QualificationResult) ShouldResearch() bool {
 	return q.Decision == HotLead || q.Decision == Qualified
+}
+
+// missingDimensions returns the ICP-relevant metadata fields absent from the
+// company summary. Used to explain NEEDS_ENRICHMENT and to reduce (not zero)
+// confidence when data is thin.
+func missingDimensions(c CompanySummary) []string {
+	var missing []string
+	add := func(present bool, name string) {
+		if !present {
+			missing = append(missing, name)
+		}
+	}
+	add(strings.TrimSpace(c.Industry) != "", "industry")
+	add(strings.TrimSpace(c.Employees) != "", "employees")
+	add(strings.TrimSpace(c.Website) != "", "website")
+	add(strings.TrimSpace(c.Location) != "", "location")
+	add(strings.TrimSpace(c.Description) != "" || strings.TrimSpace(c.About) != "", "description")
+	return missing
+}
+
+// reconcile applies the never-reject-on-missing-metadata rule deterministically
+// (spec §7). A REJECT with NO disqualifying signals is not a real
+// disqualification — if the company has a website (an enrichment handle) it is
+// downgraded to NEEDS_ENRICHMENT rather than dropped. Companies with actual
+// negative signals keep their REJECT. The result's MissingDimensions is always
+// populated so the decision is explainable.
+func reconcile(result *QualificationResult, input QualificationInput) {
+	result.MissingDimensions = missingDimensions(input.Company)
+
+	if result.Decision != Reject {
+		return
+	}
+	// A genuine disqualification cites a negative signal; a data-poverty
+	// rejection does not.
+	if len(result.NegativeSignals) > 0 {
+		return
+	}
+	hasEnrichmentHandle := strings.TrimSpace(input.Company.Website) != ""
+	if !hasEnrichmentHandle {
+		return
+	}
+	result.Decision = NeedsEnrichment
+	if result.QualificationScore < 45 {
+		result.QualificationScore = 45
+	}
+	result.Reasoning = strings.TrimSpace(result.Reasoning +
+		" [reconciled: no disqualifying signals and metadata is incomplete; enrich from website before rejecting]")
 }
 
 type LeadQualificationEngine struct {
@@ -103,14 +162,27 @@ Consider signals such as:
 - Website quality
 - Confidence of available data
 
+DECISION RULES (evidence-driven, recall-first — Research performs final rejection):
+- Choose REJECT only when there is an ACTIVE disqualifying signal (e.g. wrong industry, out of region, competitor product, clearly wrong business model). Cite it in negative_signals.
+- NEVER reject solely because metadata is missing or incomplete. Missing employee count, industry, or description reduces confidence — it does not disqualify.
+- Use NEEDS_ENRICHMENT when the company is NOT disqualified but you lack enough metadata to judge fit (and a website exists to enrich from). It will be enriched and re-evaluated.
+- A company with a website, a strong ICP match, and good evidence can be QUALIFIED even if some metadata (e.g. employee count) is missing.
+- List matched_dimensions and failed_dimensions (ICP dimensions such as industry, company_size, geography, technology, business_model) that drove your decision.
+
 Your output MUST be a single, valid JSON object matching the following JSON schema:
 {
-  "decision": "HOT_LEAD" | "QUALIFIED" | "LOW_PRIORITY" | "REJECT",
+  "decision": "HOT_LEAD" | "QUALIFIED" | "NEEDS_ENRICHMENT" | "LOW_PRIORITY" | "REJECT",
   "confidence": 0-100,
   "buying_signals": [
     "string"
   ],
   "negative_signals": [
+    "string"
+  ],
+  "matched_dimensions": [
+    "string"
+  ],
+  "failed_dimensions": [
     "string"
   ],
   "reasoning": "string",
@@ -120,12 +192,14 @@ Your output MUST be a single, valid JSON object matching the following JSON sche
 DO NOT wrap output in markdown code blocks. Return raw JSON text only.`
 
 type llmResponse struct {
-	Decision         string   `json:"decision"`
-	Confidence       int      `json:"confidence"`
-	BuyingSignals    []string `json:"buying_signals"`
-	NegativeSignals  []string `json:"negative_signals"`
-	Reasoning        string   `json:"reasoning"`
-	NeedsHumanReview bool     `json:"needs_human_review"`
+	Decision          string   `json:"decision"`
+	Confidence        int      `json:"confidence"`
+	BuyingSignals     []string `json:"buying_signals"`
+	NegativeSignals   []string `json:"negative_signals"`
+	Reasoning         string   `json:"reasoning"`
+	NeedsHumanReview  bool     `json:"needs_human_review"`
+	MatchedDimensions []string `json:"matched_dimensions"`
+	FailedDimensions  []string `json:"failed_dimensions"`
 }
 
 func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input QualificationInput) (*QualificationResult, error) {
@@ -152,9 +226,9 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 		// Fallback decision
 		return &QualificationResult{
 			Decision:           LowPriority,
-			Confidence:          50,
+			Confidence:         50,
 			QualificationScore: 40,
-			Reasoning:           fmt.Sprintf("Failed to parse LLM response: %s (raw response: %q)", err.Error(), content),
+			Reasoning:          fmt.Sprintf("Failed to parse LLM response: %s (raw response: %q)", err.Error(), content),
 			NeedsHumanReview:   true,
 		}, nil
 	}
@@ -166,6 +240,8 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 		score = 90
 	case Qualified:
 		score = 75
+	case NeedsEnrichment:
+		score = 45
 	case LowPriority:
 		score = 40
 	case Reject:
@@ -193,7 +269,7 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 		score = 100
 	}
 
-	return &QualificationResult{
+	result := &QualificationResult{
 		Decision:           QualificationDecision(parsed.Decision),
 		Confidence:         parsed.Confidence,
 		QualificationScore: score,
@@ -201,5 +277,10 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 		NegativeSignals:    parsed.NegativeSignals,
 		Reasoning:          parsed.Reasoning,
 		NeedsHumanReview:   parsed.NeedsHumanReview,
-	}, nil
+		MatchedDimensions:  parsed.MatchedDimensions,
+		FailedDimensions:   parsed.FailedDimensions,
+	}
+	// Deterministic reconciliation: never reject solely for missing metadata.
+	reconcile(result, input)
+	return result, nil
 }

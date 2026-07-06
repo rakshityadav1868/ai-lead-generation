@@ -11,6 +11,11 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 )
 
+var (
+	RecordNavigation func(time.Duration)
+	RecordWaiting    func(time.Duration)
+)
+
 type Navigator struct {
 	browser browser.Browser
 	cfg     types.SearchConfig
@@ -18,10 +23,10 @@ type Navigator struct {
 
 func New(b browser.Browser, cfg types.SearchConfig) *Navigator {
 	if cfg.MinDelay <= 0 {
-		cfg.MinDelay = 2
+		cfg.MinDelay = 500
 	}
 	if cfg.MaxDelay <= 0 {
-		cfg.MaxDelay = 5
+		cfg.MaxDelay = 1500
 	}
 	if cfg.RetryCount <= 0 {
 		cfg.RetryCount = 3
@@ -42,7 +47,11 @@ func (n *Navigator) Navigate(ctx context.Context, targetURL string) error {
 		// Wait human-like delay before navigating
 		n.Delay(ctx)
 
+		start := time.Now()
 		err := n.browser.Navigate(targetURL)
+		if RecordNavigation != nil {
+			RecordNavigation(time.Since(start))
+		}
 		if err == nil {
 			return nil
 		}
@@ -57,7 +66,12 @@ func (n *Navigator) GetHTML(ctx context.Context) (string, error) {
 }
 
 func (n *Navigator) WaitVisible(ctx context.Context, selector string) error {
-	return n.browser.WaitVisible(selector)
+	start := time.Now()
+	err := n.browser.WaitVisible(selector)
+	if RecordWaiting != nil {
+		RecordWaiting(time.Since(start))
+	}
+	return err
 }
 
 func (n *Navigator) CurrentURL(ctx context.Context) (string, error) {

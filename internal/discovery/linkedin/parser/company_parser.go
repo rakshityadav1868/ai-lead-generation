@@ -4,43 +4,138 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/classifier"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 )
 
+// CompanyEntity is the parsed LinkedIn company record. Every populated field is
+// extracted from the page (Voyager JSON preferred, HTML fallback); nothing is
+// inferred or fabricated. Absent fields are left empty (not "Unknown") so
+// completeness scoring and website enrichment can reason about what is missing.
 type CompanyEntity struct {
-	Name         string   `json:"name"`
-	LinkedInURL  string   `json:"linkedin_url"`
-	Website      string   `json:"website"`
-	About        string   `json:"about"`
-	Description  string   `json:"description"`
-	Followers    string   `json:"followers"`
-	Industry     string   `json:"industry"`
-	Employees    string   `json:"employees"`
-	Headquarters string   `json:"headquarters"`
-	Founded      string   `json:"founded"`
-	CompanyType  string   `json:"company_type"`
-	Specialties  []string `json:"specialties"`
+	Name          string   `json:"name"`
+	CanonicalName string   `json:"canonical_name"` // universalName / slug
+	LinkedInURL   string   `json:"linkedin_url"`
+	Website       string   `json:"website"`
+	WebsiteDomain string   `json:"website_domain"`
+	About         string   `json:"about"`
+	Description   string   `json:"description"`
+	Tagline       string   `json:"tagline"`
+	Followers     string   `json:"followers"`
+	Industry      string   `json:"industry"`
+	Employees     string   `json:"employees"`      // display string, e.g. "51-200"
+	EmployeeRange string   `json:"employee_range"` // same as Employees, explicit
+	CompanySize   string   `json:"company_size"`   // human label, e.g. "51-200 employees"
+	Headquarters  string   `json:"headquarters"`
+	Location      string   `json:"location"`
+	Founded       string   `json:"founded"`
+	CompanyType   string   `json:"company_type"`
+	Specialties   []string `json:"specialties"`
+
+	// Structured identity from LinkedIn's data model.
+	OrganizationURN string `json:"organization_urn"`
+	OrganizationID  string `json:"organization_id"`
+	LogoURL         string `json:"logo_url"`
+
+	// Provenance / parser certainty (feeds confidence derivation downstream).
+	Source          string `json:"source"`           // "voyager" | "html" | "mock"
+	ParserCertainty int    `json:"parser_certainty"` // 0-100
 }
 
+// ParseCompany parses a collected LinkedIn company page into a CompanyEntity.
+// It rejects non-company kinds and interstitial/anti-bot pages with a typed
+// *ParseError — such pages never become candidate companies. LinkedIn's
+// embedded Voyager JSON is the primary source; HTML/meta regex is the fallback.
 func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 	url := page.URL
 	kind := classifier.ClassifyURL(url)
 	if !classifier.IsCompanyLike(kind) {
-		return nil, fmt.Errorf("parser: page %q has kind %q; only company, showcase, and school pages are accepted", url, kind)
+		return nil, newParseError(ErrNotCompanyLike, url,
+			fmt.Sprintf("kind %q; only company, showcase, and school pages are accepted", kind))
 	}
 
 	htmlVal := page.HTML
 	lowURL := strings.ToLower(url)
 
-	// Check if this is a mock page comment
+	// Mock pages (tests / MOCK_LINKEDIN) short-circuit before validation.
 	if strings.Contains(htmlVal, "<!-- MOCK COMPANY PAGE") {
-		return getMockCompanyEntity(lowURL), nil
+		e := getMockCompanyEntity(lowURL)
+		e.Source = "mock"
+		e.ParserCertainty = 100
+		finalizeEntity(e, url)
+		return e, nil
 	}
 
-	// Parsing actual HTML details via standard meta/title extractors
+	// Strict page validation: reject interstitial / blocked / anti-bot pages.
+	if code, blocked := detectBlockedPage(htmlVal); blocked {
+		return nil, newParseError(code, url, "page is not a real company profile")
+	}
+
+	// Primary source: LinkedIn embedded Voyager / GraphQL JSON.
+	if vc, ok := extractVoyagerCompany(htmlVal); ok {
+		e := fromVoyager(vc, url)
+		if errCode, bad := validateName(e.Name); bad {
+			return nil, newParseError(errCode, url, "parsed name is empty or placeholder")
+		}
+		// A real Voyager capture carries an organization identifier; its
+		// absence means a malformed/partial page, not a valid company.
+		if e.OrganizationID == "" && e.OrganizationURN == "" {
+			return nil, newParseError(ErrMissingOrgID, url, "voyager record has no organization identifier")
+		}
+		finalizeEntity(e, url)
+		return e, nil
+	}
+
+	// Fallback: HTML / meta extraction (logged-out or non-Voyager markup).
+	e := fromHTML(htmlVal, url)
+	if errCode, bad := validateName(e.Name); bad {
+		return nil, newParseError(errCode, url, "parsed name is empty or placeholder")
+	}
+	finalizeEntity(e, url)
+	return e, nil
+}
+
+// fromVoyager maps a voyagerCompany into a CompanyEntity.
+func fromVoyager(vc voyagerCompany, url string) *CompanyEntity {
+	e := &CompanyEntity{
+		Name:            vc.Name,
+		CanonicalName:   vc.UniversalName,
+		LinkedInURL:     url,
+		Website:         vc.Website,
+		About:           vc.Description,
+		Description:     vc.Description,
+		Tagline:         vc.Tagline,
+		Industry:        vc.Industry,
+		Headquarters:    vc.Headquarters,
+		Location:        vc.Headquarters,
+		CompanyType:     vc.CompanyType,
+		Specialties:     vc.Specialties,
+		OrganizationURN: vc.OrganizationURN,
+		OrganizationID:  vc.OrganizationID,
+		LogoURL:         vc.LogoURL,
+		Source:          "voyager",
+		ParserCertainty: 95,
+	}
+	if vc.FollowerCount > 0 {
+		e.Followers = strconv.Itoa(vc.FollowerCount)
+	}
+	if vc.FoundedYear > 0 {
+		e.Founded = strconv.Itoa(vc.FoundedYear)
+	}
+	if r := formatEmployeeRange(vc.EmployeeStart, vc.EmployeeEnd); r != "" {
+		e.Employees = r
+		e.EmployeeRange = r
+		e.CompanySize = r + " employees"
+	}
+	return e
+}
+
+// fromHTML extracts a CompanyEntity from rendered HTML when no Voyager JSON is
+// available. Lower parser certainty reflects the weaker source.
+func fromHTML(htmlVal, url string) *CompanyEntity {
 	title := extractRegex(htmlVal, `<title>([^<]+)</title>`)
 	name := cleanCompanyName(title)
 
@@ -48,26 +143,66 @@ func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 	if description == "" {
 		description = extractRegex(htmlVal, `<p class="[^"]*about[^"]*">([^<]+)</p>`)
 	}
+	description = html.UnescapeString(description)
 
-	website := extractWebsite(htmlVal)
+	e := &CompanyEntity{
+		Name:            name,
+		LinkedInURL:     url,
+		Website:         extractWebsite(htmlVal),
+		About:           description,
+		Description:     description,
+		Industry:        extractRegex(htmlVal, `industry":"([^"]+)"`),
+		OrganizationURN: extractRegex(htmlVal, `(urn:li:[a-z_]*company:\d+)`),
+		Source:          "html",
+		ParserCertainty: 55,
+	}
+	e.OrganizationID = orgIDFromURN(e.OrganizationURN)
+	if m := regexp.MustCompile(`staffCountRange":\{"start":(\d+),"end":(\d+)\}`).FindStringSubmatch(htmlVal); len(m) == 3 {
+		start, _ := strconv.Atoi(m[1])
+		end, _ := strconv.Atoi(m[2])
+		if r := formatEmployeeRange(start, end); r != "" {
+			e.Employees = r
+			e.EmployeeRange = r
+			e.CompanySize = r + " employees"
+		}
+	}
 
-	industry := extractRegex(htmlVal, `industry":"([^"]+)"`)
-	employees := extractRegex(htmlVal, `staffCountRange":{"start":\d+,"end":\d+}`)
+	// Additional fallback extraction paths: schema.org JSON-LD and OpenGraph
+	// meta fill any fields the title/meta scrape missed. Structured fallbacks
+	// raise parser certainty above the bare title-only baseline.
+	if enrichFromFallbacks(e, htmlVal) {
+		e.ParserCertainty = 65
+	}
+	return e
+}
 
-	return &CompanyEntity{
-		Name:         name,
-		LinkedInURL:  url,
-		Website:      website,
-		About:        description,
-		Description:  description,
-		Followers:    "Unknown",
-		Industry:     industry,
-		Employees:    employees,
-		Headquarters: "Unknown",
-		Founded:      "Unknown",
-		CompanyType:  "Unknown",
-		Specialties:  nil,
-	}, nil
+// finalizeEntity fills derived fields that do not depend on the source: the
+// website domain (from the resolved website) and the LinkedIn URL.
+func finalizeEntity(e *CompanyEntity, url string) {
+	if e.LinkedInURL == "" {
+		e.LinkedInURL = url
+	}
+	if e.Website != "" {
+		e.WebsiteDomain = DomainOf(e.Website)
+	}
+	if e.EmployeeRange == "" && e.Employees != "" {
+		e.EmployeeRange = e.Employees
+	}
+}
+
+// formatEmployeeRange renders a LinkedIn staff-count range as a display string
+// (e.g. "51-200"). An open-ended upper bound renders as "5001+".
+func formatEmployeeRange(start, end int) string {
+	switch {
+	case start <= 0 && end <= 0:
+		return ""
+	case end <= 0:
+		return strconv.Itoa(start) + "+"
+	case start <= 0:
+		return "1-" + strconv.Itoa(end)
+	default:
+		return strconv.Itoa(start) + "-" + strconv.Itoa(end)
+	}
 }
 
 // LinkedIn company pages embed the company website inside JSON blobs rather than
@@ -98,6 +233,11 @@ func cleanWebsite(raw string) string {
 	w := html.UnescapeString(strings.TrimSpace(raw))
 	if idx := strings.IndexAny(w, "?#"); idx >= 0 {
 		w = w[:idx]
+	}
+	// Trim a single trailing slash for a canonical form (but never strip the
+	// slashes in the scheme, e.g. "https://").
+	if strings.HasSuffix(w, "/") && !strings.HasSuffix(w, "://") {
+		w = strings.TrimRight(w, "/")
 	}
 	return w
 }
