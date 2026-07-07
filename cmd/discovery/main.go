@@ -42,8 +42,8 @@ func main() {
 		workersFlag        = flag.Int("workers", 10, "Legacy worker hint (retained; tab pool now autoscales, see -min-tabs/-max-tabs)")
 
 		// Browser parallelism / autoscaling flags
-		minTabsFlag        = flag.Int("min-tabs", 6, "Minimum concurrent browser tabs when there is work")
-		maxTabsFlag        = flag.Int("max-tabs", 24, "Maximum concurrent browser tabs (autoscaling ceiling; raise toward 64-100 for aggressive recall)")
+		minTabsFlag        = flag.Int("min-tabs", 2, "Minimum concurrent browser tabs when there is work")
+		maxTabsFlag        = flag.Int("max-tabs", 4, "Maximum concurrent browser tabs (autoscaling ceiling; raise toward 64-100 for aggressive recall)")
 		maxConcurrentFlag  = flag.Int("max-concurrent-requests", 100, "Hard cap on total concurrent browser tabs (rate-limit guard)")
 		searchTabShareFlag = flag.Float64("search-tab-share", 0.4, "Fraction of tabs devoted to search; the rest collect (collection is the bottleneck)")
 		tabsPerQueryFlag   = flag.Float64("tabs-per-query", 0.5, "Desired total tabs per pending search query (autoscaling slope)")
@@ -130,13 +130,6 @@ func main() {
 		_ = b.Evaluate("document.title", &pageTitle)
 
 		cookies, _ := b.Cookies()
-		hasLiAt := false
-		for _, c := range cookies {
-			if c.Name == "li_at" {
-				hasLiAt = true
-				break
-			}
-		}
 
 		loggedIn := strings.Contains(currURL, "/feed") && !strings.Contains(currURL, "/login")
 
@@ -150,7 +143,6 @@ func main() {
 		fmt.Printf("Current URL:       %s\n", currURL)
 		fmt.Printf("Page Title:        %s\n", pageTitle)
 		fmt.Printf("Cookies Count:     %d\n", len(cookies))
-		fmt.Printf("li_at Present:     %t\n", hasLiAt)
 		fmt.Printf("Logged In:         %t\n", loggedIn)
 		fmt.Println("========================================")
 		os.Exit(0)

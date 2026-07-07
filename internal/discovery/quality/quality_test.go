@@ -164,6 +164,50 @@ func TestReports(t *testing.T) {
 	}
 }
 
+// TestValidateRepairsLegacyRecords covers the exact corrupted records found in
+// the production discovery state: title-artifact names and shortener websites.
+func TestValidateRepairsLegacyRecords(t *testing.T) {
+	legacy := []merge.CandidateCompany{
+		{
+			Name:        "(3) Sicapo: Posts | LinkedIn",
+			LinkedInURL: "https://www.linkedin.com/company/sicapo",
+			Website:     "https://sicapo.io",
+			Industry:    "Software",
+		},
+		{
+			Name:          "Amber",
+			LinkedInURL:   "https://www.linkedin.com/company/amber",
+			Website:       "https://shorturl.at/gFHIY",
+			WebsiteDomain: "shorturl.at",
+			Industry:      "SaaS",
+		},
+		{
+			// A different company that also stored a shorturl.at link must NOT
+			// be deduped against Amber via the shared shortener domain.
+			Name:          "Bolt",
+			LinkedInURL:   "https://www.linkedin.com/company/bolt",
+			Website:       "https://shorturl.at/xYzAB",
+			WebsiteDomain: "shorturl.at",
+			Industry:      "Fintech",
+		},
+	}
+
+	accepted, rejected := ValidateCandidates(legacy, DefaultThresholds())
+	if len(accepted) != 3 {
+		t.Fatalf("expected all 3 legacy records repaired and accepted, got %d (rejected: %+v)", len(accepted), rejected)
+	}
+	names := map[string]bool{}
+	for _, c := range accepted {
+		names[c.Name] = true
+		if c.WebsiteDomain == "shorturl.at" {
+			t.Errorf("%s: shortener domain must never be stored as canonical website domain", c.Name)
+		}
+	}
+	if !names["Sicapo"] {
+		t.Errorf("legacy title artifacts should be repaired to bare name, got %v", names)
+	}
+}
+
 func TestTopReasons(t *testing.T) {
 	got := TopReasons(map[string]int{"a": 5, "b": 2, "c": 9}, 2)
 	if len(got) != 2 || got[0] != "c (9)" || got[1] != "a (5)" {

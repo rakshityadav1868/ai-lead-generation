@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -101,6 +102,8 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 		chromedp.Flag("disable-background-networking", false),
 		chromedp.Flag("enable-features", "NetworkService,NetworkServiceInProcess"),
 		chromedp.Flag("no-profile-picker", true),
+		chromedp.Flag("enable-automation", false),
+		chromedp.Flag("disable-blink-features", "AutomationControlled"),
 	}
 
 	if execPath != "Google Chrome (auto-resolved)" {
@@ -168,6 +171,12 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 		return nil, fmt.Errorf("chromedp: failed to start browser: %w", err)
 	}
 
+	// Inject anti-detection webdriver scripts
+	_ = chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		_, err := page.AddScriptToEvaluateOnNewDocument("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})").Do(ctx)
+		return err
+	}))
+
 	// 4. Add a 3-second wait after browser startup before any navigation
 	time.Sleep(3 * time.Second)
 
@@ -219,19 +228,7 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 		cdpCookies, err = network.GetCookies().Do(ctx)
 		return err
 	}))
-	hasLiAt := false
-	hasJSession := false
-	for _, c := range cdpCookies {
-		if c.Name == "li_at" {
-			hasLiAt = true
-		}
-		if c.Name == "JSESSIONID" {
-			hasJSession = true
-		}
-	}
 	fmt.Printf("Cookie Count:      %d\n", len(cdpCookies))
-	fmt.Printf("li_at Cookie:      %t\n", hasLiAt)
-	fmt.Printf("JSESSIONID Cookie: %t\n", hasJSession)
 	fmt.Println("----------------------------------------")
 
 	// 6. Save diagnostic page and screenshot before LinkedIn validation

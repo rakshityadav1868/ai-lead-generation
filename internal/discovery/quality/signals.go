@@ -5,21 +5,21 @@ import "strings"
 // genericSignals are low-information phrases that carry no discovery value and
 // must not become signal nodes — they are the same for almost every company.
 var genericSignals = map[string]bool{
-	"n/a":               true,
-	"none":              true,
-	"unknown":           true,
-	"company":           true,
-	"business":          true,
-	"software":          true,
-	"technology":        true,
-	"saas":              true,
-	"startup":           true,
-	"growth":            true,
-	"hiring":            true,
+	"n/a":                true,
+	"none":               true,
+	"unknown":            true,
+	"company":            true,
+	"business":           true,
+	"software":           true,
+	"technology":         true,
+	"saas":               true,
+	"startup":            true,
+	"growth":             true,
+	"hiring":             true,
 	"active on linkedin": true,
-	"has a website":     true,
-	"b2b":               true,
-	"company profile":   true,
+	"has a website":      true,
+	"b2b":                true,
+	"company profile":    true,
 }
 
 // metaSignalPrefixes mark internal bookkeeping strings the pipeline appends to
@@ -76,11 +76,11 @@ func isMetaSignal(lower string) bool {
 // SignalStats counts, over a set of candidates' cleaned signals, how many were
 // dropped as generic/meta/duplicate — used by the signal report.
 type SignalCleanStats struct {
-	RawTotal     int `json:"raw_total"`
-	Kept         int `json:"kept"`
-	DroppedMeta  int `json:"dropped_meta"`
+	RawTotal       int `json:"raw_total"`
+	Kept           int `json:"kept"`
+	DroppedMeta    int `json:"dropped_meta"`
 	DroppedGeneric int `json:"dropped_generic"`
-	DroppedDup   int `json:"dropped_duplicate"`
+	DroppedDup     int `json:"dropped_duplicate"`
 }
 
 // CleanSignalsWithStats is CleanSignals plus a breakdown of what was dropped.

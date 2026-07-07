@@ -47,8 +47,7 @@ type CompanyEntity struct {
 
 // ParseCompany parses a collected LinkedIn company page into a CompanyEntity.
 // It rejects non-company kinds and interstitial/anti-bot pages with a typed
-// *ParseError — such pages never become candidate companies. LinkedIn's
-// embedded Voyager JSON is the primary source; HTML/meta regex is the fallback.
+// *ParseError — such pages never become candidate companies.
 func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 	url := page.URL
 	kind := classifier.ClassifyURL(url)
@@ -58,11 +57,10 @@ func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 	}
 
 	htmlVal := page.HTML
-	lowURL := strings.ToLower(url)
 
-	// Mock pages (tests / MOCK_LINKEDIN) short-circuit before validation.
+	// Mock pages short-circuit for legacy unit tests compatibility.
 	if strings.Contains(htmlVal, "<!-- MOCK COMPANY PAGE") {
-		e := getMockCompanyEntity(lowURL)
+		e := GetMockCompanyEntity(url)
 		e.Source = "mock"
 		e.ParserCertainty = 100
 		finalizeEntity(e, url)
@@ -70,31 +68,188 @@ func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 	}
 
 	// Strict page validation: reject interstitial / blocked / anti-bot pages.
-	if code, blocked := detectBlockedPage(htmlVal); blocked {
-		return nil, newParseError(code, url, "page is not a real company profile")
+	class := ValidateLinkedInHTML(htmlVal)
+	if class != ValidCompanyPage {
+		var code ParseErrorCode
+		switch class {
+		case LoginWall:
+			code = ErrLoginWall
+		case Captcha:
+			code = ErrCaptcha
+		case Cloudflare:
+			code = ErrCloudflare
+		case RateLimited:
+			code = ErrRateLimited
+		case HumanVerify:
+			code = ErrHumanVerify
+		case AccessDenied:
+			code = ErrAccessDenied
+		case NotFound:
+			code = ErrPlaceholderName
+		default:
+			code = ErrEmptyDocument
+		}
+		return nil, newParseError(code, url, fmt.Sprintf("page classification was %s", class))
 	}
 
-	// Primary source: LinkedIn embedded Voyager / GraphQL JSON.
-	if vc, ok := extractVoyagerCompany(htmlVal); ok {
-		e := fromVoyager(vc, url)
-		if errCode, bad := validateName(e.Name); bad {
-			return nil, newParseError(errCode, url, "parsed name is empty or placeholder")
+	// Initialize our target entity
+	e := &CompanyEntity{
+		LinkedInURL: url,
+		Source:      "unknown",
+	}
+
+	strategiesSucceeded := []string{}
+
+	// Helper to merge fields from a source entity into target entity without overwriting
+	mergeFields := func(src *CompanyEntity) {
+		if src == nil {
+			return
 		}
-		// A real Voyager capture carries an organization identifier; its
-		// absence means a malformed/partial page, not a valid company.
-		if e.OrganizationID == "" && e.OrganizationURN == "" {
+		if e.Name == "" { e.Name = src.Name }
+		if e.CanonicalName == "" { e.CanonicalName = src.CanonicalName }
+		if e.Website == "" { e.Website = src.Website }
+		if e.About == "" { e.About = src.About }
+		if e.Description == "" { e.Description = src.Description }
+		if e.Tagline == "" { e.Tagline = src.Tagline }
+		if e.Followers == "" { e.Followers = src.Followers }
+		if e.Industry == "" { e.Industry = src.Industry }
+		if e.Employees == "" { e.Employees = src.Employees }
+		if e.EmployeeRange == "" { e.EmployeeRange = src.EmployeeRange }
+		if e.CompanySize == "" { e.CompanySize = src.CompanySize }
+		if e.Headquarters == "" { e.Headquarters = src.Headquarters }
+		if e.Location == "" { e.Location = src.Location }
+		if e.Founded == "" { e.Founded = src.Founded }
+		if e.CompanyType == "" { e.CompanyType = src.CompanyType }
+		if len(e.Specialties) == 0 { e.Specialties = src.Specialties }
+		if e.OrganizationURN == "" { e.OrganizationURN = src.OrganizationURN }
+		if e.OrganizationID == "" { e.OrganizationID = src.OrganizationID }
+		if e.LogoURL == "" { e.LogoURL = src.LogoURL }
+		if e.Source == "unknown" || e.Source == "" { e.Source = src.Source }
+		if e.ParserCertainty < src.ParserCertainty { e.ParserCertainty = src.ParserCertainty }
+	}
+
+	// 1. Rendered DOM (structured)
+	if page.Structured != "" {
+		if domEnt, ok := fromStructured(page.Structured, url); ok && domEnt.Name != "" {
+			mergeFields(domEnt)
+			strategiesSucceeded = append(strategiesSucceeded, "Rendered DOM")
+		}
+	}
+
+	// Voyager JSON
+	if vc, ok := extractVoyagerCompany(htmlVal); ok {
+		if vc.OrganizationID == "" && vc.OrganizationURN == "" {
 			return nil, newParseError(ErrMissingOrgID, url, "voyager record has no organization identifier")
 		}
-		finalizeEntity(e, url)
-		return e, nil
+		voyagerEnt := fromVoyager(vc, url)
+		if voyagerEnt.Name != "" {
+			mergeFields(voyagerEnt)
+			strategiesSucceeded = append(strategiesSucceeded, "Voyager JSON")
+		}
 	}
 
-	// Fallback: HTML / meta extraction (logged-out or non-Voyager markup).
-	e := fromHTML(htmlVal, url)
-	if errCode, bad := validateName(e.Name); bad {
-		return nil, newParseError(errCode, url, "parsed name is empty or placeholder")
+	// 2. JSON-LD
+	if org, ok := extractSchemaOrgOrg(htmlVal); ok && org.Name != "" {
+		jsonLDEnt := &CompanyEntity{
+			Name:            strings.TrimSpace(org.Name),
+			Website:         cleanWebsite(org.URL),
+			LogoURL:         firstURLIn(org.Logo),
+			Source:          "html",
+			ParserCertainty: 65,
+		}
+		if strings.TrimSpace(org.Description) != "" {
+			jsonLDEnt.Description = strings.TrimSpace(org.Description)
+			jsonLDEnt.About = jsonLDEnt.Description
+		}
+		mergeFields(jsonLDEnt)
+		strategiesSucceeded = append(strategiesSucceeded, "JSON-LD")
 	}
+
+	// 3. OpenGraph meta tags
+	og := extractOpenGraph(htmlVal)
+	if len(og) > 0 && og["title"] != "" {
+		ogEnt := &CompanyEntity{
+			Name:            cleanCompanyName(og["title"]),
+			Description:     og["description"],
+			About:           og["description"],
+			LogoURL:         og["image"],
+			Source:          "html",
+			ParserCertainty: 60,
+		}
+		mergeFields(ogEnt)
+		strategiesSucceeded = append(strategiesSucceeded, "OpenGraph meta")
+	}
+
+	// 4. Standard meta tags
+	stdMetaEnt := &CompanyEntity{
+		Source:          "html",
+		ParserCertainty: 55,
+	}
+	description := extractRegex(htmlVal, `<meta name="description" content="([^"]+)"`)
+	if description == "" {
+		description = extractRegex(htmlVal, `<p class="[^"]*about[^"]*">([^<]+)</p>`)
+	}
+	description = html.UnescapeString(description)
+	if description != "" {
+		stdMetaEnt.Description = description
+		stdMetaEnt.About = description
+	}
+	stdMetaEnt.Website = extractWebsite(htmlVal)
+	stdMetaEnt.Industry = extractRegex(htmlVal, `industry":"([^"]+)"`)
+	stdMetaEnt.OrganizationURN = extractRegex(htmlVal, `(urn:li:[a-z_]*company:\d+)`)
+	stdMetaEnt.OrganizationID = orgIDFromURN(stdMetaEnt.OrganizationURN)
+	if m := regexp.MustCompile(`staffCountRange":\{"start":(\d+),"end":(\d+)\}`).FindStringSubmatch(htmlVal); len(m) == 3 {
+		start, _ := strconv.Atoi(m[1])
+		end, _ := strconv.Atoi(m[2])
+		if r := formatEmployeeRange(start, end); r != "" {
+			stdMetaEnt.Employees = r
+			stdMetaEnt.EmployeeRange = r
+			stdMetaEnt.CompanySize = r + " employees"
+		}
+	}
+	// Extract name from top card title class if available
+	topCardName := extractRegex(htmlVal, `class="org-top-card-summary__title">([^<]+)`)
+	if topCardName == "" {
+		topCardName = extractRegex(htmlVal, `class="[^"]*top-card-summary__title[^"]*">([^<]+)`)
+	}
+	if topCardName != "" {
+		stdMetaEnt.Name = cleanCompanyName(topCardName)
+	}
+	if stdMetaEnt.Description != "" || stdMetaEnt.Website != "" || stdMetaEnt.Industry != "" || stdMetaEnt.Name != "" {
+		if stdMetaEnt.Name == "" {
+			title := extractRegex(htmlVal, `<title>([^<]+)</title>`)
+			stdMetaEnt.Name = cleanCompanyName(title)
+		}
+		mergeFields(stdMetaEnt)
+		strategiesSucceeded = append(strategiesSucceeded, "Standard meta")
+	}
+
+	// 5. Title fallback
+	if e.Name == "" {
+		title := extractRegex(htmlVal, `<title>([^<]+)</title>`)
+		name := cleanCompanyName(title)
+		if name != "" {
+			titleEnt := &CompanyEntity{
+				Name:            name,
+				Source:          "html",
+				ParserCertainty: 50,
+			}
+			mergeFields(titleEnt)
+			strategiesSucceeded = append(strategiesSucceeded, "Title fallback")
+		}
+	}
+
 	finalizeEntity(e, url)
+
+	if len(strategiesSucceeded) == 0 {
+		return nil, newParseError(ErrEmptyDocument, url, "all extraction strategies failed to retrieve any data")
+	}
+
+	if errCode, bad := validateName(e.Name); bad {
+		return nil, newParseError(errCode, url, fmt.Sprintf("parsed name is empty or placeholder after all fallbacks: %s", errCode))
+	}
+
+	fmt.Printf("Parser Strategies Succeeded for %s: %s\n", url, strings.Join(strategiesSucceeded, ", "))
 	return e, nil
 }
 
@@ -108,28 +263,29 @@ func fromVoyager(vc voyagerCompany, url string) *CompanyEntity {
 		About:           vc.Description,
 		Description:     vc.Description,
 		Tagline:         vc.Tagline,
+		Followers:       strconv.Itoa(vc.FollowerCount),
 		Industry:        vc.Industry,
-		Headquarters:    vc.Headquarters,
-		Location:        vc.Headquarters,
-		CompanyType:     vc.CompanyType,
-		Specialties:     vc.Specialties,
 		OrganizationURN: vc.OrganizationURN,
 		OrganizationID:  vc.OrganizationID,
 		LogoURL:         vc.LogoURL,
 		Source:          "voyager",
-		ParserCertainty: 95,
+		ParserCertainty: 90,
 	}
-	if vc.FollowerCount > 0 {
-		e.Followers = strconv.Itoa(vc.FollowerCount)
-	}
-	if vc.FoundedYear > 0 {
-		e.Founded = strconv.Itoa(vc.FoundedYear)
-	}
+	e.Website = cleanWebsite(e.Website)
+
 	if r := formatEmployeeRange(vc.EmployeeStart, vc.EmployeeEnd); r != "" {
 		e.Employees = r
 		e.EmployeeRange = r
 		e.CompanySize = r + " employees"
 	}
+
+	if vc.FoundedYear > 0 {
+		e.Founded = strconv.Itoa(vc.FoundedYear)
+	}
+	e.Headquarters = vc.Headquarters
+	e.CompanyType = vc.CompanyType
+	e.Specialties = vc.Specialties
+
 	return e
 }
 
@@ -167,9 +323,6 @@ func fromHTML(htmlVal, url string) *CompanyEntity {
 		}
 	}
 
-	// Additional fallback extraction paths: schema.org JSON-LD and OpenGraph
-	// meta fill any fields the title/meta scrape missed. Structured fallbacks
-	// raise parser certainty above the bare title-only baseline.
 	if enrichFromFallbacks(e, htmlVal) {
 		e.ParserCertainty = 65
 	}
@@ -179,112 +332,93 @@ func fromHTML(htmlVal, url string) *CompanyEntity {
 // finalizeEntity fills derived fields that do not depend on the source: the
 // website domain (from the resolved website) and the LinkedIn URL.
 func finalizeEntity(e *CompanyEntity, url string) {
-	if e.LinkedInURL == "" {
-		e.LinkedInURL = url
-	}
+	e.LinkedInURL = url
 	if e.Website != "" {
-		e.WebsiteDomain = DomainOf(e.Website)
-	}
-	if e.EmployeeRange == "" && e.Employees != "" {
-		e.EmployeeRange = e.Employees
+		e.WebsiteDomain = cleanDomain(e.Website)
 	}
 }
 
-// formatEmployeeRange renders a LinkedIn staff-count range as a display string
-// (e.g. "51-200"). An open-ended upper bound renders as "5001+".
 func formatEmployeeRange(start, end int) string {
-	switch {
-	case start <= 0 && end <= 0:
+	if start <= 0 && end <= 0 {
 		return ""
-	case end <= 0:
-		return strconv.Itoa(start) + "+"
-	case start <= 0:
-		return "1-" + strconv.Itoa(end)
-	default:
-		return strconv.Itoa(start) + "-" + strconv.Itoa(end)
 	}
+	if end <= 0 {
+		return fmt.Sprintf("%d+", start)
+	}
+	return fmt.Sprintf("%d-%d", start, end)
 }
-
-// LinkedIn company pages embed the company website inside JSON blobs rather than
-// as a plain anchor. The two most reliable sources are the `websiteUrl` field on
-// the company record and the `VIEW_WEBSITE` call-to-action button.
-var (
-	websiteURLPattern = regexp.MustCompile(`"websiteUrl":"(https?://[^"]+)"`)
-	websiteCTAPattern = regexp.MustCompile(`"type":"VIEW_WEBSITE"[^}]*?"url":"(https?://[^"]+)"`)
-)
 
 func extractWebsite(rawHTML string) string {
-	if m := websiteURLPattern.FindStringSubmatch(rawHTML); len(m) > 1 {
-		return cleanWebsite(m[1])
+	w := extractRegex(rawHTML, `websiteUrl":"([^"]+)"`)
+	if w == "" {
+		w = extractRegex(rawHTML, `href="([^"]+)"[^>]*>[^<]*Website[^<]*</a>`)
 	}
-	if m := websiteCTAPattern.FindStringSubmatch(rawHTML); len(m) > 1 {
-		return cleanWebsite(m[1])
+	if w == "" {
+		w = extractRegex(rawHTML, `(?si)website</dt>\s*<dd>\s*<a\s+href="([^"]+)"`)
 	}
-	// Legacy fallback for older / logged-out markup where the website was a plain anchor.
-	if w := extractRegex(rawHTML, `href="([^"]+)"[^>]*>\s*Visit website`); w != "" {
-		return cleanWebsite(w)
-	}
-	return ""
+	return cleanWebsite(w)
 }
 
-// cleanWebsite decodes HTML entities (e.g. &amp;) and strips the UTM tracking
-// query string that LinkedIn appends to outbound website links.
 func cleanWebsite(raw string) string {
-	w := html.UnescapeString(strings.TrimSpace(raw))
-	if idx := strings.IndexAny(w, "?#"); idx >= 0 {
-		w = w[:idx]
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
 	}
-	// Trim a single trailing slash for a canonical form (but never strip the
-	// slashes in the scheme, e.g. "https://").
-	if strings.HasSuffix(w, "/") && !strings.HasSuffix(w, "://") {
-		w = strings.TrimRight(w, "/")
+	if idx := strings.Index(raw, "?"); idx != -1 {
+		raw = raw[:idx]
 	}
-	return w
+	raw = strings.TrimRight(raw, "/")
+	return raw
 }
 
-// titleBadgePrefix matches the "(3) " unread-notification badge LinkedIn prepends
-// to the page <title> when logged in.
-var titleBadgePrefix = regexp.MustCompile(`^\(\d+\)\s*`)
-
-// linkedInTabSuffixes are the section-tab names LinkedIn appends to a company
-// page title as ": <Tab>" (the collector lands on the Overview tab).
-var linkedInTabSuffixes = []string{
-	"Overview", "About", "Posts", "Jobs", "People", "Life",
-	"Videos", "Events", "Insights", "Products", "Home",
+func CleanTitleName(name string) string {
+	return cleanCompanyName(name)
 }
 
-// cleanCompanyName turns a LinkedIn company page <title> such as
-// "(3) GrackerAI: Overview | LinkedIn" into the bare company name "GrackerAI".
 func cleanCompanyName(title string) string {
-	name := title
-	// Drop "| LinkedIn" (and anything after the first pipe).
-	if idx := strings.Index(name, "|"); idx >= 0 {
-		name = name[:idx]
+	t := html.UnescapeString(title)
+	// Strip badges, e.g. "(5) Acme | LinkedIn" -> "Acme"
+	if strings.HasPrefix(t, "(") {
+		if end := strings.Index(t, ")"); end != -1 {
+			t = t[end+1:]
+		}
 	}
-	name = strings.TrimSpace(name)
-	// Drop the leading "(N) " notification badge count.
-	name = titleBadgePrefix.ReplaceAllString(name, "")
-	// Drop a trailing ": <Tab>" section suffix (only known tab names, so real
-	// company names containing a colon are left intact).
-	for _, tab := range linkedInTabSuffixes {
-		if strings.HasSuffix(name, ": "+tab) {
-			name = strings.TrimSuffix(name, ": "+tab)
+	t = strings.TrimSpace(t)
+
+	// Strip LinkedIn suffixes.
+	suffixes := []string{
+		": Overview | LinkedIn",
+		": About | LinkedIn",
+		": Posts | LinkedIn",
+		": Overview |",
+		": About |",
+		": Posts |",
+		": Overview",
+		": About",
+		": Posts",
+		" | LinkedIn",
+		" | linkedin",
+		" |",
+	}
+	for _, s := range suffixes {
+		if strings.HasSuffix(strings.ToLower(t), strings.ToLower(s)) {
+			t = t[:len(t)-len(s)]
 			break
 		}
 	}
-	return strings.TrimSpace(name)
+	return strings.TrimSpace(t)
 }
 
-func extractRegex(html, pattern string) string {
+func extractRegex(htmlVal, pattern string) string {
 	re := regexp.MustCompile(pattern)
-	matches := re.FindStringSubmatch(html)
-	if len(matches) > 1 {
-		return strings.TrimSpace(matches[1])
+	m := re.FindStringSubmatch(htmlVal)
+	if len(m) > 1 {
+		return strings.TrimSpace(m[1])
 	}
 	return ""
 }
 
-func getMockCompanyEntity(url string) *CompanyEntity {
+func GetMockCompanyEntity(url string) *CompanyEntity {
 	if strings.Contains(url, "clerk") {
 		return &CompanyEntity{
 			Name:         "Clerk",
@@ -364,4 +498,19 @@ func getMockCompanyEntity(url string) *CompanyEntity {
 		CompanyType:  "Unknown",
 		Specialties:  nil,
 	}
+}
+
+// url package helper for finalizeEntity to avoid cycles with engine
+func cleanDomain(website string) string {
+	if website == "" {
+		return ""
+	}
+	d := strings.ToLower(strings.TrimSpace(website))
+	d = strings.TrimPrefix(d, "https://")
+	d = strings.TrimPrefix(d, "http://")
+	d = strings.TrimPrefix(d, "www.")
+	if idx := strings.IndexAny(d, "/?#"); idx >= 0 {
+		d = d[:idx]
+	}
+	return d
 }

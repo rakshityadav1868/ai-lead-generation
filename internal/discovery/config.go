@@ -9,73 +9,75 @@ import (
 )
 
 type Config struct {
-	LLMProvider               llm.Provider
-	MaxCompanies              int
-	ResultsPerQuery           int
-	ModelName                 string
+	// Rebuilt minimal config fields
+	LLMProvider     llm.Provider
+	ModelName       string
+	WorkerCount     int // default concurrency / legacy
+	ResultsPerQuery int
+	MaxCompanies    int
+	MaximumQueries  int
+	SearchDelay     time.Duration
+	SearchRetry     int
+	OutputGraphPath string
+	DebugBrowser    bool
+
+	// Legacy / Compatibility fields (kept as stubs to prevent compile failures)
 	CacheFilePath             string
 	CacheTTL                  time.Duration
 	Search                    types.SearchConfig
-	DebugBrowser              bool
 	MaxTotalCompanyQueries    int
 	MaxTotalPostQueries       int
 	MinConfidenceThreshold    int
 	MaxDiversityConcentration float64
-	WorkerCount               int
-
-	// Browser parallelism / autoscaling. The engine drives one browser that
-	// spawns many isolated tabs; these bounds control how many tabs the
-	// search-and-collect stage autoscales across its four roles (company/post
-	// search + company/post collection). See internal/discovery/pool.
-	MinBrowserTabs        int     // floor on total concurrent tabs when there is work
-	MaxBrowserTabs        int     // ceiling the pool autoscales toward under load
-	MaxConcurrentRequests int     // hard cap on total tabs (rate-limit guard)
-	SearchTabShare        float64 // fraction of tabs for search; rest for collection
-	TabsPerQuery          float64 // desired tabs ≈ TabsPerQuery × pending queries
-	URLQueueSize          int     // buffered capacity of the collection URL queues
-
-	// Adaptive Discovery Configuration
-	AdaptiveDiscoveryEnabled bool
-	MaxAdaptiveIterations    int
-	MinimumNewCompanies      int
-	MaximumQueries           int
-	MaximumPages             int
-	MaximumRuntime           time.Duration
-
-	// Better Search Coverage Engine Configuration
-	MaximumDuplicateRate    float64
-	MaximumEmptyPages       int
-	MinimumCompaniesPerPage float64
-	MaximumPagesPerQuery    int
-	MinimumPagesPerQuery    int
-	SearchBudgetStrategy    string
-
-	// Incremental Discovery Configuration
+	MinBrowserTabs            int
+	MaxBrowserTabs            int
+	MaxConcurrentRequests     int
+	SearchTabShare            float64
+	TabsPerQuery              float64
+	URLQueueSize              int
+	AdaptiveDiscoveryEnabled  bool
+	MaxAdaptiveIterations     int
+	MinimumNewCompanies       int
+	MaximumPages              int
+	MaximumRuntime            time.Duration
+	MaximumDuplicateRate      float64
+	MaximumEmptyPages         int
+	MinimumCompaniesPerPage   float64
+	MaximumPagesPerQuery      int
+	MinimumPagesPerQuery      int
+	SearchBudgetStrategy      string
 	IncrementalDiscoveryEnabled bool
 	CompanyStaleAfter           time.Duration
 	FingerprintStrategy         string
 	UpdateConfidenceThreshold   int
 	PersistDiscoveryState       bool
-	OutputGraphPath             string
 	MaxMentionSearches          int
+	MinConcurrency              int
+	MaxConcurrency              int
+	RateLimitRPS                float64
+	RateLimitBurst              int
+	BaseCooldown                time.Duration
+	MaxCooldown                 time.Duration
+	MaxRetries                  int
+	RetryMultiplier             float64
+	RampUpSpeed                 int
+	SearchPauseThreshold        int
+	SimulateRateLimit           bool
 }
 
 func DefaultConfig(provider llm.Provider) Config {
 	return Config{
-		LLMProvider: provider,
-		// Discovery is recall-first: collect broadly, let Research reject. The
-		// target is 300–2,000 candidates before filtering, so the default
-		// company ceiling is high — Research is responsible for precision.
-		MaxCompanies:    2000,
-		ResultsPerQuery: 5,
-		ModelName:       "gemini-2.5-flash",
-		CacheFilePath:   ".discovery_cache.json",
-		CacheTTL:        24 * time.Hour,
+		LLMProvider:               provider,
+		MaxCompanies:              2000,
+		ResultsPerQuery:           5,
+		ModelName:                 "gemini-2.5-flash",
+		CacheFilePath:             ".discovery_cache.json",
+		CacheTTL:                  24 * time.Hour,
 		Search: types.SearchConfig{
 			MaxPages:       5,
-			MinDelay:       2,
-			MaxDelay:       5,
-			RetryCount:     3,
+			MinDelay:       4,
+			MaxDelay:       8,
+			RetryCount:     1, // retry once as requested
 			ScrollCount:    3,
 			ResultsPerPage: 10,
 		},
@@ -83,46 +85,43 @@ func DefaultConfig(provider llm.Provider) Config {
 		MaxTotalPostQueries:       60,
 		MinConfidenceThreshold:    70,
 		MaxDiversityConcentration: 0.35,
-		WorkerCount:               10,
-
-		// Browser parallelism / autoscaling defaults. A meaningful step up from
-		// the legacy fixed ~10-tab split, biased toward collection throughput.
-		// Operators can push MaxBrowserTabs / MaxConcurrentRequests toward
-		// 64–100 for aggressive recall (at higher detection risk).
-		MinBrowserTabs:        6,
-		MaxBrowserTabs:        24,
-		MaxConcurrentRequests: 100,
-		SearchTabShare:        0.4,
-		TabsPerQuery:          0.5,
-		URLQueueSize:          5000,
-
-		// Adaptive defaults
-		AdaptiveDiscoveryEnabled: true,
-		MaxAdaptiveIterations:    4,
-		MinimumNewCompanies:      15,
-		MaximumQueries:           250,
-		// MaximumPages is the GLOBAL page budget across every query in a pass —
-		// the single biggest lever on recall. At ~10 results/page this supports
-		// discovery of many hundreds of candidates before Research filtering.
-		MaximumPages:   600,
-		MaximumRuntime: 20 * time.Minute,
-
-		// Better Search Coverage Engine defaults
-		MaximumDuplicateRate:    0.70,
-		MaximumEmptyPages:       3,
-		MinimumCompaniesPerPage: 1.0,
-		MaximumPagesPerQuery:    12,
-		MinimumPagesPerQuery:    2,
-		SearchBudgetStrategy:    "coverage-first",
-
-		// Incremental defaults
-		IncrementalDiscoveryEnabled: true,
+		WorkerCount:               3,
+		MinBrowserTabs:            3,
+		MaxBrowserTabs:            3,
+		MaxConcurrentRequests:     10,
+		SearchTabShare:            0.4,
+		TabsPerQuery:              0.5,
+		URLQueueSize:              1000,
+		AdaptiveDiscoveryEnabled:  false, // disabled by default
+		MaxAdaptiveIterations:     1,
+		MinimumNewCompanies:       1,
+		MaximumQueries:            250,
+		MaximumPages:              600,
+		MaximumRuntime:            15 * time.Minute,
+		MaximumDuplicateRate:      0.70,
+		MaximumEmptyPages:         3,
+		MinimumCompaniesPerPage:   1.0,
+		MaximumPagesPerQuery:      5,
+		MinimumPagesPerQuery:      1,
+		SearchBudgetStrategy:      "simple",
+		IncrementalDiscoveryEnabled: false, // disabled by default
 		CompanyStaleAfter:           30 * 24 * time.Hour,
 		FingerprintStrategy:         "default",
 		UpdateConfidenceThreshold:   80,
-		PersistDiscoveryState:       true,
+		PersistDiscoveryState:       false,
 		OutputGraphPath:             "discovery-graph.json",
-		MaxMentionSearches:          20,
+		MaxMentionSearches:          5,
+		MinConcurrency:              3,
+		MaxConcurrency:              3,
+		RateLimitRPS:                0.7,
+		RateLimitBurst:              2,
+		BaseCooldown:                5 * time.Second,
+		MaxCooldown:                 15 * time.Second,
+		MaxRetries:                  1,
+		RetryMultiplier:             1.5,
+		RampUpSpeed:                 1,
+		SearchPauseThreshold:        2,
+		SimulateRateLimit:           false,
 	}
 }
 

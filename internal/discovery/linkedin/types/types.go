@@ -12,22 +12,22 @@ type PageKind string
 
 const (
 	// Parseable company-like pages (go through ParseCompany).
-	PageKindCompany  PageKind = "company"   // /company/<slug>
-	PageKindShowcase PageKind = "showcase"  // /showcase/<slug>  (same schema as company)
-	PageKindSchool   PageKind = "school"    // /school/<slug>    (same schema as company)
+	PageKindCompany  PageKind = "company"  // /company/<slug>
+	PageKindShowcase PageKind = "showcase" // /showcase/<slug>  (same schema as company)
+	PageKindSchool   PageKind = "school"   // /school/<slug>    (same schema as company)
 
 	// Post / content pages (go through post resolution pipeline).
 	PageKindPost    PageKind = "post"    // /posts/…, /company/<slug>/posts tab
 	PageKindArticle PageKind = "article" // /pulse/<slug>
 
 	// Non-company pages — rejected before CandidateCompany creation.
-	PageKindPerson     PageKind = "person"      // /in/<slug>
-	PageKindEvent      PageKind = "event"        // /events/<id>
-	PageKindGroup      PageKind = "group"        // /groups/<id>
-	PageKindNewsletter PageKind = "newsletter"   // /newsletters/<id>
-	PageKindPodcast    PageKind = "podcast"      // detected via title heuristic
-	PageKindJob        PageKind = "job"          // /jobs/view/<id>
-	PageKindLearning   PageKind = "learning"     // /learning/…
+	PageKindPerson     PageKind = "person"     // /in/<slug>
+	PageKindEvent      PageKind = "event"      // /events/<id>
+	PageKindGroup      PageKind = "group"      // /groups/<id>
+	PageKindNewsletter PageKind = "newsletter" // /newsletters/<id>
+	PageKindPodcast    PageKind = "podcast"    // detected via title heuristic
+	PageKindJob        PageKind = "job"        // /jobs/view/<id>
+	PageKindLearning   PageKind = "learning"   // /learning/…
 
 	PageKindUnknown PageKind = "unknown"
 )
@@ -46,7 +46,7 @@ const (
 	ResolvedByAuthorCompany ResolutionMethod = "author_company" // confidence 100
 
 	// Embedded structured identifiers — very high confidence.
-	ResolvedByOrgURN      ResolutionMethod = "org_urn"       // confidence 95
+	ResolvedByOrgURN        ResolutionMethod = "org_urn"        // confidence 95
 	ResolvedByTaggedCompany ResolutionMethod = "tagged_company" // confidence 95
 
 	// Heuristic extraction + LinkedIn search — moderate confidence.
@@ -87,11 +87,11 @@ func ResolutionConfidence(m ResolutionMethod) int {
 // the LinkedIn post that surfaced it.  The post is evidence for the company —
 // it must never become the company's identity.
 type PostEvidence struct {
-	ID               string           `json:"id"`                // stable hash of URL
+	ID               string           `json:"id"` // stable hash of URL
 	URL              string           `json:"url"`
-	Author           string           `json:"author"`            // human name of poster
-	AuthorURL        string           `json:"author_url"`        // /in/<slug> if extracted
-	AuthorCompany    string           `json:"author_company"`    // company name if known
+	Author           string           `json:"author"`         // human name of poster
+	AuthorURL        string           `json:"author_url"`     // /in/<slug> if extracted
+	AuthorCompany    string           `json:"author_company"` // company name if known
 	Published        time.Time        `json:"published"`
 	Text             string           `json:"text"`
 	BuyingSignals    []string         `json:"buying_signals"`    // intent signals from text
@@ -141,6 +141,13 @@ type RawPage struct {
 	Type        string    `json:"type"` // "company" | "post" | PageKind values
 	FetchedAt   time.Time `json:"fetched_at"`
 	SourceQuery string    `json:"source_query"`
+
+	// Structured is a JSON object the collector extracted from the *rendered*
+	// DOM via in-page JavaScript. The hydrated DOM served by chromedp does not
+	// contain LinkedIn's embedded Voyager <code> blobs, so for browser-collected
+	// pages this is the primary, most reliable source of company metadata.
+	// Empty for pages collected without the DOM extractor.
+	Structured string `json:"structured_data,omitempty"`
 
 	// Query lineage metadata
 	ParentQuery     string `json:"parent_query,omitempty"`

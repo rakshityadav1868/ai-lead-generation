@@ -14,7 +14,16 @@ import (
 var (
 	RecordNavigation func(time.Duration)
 	RecordWaiting    func(time.Duration)
+
+	AcquireToken func(ctx context.Context, targetURL string) error
+	ReleaseToken func(targetURL string)
+	ReportResult func(targetURL string, duration time.Duration, err error, html string)
 )
+
+// ReportBlocked is a no-op or simple logging hook in the simplified engine.
+func ReportBlocked(targetURL, blockKind, html string) {
+	fmt.Printf("[Warning] Blocked page (%s) detected at: %s\n", blockKind, targetURL)
+}
 
 type Navigator struct {
 	browser browser.Browser
@@ -42,23 +51,28 @@ func (n *Navigator) Browser() browser.Browser {
 }
 
 func (n *Navigator) Navigate(ctx context.Context, targetURL string) error {
-	var lastErr error
-	for i := 0; i < n.cfg.RetryCount; i++ {
-		// Wait human-like delay before navigating
-		n.Delay(ctx)
+	n.Delay(ctx)
 
-		start := time.Now()
-		err := n.browser.Navigate(targetURL)
-		if RecordNavigation != nil {
-			RecordNavigation(time.Since(start))
-		}
-		if err == nil {
-			return nil
-		}
-		lastErr = err
-		time.Sleep(100 * time.Millisecond) // basic backoff scaled down from 2s
+	navStart := time.Now()
+	err := n.browser.Navigate(targetURL)
+	navDuration := time.Since(navStart)
+
+	if RecordNavigation != nil {
+		RecordNavigation(navDuration)
 	}
-	return fmt.Errorf("navigator: failed to navigate after %d retries: %w", n.cfg.RetryCount, lastErr)
+
+	if err == nil {
+		return nil
+	}
+
+	// Retry once on failure
+	n.Delay(ctx)
+	err = n.browser.Navigate(targetURL)
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("navigator: failed to navigate after 1 retry: %w", err)
 }
 
 func (n *Navigator) GetHTML(ctx context.Context) (string, error) {
@@ -104,13 +118,12 @@ func (n *Navigator) Delay(ctx context.Context) {
 		return
 	}
 
-	// Scale down delay from 2s-5s to 200ms-500ms
 	delta := n.cfg.MaxDelay - n.cfg.MinDelay
 	var delayMs int
 	if delta <= 0 {
-		delayMs = n.cfg.MinDelay * 100
+		delayMs = n.cfg.MinDelay * 1000
 	} else {
-		delayMs = n.cfg.MinDelay*100 + rand.Intn(delta*100+1)
+		delayMs = n.cfg.MinDelay*1000 + rand.Intn(delta*1000+1)
 	}
 
 	timer := time.NewTimer(time.Duration(delayMs) * time.Millisecond)

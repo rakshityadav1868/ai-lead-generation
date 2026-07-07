@@ -61,8 +61,8 @@ func TestCleanSignals(t *testing.T) {
 		"hiring ai engineers", // case-insensitive duplicate
 		"[Qualification Score] 40/100",
 		"[Decision] LOW_PRIORITY",
-		"Startup",           // generic
-		"",                  // empty
+		"Startup", // generic
+		"",        // empty
 		"Migrating from Mem0",
 		"  Migrating from Mem0  ", // trimmed duplicate
 	}

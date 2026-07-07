@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/classifier"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/parser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/normalizer"
 )
@@ -78,6 +79,20 @@ func ValidateCandidates(cands []merge.CandidateCompany, th Thresholds) (accepted
 	// Stable input order so dedup winners are deterministic.
 	ordered := make([]merge.CandidateCompany, len(cands))
 	copy(ordered, cands)
+
+	// Repair legacy records before validating: strip LinkedIn <title>
+	// artifacts from names ("(3) Acme: Posts | LinkedIn" → "Acme", entity
+	// decoding) and never treat a URL-shortener domain as a canonical website
+	// identity (shorturl.at/bit.ly links must not become dedup keys or
+	// website_domain values).
+	for i := range ordered {
+		ordered[i].Name = parser.CleanTitleName(ordered[i].Name)
+		if parser.IsShortenedURL(ordered[i].Website) {
+			ordered[i].WebsiteDomain = ""
+		} else if ordered[i].WebsiteDomain == "" && ordered[i].Website != "" {
+			ordered[i].WebsiteDomain = parser.DomainOf(ordered[i].Website)
+		}
+	}
 	sort.SliceStable(ordered, func(i, j int) bool {
 		qi, qj := QualityScore(ordered[i]), QualityScore(ordered[j])
 		if qi != qj {

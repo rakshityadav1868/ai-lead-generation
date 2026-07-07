@@ -189,3 +189,163 @@ func TestCompletenessScoring(t *testing.T) {
 		t.Error("expected missing fields listed for sparse record")
 	}
 }
+
+func TestParserRegressions(t *testing.T) {
+	// 1. Valid company About page
+	aboutHTML := `<!DOCTYPE html><html><head><title>OpenAI: About | LinkedIn</title></head><body>
+	<h1 class="org-top-card-summary__title">OpenAI</h1>
+	<dt>Website</dt><dd><a href="https://openai.com">openai.com</a></dd>
+	</body></html>`
+	p1, err := ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/openai", HTML: aboutHTML})
+	if err != nil {
+		t.Errorf("About page failed: %v", err)
+	} else if p1.Name != "OpenAI" || p1.Website != "https://openai.com" {
+		t.Errorf("About page parsed incorrectly: %+v", p1)
+	}
+
+	// 2. Valid Overview page
+	overviewHTML := `<!DOCTYPE html><html><head><title>(5) Google | LinkedIn</title></head><body>
+	<code id="bpr-guid-1">{"included":[{"$type":"com.linkedin.voyager.dash.organization.Company","name":"Google","universalName":"google","entityUrn":"urn:li:fsd_company:123"}]}</code>
+	</body></html>`
+	p2, err := ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/google", HTML: overviewHTML})
+	if err != nil {
+		t.Errorf("Overview page failed: %v", err)
+	} else if p2.Name != "Google" || p2.CanonicalName != "google" {
+		t.Errorf("Overview page parsed incorrectly: %+v", p2)
+	}
+
+	// 3. Login wall
+	loginHTML := `<!DOCTYPE html><html><head><title>Sign Up | LinkedIn</title></head><body>
+	<div>Please log in or sign up to continue</div>
+	</body></html>`
+	_, err = ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/google", HTML: loginHTML})
+	if err == nil || Code(err) != ErrLoginWall {
+		t.Errorf("Expected login_wall error, got %v", err)
+	}
+
+	// 4. Captcha (Human Verification)
+	captchaHTML := `<!DOCTYPE html><html><head><title>Security Check | LinkedIn</title></head><body>
+	<div>Please verify you are a human</div>
+	</body></html>`
+	_, err = ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/google", HTML: captchaHTML})
+	if err == nil || Code(err) != ErrHumanVerify {
+		t.Errorf("Expected human_verification error, got %v", err)
+	}
+
+	// 5. Cloudflare (Rate Limited 1015)
+	cfHTML := `<!DOCTYPE html><html><head><title>Attention Required! | Cloudflare</title></head><body>
+	<div>error code 1015: you are being rate limited</div>
+	</body></html>`
+	_, err = ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/google", HTML: cfHTML})
+	if err == nil || (Code(err) != ErrRateLimited && Code(err) != ErrCloudflare) {
+		t.Errorf("Expected rate_limited or cloudflare error, got %v", err)
+	}
+
+	// 6. Missing metadata
+	emptyHTML := `<!DOCTYPE html><html><head><title>LinkedIn</title></head><body>
+	<div>Just regular generic content without titles or headers or schemas</div>
+	</body></html>`
+	_, err = ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/google", HTML: emptyHTML})
+	if err == nil {
+		t.Errorf("Expected parse failure on missing metadata, got success")
+	}
+
+	// 7. Company with only JSON-LD
+	jsonldHTML := `<!DOCTYPE html><html><head><title>Beta Co | LinkedIn</title>
+	<script type="application/ld+json">
+	{
+	  "@context": "http://schema.org",
+	  "@type": "Organization",
+	  "name": "Beta Co",
+	  "url": "https://betaco.com",
+	  "description": "JSON-LD beta description"
+	}
+	</script>
+	</head><body></body></html>`
+	p7, err := ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/beta", HTML: jsonldHTML})
+	if err != nil {
+		t.Errorf("JSON-LD only failed: %v", err)
+	} else if p7.Name != "Beta Co" || p7.Website != "https://betaco.com" || p7.Description != "JSON-LD beta description" {
+		t.Errorf("JSON-LD only parsed incorrectly: %+v", p7)
+	}
+
+	// 8. Company with only meta tags
+	metaHTML := `<!DOCTYPE html><html><head><title>Meta Co | LinkedIn</title>
+	<meta name="description" content="Meta description details">
+	<meta property="og:title" content="Meta Co | LinkedIn">
+	<meta property="og:description" content="OG description details">
+	</head><body></body></html>`
+	p8, err := ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/meta", HTML: metaHTML})
+	if err != nil {
+		t.Errorf("Meta tags only failed: %v", err)
+	} else if p8.Name != "Meta Co" || p8.Description != "OG description details" {
+		t.Errorf("Meta tags only parsed incorrectly: %+v", p8)
+	}
+
+	// 9. Valid Company Page containing recaptcha script, CSP headers, and "challenge" in description
+	valChallengeHTML := `<!DOCTYPE html><html><head><title>Acme Security | LinkedIn</title>
+	<meta name="Content-Security-Policy" content="script-src 'self' https://www.google.com/recaptcha/;">
+	<script src="https://www.google.com/recaptcha/api.js"></script>
+	<script type="application/ld+json">
+	{
+	  "@context": "http://schema.org",
+	  "@type": "Organization",
+	  "name": "Acme Security",
+	  "url": "https://acmesecurity.com",
+	  "description": "We help businesses overcome complex engineering and security challenge operations."
+	}
+	</script>
+	</head><body>
+	<div class="org-top-card-summary__title">Acme Security</div>
+	<div class="about-us__description">We solve security challenges.</div>
+	</body></html>`
+	p9, err := ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/acmesecurity", HTML: valChallengeHTML})
+	if err != nil {
+		t.Errorf("Valid company with recaptcha/CSP/challenge failed: %v", err)
+	} else if p9.Name != "Acme Security" {
+		t.Errorf("Name parsed incorrectly: %q", p9.Name)
+	}
+
+	// 10. Company description containing "help businesses overcome security challenges"
+	overcomeHTML := `<!DOCTYPE html><html><head><title>SecureCorp | LinkedIn</title>
+	<script type="application/ld+json">
+	{
+	  "@context": "http://schema.org",
+	  "@type": "Organization",
+	  "name": "SecureCorp",
+	  "url": "https://securecorp.com",
+	  "description": "We help businesses overcome security challenges globally."
+	}
+	</script>
+	</head><body>
+	<div class="org-top-card-summary__title">SecureCorp</div>
+	<div class="about-us__description">help businesses overcome security challenges</div>
+	</body></html>`
+	p10, err := ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/securecorp", HTML: overcomeHTML})
+	if err != nil {
+		t.Errorf("Company with 'overcome security challenges' failed: %v", err)
+	} else if p10.Name != "SecureCorp" {
+		t.Errorf("Name parsed incorrectly: %q", p10.Name)
+	}
+
+	// 11. Normal company About page
+	normalHTML := `<!DOCTYPE html><html><head><title>Acme Corp | LinkedIn</title>
+	<script type="application/ld+json">
+	{
+	  "@context": "http://schema.org",
+	  "@type": "Organization",
+	  "name": "Acme Corp",
+	  "url": "https://acme.com",
+	  "description": "Acme Corp description details."
+	}
+	</script>
+	</head><body>
+	<div class="org-top-card-summary__title">Acme Corp</div>
+	</body></html>`
+	p11, err := ParseCompany(types.RawPage{URL: "https://www.linkedin.com/company/acme", HTML: normalHTML})
+	if err != nil {
+		t.Errorf("Normal company About page failed: %v", err)
+	} else if p11.Name != "Acme Corp" {
+		t.Errorf("Name parsed incorrectly: %q", p11.Name)
+	}
+}

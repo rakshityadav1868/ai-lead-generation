@@ -79,16 +79,6 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 
 	startupURL, _ := b.CurrentURL()
 	cookiesBeforeNav, _ := b.Cookies()
-	var hasLiAtBefore bool
-	var hasJSessionBefore bool
-	for _, c := range cookiesBeforeNav {
-		if c.Name == "li_at" {
-			hasLiAtBefore = true
-		}
-		if c.Name == "JSESSIONID" {
-			hasJSessionBefore = true
-		}
-	}
 
 	fmt.Println("====================================================")
 	fmt.Println("Detailed Session Audit Info:")
@@ -99,8 +89,6 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 	fmt.Printf("Cookie count before startup:       N/A (database encrypted on disk)\n")
 	fmt.Printf("Cookie count after launch:         %d\n", len(cookiesBeforeNav))
 	fmt.Printf("Current URL after startup:         %s\n", startupURL)
-	fmt.Printf("Detected li_at cookie at startup:  %t\n", hasLiAtBefore)
-	fmt.Printf("Detected JSESSIONID at startup:    %t\n", hasJSessionBefore)
 	fmt.Println("====================================================")
 
 	if sm.debug {
@@ -112,24 +100,12 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 		_ = b.Evaluate("document.title", &title)
 
 		cookies, _ := b.Cookies()
-		hasLiAt := false
-		hasJSession := false
-		for _, c := range cookies {
-			if c.Name == "li_at" {
-				hasLiAt = true
-			}
-			if c.Name == "JSESSIONID" {
-				hasJSession = true
-			}
-		}
 
 		fmt.Println("----------------------------------------")
 		fmt.Println("Browser Session Validation Debug Info:")
 		fmt.Printf("Current URL:       %s\n", currURL)
 		fmt.Printf("Window Title:      %s\n", title)
 		fmt.Printf("Cookies Count:     %d\n", len(cookies))
-		fmt.Printf("li_at Cookie:      %t\n", hasLiAt)
-		fmt.Printf("JSESSIONID Cookie: %t\n", hasJSession)
 		fmt.Println("----------------------------------------")
 
 		// Create directory
@@ -195,19 +171,8 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 		strings.Contains(currentURL, "/challenge") ||
 		strings.Contains(currentURL, "authwall")
 
-	// Get cookies again to check if li_at exists after navigation
-	cookiesAfterNav, _ := b.Cookies()
-	var hasLiAtAfter bool
-	for _, c := range cookiesAfterNav {
-		if c.Name == "li_at" {
-			hasLiAtAfter = true
-			break
-		}
-	}
-
 	fmt.Println("====================================================")
 	fmt.Printf("LinkedIn Redirected to Login:      %t\n", isExpired)
-	fmt.Printf("Detected li_at Cookie:             %t\n", hasLiAtAfter)
 	fmt.Println("====================================================")
 
 	// Print validation report
@@ -221,8 +186,6 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 		var failureReason string
 		if !cookiesExists {
 			failureReason = fmt.Sprintf("cookies database missing on disk (checked under %s)", filepath.Join(userDataDir, profileDir))
-		} else if !hasLiAtAfter {
-			failureReason = "no li_at cookie found in browser session after navigating to feed"
 		} else {
 			failureReason = fmt.Sprintf("unexpected URL or DOM state (Current URL: %s)", currentURL)
 		}

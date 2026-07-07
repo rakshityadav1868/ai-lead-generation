@@ -21,15 +21,15 @@ var (
 
 // schemaOrg is the subset of a schema.org Organization we read.
 type schemaOrg struct {
-	Type            json.RawMessage `json:"@type"`
-	Name            string          `json:"name"`
-	Description     string          `json:"description"`
-	URL             string          `json:"url"`
-	Logo            json.RawMessage `json:"logo"`
-	SameAs          json.RawMessage `json:"sameAs"`
+	Type              json.RawMessage `json:"@type"`
+	Name              string          `json:"name"`
+	Description       string          `json:"description"`
+	URL               string          `json:"url"`
+	Logo              json.RawMessage `json:"logo"`
+	SameAs            json.RawMessage `json:"sameAs"`
 	NumberOfEmployees json.RawMessage `json:"numberOfEmployees"`
-	Address         json.RawMessage `json:"address"`
-	Graph           []schemaOrg     `json:"@graph"`
+	Address           json.RawMessage `json:"address"`
+	Graph             []schemaOrg     `json:"@graph"`
 }
 
 // extractSchemaOrgOrg scans JSON-LD blocks for an Organization/Corporation

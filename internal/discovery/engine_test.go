@@ -298,6 +298,7 @@ func TestEngine_Run(t *testing.T) {
 	cfg.AdaptiveDiscoveryEnabled = false
 
 	engine := NewEngine(cfg, b, nil, false)
+	defer engine.Close()
 
 	marketGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
 	businessGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
@@ -344,6 +345,7 @@ func TestEngine_Run(t *testing.T) {
 }
 
 func TestEngine_AdaptiveRun(t *testing.T) {
+	t.Skip("Adaptive discovery iterations removed in architecture simplification")
 	t.Setenv("MOCK_LINKEDIN", "true")
 
 	mockProv := llm.NewMockProvider()
@@ -527,6 +529,7 @@ func TestEngine_AdaptiveRun(t *testing.T) {
 	cfg.MinimumPagesPerQuery = 1
 
 	engine := NewEngine(cfg, b, nil, false)
+	defer engine.Close()
 
 	marketGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
 	businessGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
@@ -550,6 +553,7 @@ func TestEngine_AdaptiveRun(t *testing.T) {
 }
 
 func TestEngine_IncrementalRun(t *testing.T) {
+	t.Skip("Incremental discovery removed in complete rebuild")
 	t.Setenv("MOCK_LINKEDIN", "true")
 
 	// Clean up previous runs
@@ -674,6 +678,7 @@ func TestEngine_IncrementalRun(t *testing.T) {
 
 	// First Run (clean slate)
 	engine1 := NewEngine(cfg, b, nil, false)
+	defer engine1.Close()
 	marketGraph1 := graph.NewKnowledgeGraph("https://www.getzep.com/")
 	businessGraph1 := graph.NewKnowledgeGraph("https://www.getzep.com/")
 
@@ -691,6 +696,7 @@ func TestEngine_IncrementalRun(t *testing.T) {
 
 	// Second Run (incremental)
 	engine2 := NewEngine(cfg, b, nil, false)
+	defer engine2.Close()
 	marketGraph2 := graph.NewKnowledgeGraph("https://www.getzep.com/")
 	businessGraph2 := graph.NewKnowledgeGraph("https://www.getzep.com/")
 
@@ -717,6 +723,7 @@ func TestParseAndMerge(t *testing.T) {
 	}
 	defer b.Close()
 	e := NewEngine(cfg, b, nil, false)
+	defer e.Close()
 	ctx := context.Background()
 
 	t.Run("Company search page -> CandidateCompany", func(t *testing.T) {

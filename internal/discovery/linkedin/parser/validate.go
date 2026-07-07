@@ -1,78 +1,397 @@
 package parser
 
-import "strings"
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
 
-// blockSignature maps a lowercased HTML substring to the ParseErrorCode it
-// indicates. Order matters only for reporting; any single hit rejects the page.
-type blockSignature struct {
-	needle string
-	code   ParseErrorCode
-}
+var DebugSkipValidation = false
 
-// blockSignatures are interstitial / anti-bot page fingerprints. A page that
-// matches any of these is NOT a real company profile and must never become a
-// candidate company.
-var blockSignatures = []blockSignature{
-	// Rate limiting (LinkedIn surfaces Cloudflare error 1015).
-	{"error code 1015", ErrRateLimited},
-	{"you are being rate limited", ErrRateLimited},
-	{"429 too many requests", ErrRateLimited},
+type PageClassification string
 
-	// Cloudflare interstitials.
-	{"cf-browser-verification", ErrCloudflare},
-	{"attention required! | cloudflare", ErrCloudflare},
-	{"checking if the site connection is secure", ErrCloudflare},
+const (
+	ValidCompanyPage PageClassification = "ValidCompanyPage"
+	LoginWall        PageClassification = "LoginWall"
+	Captcha          PageClassification = "Captcha"
+	Cloudflare       PageClassification = "Cloudflare"
+	RateLimited      PageClassification = "RateLimited"
+	HumanVerify      PageClassification = "HumanVerify"
+	AccessDenied     PageClassification = "AccessDenied"
+	NotFound         PageClassification = "NotFound"
+	Unknown          PageClassification = "Unknown"
+)
 
-	// CAPTCHA / challenge.
-	{"g-recaptcha", ErrCaptcha},
-	{"h-captcha", ErrCaptcha},
-	{"hcaptcha", ErrCaptcha},
-	{"recaptcha", ErrCaptcha},
-	{"px-captcha", ErrCaptcha},
+var titleRegexp = regexp.MustCompile(`(?i)<title.*?>(.*?)</title>`)
 
-	// Human verification.
-	{"let's do a quick security check", ErrHumanVerify},
-	{"security verification", ErrHumanVerify},
-	{"verify you are a human", ErrHumanVerify},
-	{"please verify you are a human", ErrHumanVerify},
-
-	// Access denied.
-	{"access to this page has been denied", ErrAccessDenied},
-	{"access denied", ErrAccessDenied},
-
-	// Login / auth wall.
-	{"authwall", ErrLoginWall},
-	{"join linkedin to see", ErrLoginWall},
-	{"sign in to see who you already know", ErrLoginWall},
-	{"please log in or sign up to continue", ErrLoginWall},
-}
-
-// detectBlockedPage scans the raw HTML for an interstitial/anti-bot fingerprint.
-// It returns the matched code and true on the first hit. Empty documents are
-// reported as ErrEmptyDocument.
-func detectBlockedPage(rawHTML string) (ParseErrorCode, bool) {
-	trimmed := strings.TrimSpace(rawHTML)
-	if len(trimmed) < 200 { // real LinkedIn company HTML is tens of KB
-		return ErrEmptyDocument, true
+func getTitle(html string) string {
+	matches := titleRegexp.FindStringSubmatch(html)
+	if len(matches) > 1 {
+		return strings.TrimSpace(matches[1])
 	}
-	lower := strings.ToLower(rawHTML)
+	return ""
+}
 
-	// A logged-in company profile embeds the org schema; if a login/authwall
-	// keyword appears but the org schema is also present, it is a real profile
-	// with a background prompt — not a block. Guard the auth-wall check.
+var scriptRegex = regexp.MustCompile(`(?is)<script.*?>.*?</script>`)
+var styleRegex = regexp.MustCompile(`(?is)<style.*?>.*?</style>`)
+var headRegex = regexp.MustCompile(`(?is)<head.*?>.*?</head>`)
+
+func getVisibleHTML(html string) string {
+	h := scriptRegex.ReplaceAllString(html, "")
+	h = styleRegex.ReplaceAllString(h, "")
+	h = headRegex.ReplaceAllString(h, "")
+	return h
+}
+
+// ValidateLinkedInHTML evaluates the HTML structure to classify the page state.
+func ValidateLinkedInHTML(html string) PageClassification {
+	trimmed := strings.TrimSpace(html)
+	if len(trimmed) < 5 {
+		return Unknown
+	}
+	if strings.Contains(html, "<!-- MOCK COMPANY PAGE") || strings.Contains(html, "<!-- MOCK POST PAGE") {
+		return ValidCompanyPage
+	}
+
+	lower := strings.ToLower(trimmed)
+	title := getTitle(trimmed)
+	titleLower := strings.ToLower(title)
+
+	// 5. Dump Title
+	fmt.Printf("\nTITLE:\n%s\n", title)
+
+	// 6. Dump First & Last 500 Characters
+	firstChars := trimmed
+	if len(firstChars) > 500 {
+		firstChars = firstChars[:500]
+	}
+	lastChars := trimmed
+	if len(lastChars) > 500 {
+		lastChars = lastChars[len(lastChars)-500:]
+	}
+	fmt.Printf("\nFirst 500 chars:\n%s\n", firstChars)
+	fmt.Printf("\nLast 500 chars:\n%s\n", lastChars)
+
+	// Get visible text content
+	visibleHTML := getVisibleHTML(trimmed)
+	visibleLower := strings.ToLower(visibleHTML)
+
+	// 7. Print Important Selectors & Company Signals Score
+	hasCompanyName := strings.Contains(lower, "org-top-card-summary__title") ||
+		strings.Contains(lower, "org-name") ||
+		strings.Contains(lower, "companypageurl") ||
+		strings.Contains(lower, "top-card-summary__title")
+
+	hasOverview := strings.Contains(lower, "overview") || strings.Contains(lower, "about-us__description")
+	hasAbout := strings.Contains(lower, "about") || strings.Contains(lower, "org-about-module")
+	hasEmployees := strings.Contains(lower, "employees") || strings.Contains(lower, "staffcountrange") || strings.Contains(lower, "company size")
+	hasFollowers := strings.Contains(lower, "followers") || strings.Contains(lower, "followinginfo")
+	hasWebsite := strings.Contains(lower, "websiteurl") || strings.Contains(lower, "website")
+	hasIndustry := strings.Contains(lower, "industry")
+	hasHeadquarters := strings.Contains(lower, "headquarters") || strings.Contains(lower, "headquarter")
+	hasFounded := strings.Contains(lower, "founded")
+	hasSpecialties := strings.Contains(lower, "specialties") || strings.Contains(lower, "specialities")
+
+	fmt.Printf("\nSelectors Presence:\n")
+	fmt.Printf("Company Name: %v\n", hasCompanyName)
+	fmt.Printf("Overview: %v\n", hasOverview)
+	fmt.Printf("About: %v\n", hasAbout)
+	fmt.Printf("Employees: %v\n", hasEmployees)
+	fmt.Printf("Followers: %v\n", hasFollowers)
+	fmt.Printf("Website: %v\n", hasWebsite)
+	fmt.Printf("Industry: %v\n", hasIndustry)
+
+	companyScore := 0
+	if hasCompanyName {
+		companyScore++
+	}
+	if hasOverview || hasAbout {
+		companyScore++
+	}
+	if hasEmployees {
+		companyScore++
+	}
+	if hasWebsite {
+		companyScore++
+	}
+	if hasIndustry {
+		companyScore++
+	}
+	if hasFollowers {
+		companyScore++
+	}
+	if hasHeadquarters {
+		companyScore++
+	}
+	if hasFounded {
+		companyScore++
+	}
+	if hasSpecialties {
+		companyScore++
+	}
+
+	// Boost score if has strong structure
+	hasSufficientCompanySignals := hasCompanyName && (hasAbout || hasOverview) && (hasEmployees || hasWebsite || hasIndustry || hasFollowers || hasHeadquarters || hasFounded || hasSpecialties)
+	if hasSufficientCompanySignals {
+		companyScore += 5
+	}
+
+	// 8. Print Keyword Matches
+	debugKeywords := []string{"captcha", "verify", "challenge", "security", "human", "cloudflare"}
+	for _, kw := range debugKeywords {
+		if idx := strings.Index(lower, kw); idx != -1 {
+			start := idx - 50
+			if start < 0 {
+				start = 0
+			}
+			end := idx + len(kw) + 50
+			if end > len(trimmed) {
+				end = len(trimmed)
+			}
+			contextText := trimmed[start:end]
+			fmt.Printf("\nMatched keyword:\n%s\n\nPosition:\nHTML offset %d\n\nContext:\n...%s...\n", kw, idx, strings.ReplaceAll(contextText, "\n", " "))
+		}
+	}
+
+	// Checking Decision Tree with Confidence Scores
+	blockedScore := 0
+	var matchedBlockType PageClassification = Unknown
+	var matchedBlockDetail string
+
+	checkBlock := func(needles []string, inTitleOnly bool) (bool, string) {
+		for _, needle := range needles {
+			if inTitleOnly {
+				if strings.Contains(titleLower, needle) {
+					return true, fmt.Sprintf("title matched: %q", needle)
+				}
+			} else {
+				if strings.Contains(visibleLower, needle) || strings.Contains(titleLower, needle) {
+					return true, fmt.Sprintf("visible text matched: %q", needle)
+				}
+			}
+		}
+		return false, ""
+	}
+
+	// 1. Checking Login Wall
+	fmt.Printf("\nChecking Login Wall...\n")
 	hasOrgSchema := strings.Contains(lower, "organization.company") ||
 		strings.Contains(lower, `"companypageurl"`) ||
 		strings.Contains(lower, "voyager.organization") ||
 		strings.Contains(lower, "org-top-card")
 
-	for _, sig := range blockSignatures {
-		if !strings.Contains(lower, sig.needle) {
-			continue
+	isLoginWall := false
+	loginNeedles := []string{
+		"sign in to see who you already know",
+		"please log in or sign up to continue",
+		"log in to continue",
+		"authwall",
+	}
+	loginTitleNeedles := []string{"sign up", "log in", "login", "join linkedin"}
+
+	if ok, detail := checkBlock(loginNeedles, false); ok {
+		isLoginWall = true
+		matchedBlockDetail = detail
+	} else if ok, detail := checkBlock(loginTitleNeedles, true); ok {
+		isLoginWall = true
+		matchedBlockDetail = detail
+	}
+	if !hasOrgSchema {
+		if strings.Contains(visibleLower, "sign in") || strings.Contains(visibleLower, "join now") {
+			isLoginWall = true
+			matchedBlockDetail = "matched visible login buttons without schema"
 		}
-		if sig.code == ErrLoginWall && hasOrgSchema {
-			continue // real profile that merely renders a sign-in nudge
+	}
+
+	if isLoginWall && !hasOrgSchema {
+		fmt.Printf("YES (%s)\n", matchedBlockDetail)
+		blockedScore = 10
+		matchedBlockType = LoginWall
+	} else {
+		fmt.Printf("NO\n")
+	}
+
+	// 2. Checking Captcha
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Captcha...\n")
+		captchaNeedles := []string{
+			"g-recaptcha",
+			"h-captcha",
+			"hcaptcha",
+			"recaptcha",
+			"px-captcha",
 		}
-		return sig.code, true
+		if ok, detail := checkBlock(captchaNeedles, false); ok {
+			fmt.Printf("YES (%s)\n", detail)
+			blockedScore = 10
+			matchedBlockType = Captcha
+			matchedBlockDetail = detail
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
+	// 2.5. Checking Human Verify
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Verify Human...\n")
+		humanNeedles := []string{
+			"verify you're human",
+			"security verification",
+			"complete the security check",
+			"please verify you are a human",
+			"verify you are a human",
+			"one more step",
+			"challenge required",
+			"let's do a quick security check",
+			"security check | linkedin",
+		}
+		if ok, detail := checkBlock(humanNeedles, false); ok {
+			fmt.Printf("YES (%s)\n", detail)
+			blockedScore = 10
+			matchedBlockType = HumanVerify
+			matchedBlockDetail = detail
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
+	// 3. Checking Cloudflare
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Cloudflare...\n")
+		cfNeedles := []string{
+			"error 1015",
+			"attention required! | cloudflare",
+			"attention required",
+			"checking your browser",
+			"cf-error-code",
+			"cf-browser-verification",
+		}
+		if ok, detail := checkBlock(cfNeedles, false); ok {
+			fmt.Printf("YES (%s)\n", detail)
+			blockedScore = 10
+			matchedBlockType = Cloudflare
+			matchedBlockDetail = detail
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
+	// 4. Checking Access Denied
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Access Denied...\n")
+		deniedNeedles := []string{
+			"access to this page has been denied",
+			"access denied",
+			"temporarily restricted",
+			"request blocked",
+		}
+		if ok, detail := checkBlock(deniedNeedles, false); ok {
+			fmt.Printf("YES (%s)\n", detail)
+			blockedScore = 10
+			matchedBlockType = AccessDenied
+			matchedBlockDetail = detail
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
+	// 5. Checking Rate Limited
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Rate Limited...\n")
+		rateNeedles := []string{
+			"too many requests",
+			"retry later",
+			"error code 1015",
+		}
+		if ok, detail := checkBlock(rateNeedles, false); ok {
+			fmt.Printf("YES (%s)\n", detail)
+			blockedScore = 10
+			matchedBlockType = RateLimited
+			matchedBlockDetail = detail
+		} else if strings.Contains(visibleLower, "429") {
+			fmt.Printf("YES (visible 429)\n")
+			blockedScore = 10
+			matchedBlockType = RateLimited
+			matchedBlockDetail = "visible 429 status code"
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
+	// 6. Checking Not Found
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Not Found...\n")
+		notFoundNeedles := []string{
+			"page not found",
+			"404",
+			"page_not_found",
+			"this page is not available",
+			"does not exist",
+		}
+		if ok, detail := checkBlock(notFoundNeedles, false); ok {
+			fmt.Printf("YES (%s)\n", detail)
+			blockedScore = 10
+			matchedBlockType = NotFound
+			matchedBlockDetail = detail
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
+	// 7. Checking Valid Page
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Valid Page...\n")
+		if strings.Contains(titleLower, "about | linkedin") || strings.HasSuffix(titleLower, "| linkedin") || hasOrgSchema || len(trimmed) > 5000 || companyScore > 0 {
+			fmt.Printf("YES\n")
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
+	// Final Classification Decision
+	var finalResult PageClassification = Unknown
+	if blockedScore > 0 && blockedScore > companyScore {
+		finalResult = matchedBlockType
+	} else {
+		if strings.Contains(titleLower, "about | linkedin") || strings.HasSuffix(titleLower, "| linkedin") || hasOrgSchema || len(trimmed) > 5000 || companyScore > 0 {
+			finalResult = ValidCompanyPage
+		} else {
+			finalResult = Unknown
+		}
+	}
+
+	// Print EXACT Rule validation result block
+	fmt.Printf("\nValidation Result\n\nClassification:\n%s\n", finalResult)
+	fmt.Printf("\nReason:\nMatched decision tree with company score %d vs blocked score %d\n", companyScore, blockedScore)
+	fmt.Printf("\nTitle:\n%s\n", title)
+
+	if DebugSkipValidation {
+		fmt.Printf("\n[DEBUG] DebugSkipValidation is enabled. Overriding classification %s to ValidCompanyPage.\n", finalResult)
+		return ValidCompanyPage
+	}
+
+	return finalResult
+}
+
+func detectBlockedPage(rawHTML string) (ParseErrorCode, bool) {
+	class := ValidateLinkedInHTML(rawHTML)
+	switch class {
+	case Captcha:
+		return ErrCaptcha, true
+	case HumanVerify:
+		return ErrHumanVerify, true
+	case Cloudflare:
+		return ErrCloudflare, true
+	case RateLimited:
+		return ErrRateLimited, true
+	case AccessDenied:
+		return ErrAccessDenied, true
+	case LoginWall:
+		return ErrLoginWall, true
+	case NotFound:
+		return ErrPlaceholderName, true
+	case Unknown:
+		return ErrEmptyDocument, true
 	}
 	return "", false
 }
