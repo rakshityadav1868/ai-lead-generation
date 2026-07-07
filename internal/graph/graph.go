@@ -4,8 +4,14 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
+)
+
+var (
+	RelationshipsInserted int64
+	RelationshipsRejected int64
 )
 
 // NewKnowledgeGraph creates an empty KnowledgeGraph.
@@ -75,18 +81,25 @@ func (g *KnowledgeGraph) AddNode(node *Node) {
 		node.SourceCount = countUniqueSources(node.Evidence)
 		g.Nodes[node.ID] = node
 	}
+	fmt.Printf("[ADD NODE]\nNodeID: %s\nNodeType: %s\nCurrent total nodes: %d\n\n", node.ID, node.Type, len(g.Nodes))
 	g.Metadata.UpdatedAt = time.Now().UTC()
 }
 
 // AddRelationship appends a relationship and links relationship IDs back to nodes.
 func (g *KnowledgeGraph) AddRelationship(rel *Relationship) error {
 	if rel == nil {
+		atomic.AddInt64(&RelationshipsRejected, 1)
+		fmt.Printf("[ADD RELATIONSHIP REFUSED]\nReason: cannot add nil relationship\n\n")
 		return fmt.Errorf("graph: cannot add nil relationship")
 	}
 	if _, ok := g.Nodes[rel.SourceID]; !ok {
+		atomic.AddInt64(&RelationshipsRejected, 1)
+		fmt.Printf("[ADD RELATIONSHIP REFUSED]\nRelationshipID: %s\nType: %s\nReason: source node %q not found\n\n", rel.ID, rel.Type, rel.SourceID)
 		return fmt.Errorf("graph: source node %q not found", rel.SourceID)
 	}
 	if _, ok := g.Nodes[rel.TargetID]; !ok {
+		atomic.AddInt64(&RelationshipsRejected, 1)
+		fmt.Printf("[ADD RELATIONSHIP REFUSED]\nRelationshipID: %s\nType: %s\nReason: target node %q not found\n\n", rel.ID, rel.Type, rel.TargetID)
 		return fmt.Errorf("graph: target node %q not found", rel.TargetID)
 	}
 
@@ -102,6 +115,8 @@ func (g *KnowledgeGraph) AddRelationship(rel *Relationship) error {
 	}
 
 	if existingRel != nil {
+		atomic.AddInt64(&RelationshipsRejected, 1)
+		fmt.Printf("[ADD RELATIONSHIP SKIPPED]\nRelationshipID: %s\nType: %s\nReason: duplicate relationship already exists between source %s and target %s with type %s\n\n", rel.ID, rel.Type, rel.SourceID, rel.TargetID, rel.Type)
 		// Merge evidence.
 		existingRel.Evidence = append(existingRel.Evidence, rel.Evidence...)
 		existingRel.EvidenceIDs = appendUnique(existingRel.EvidenceIDs, rel.EvidenceIDs...)
@@ -112,6 +127,9 @@ func (g *KnowledgeGraph) AddRelationship(rel *Relationship) error {
 	}
 
 	g.Relationships = append(g.Relationships, rel)
+	atomic.AddInt64(&RelationshipsInserted, 1)
+
+	fmt.Printf("[ADD RELATIONSHIP]\nRelationshipID: %s\nType: %s\nCurrent total relationships: %d\n\n", rel.ID, rel.Type, len(g.Relationships))
 
 	// Link relationship ID to source/target nodes.
 	if src, ok := g.Nodes[rel.SourceID]; ok {

@@ -202,11 +202,34 @@ type ValidationReport struct {
 	Errors  []string
 }
 
-func ValidateGraphBeforeExport(g *graph.KnowledgeGraph) ValidationReport {
+func ValidateGraphIntegrity(g *graph.KnowledgeGraph) ValidationReport {
 	var errors []string
 
-	// Verify nodes
 	compNodes := g.GetNodesByType(graph.NodeTypeCandidateCompany)
+	evNodes := g.GetNodesByType(graph.NodeTypeEvidence)
+
+	// STEP 7 — Before Validation
+	fmt.Printf("[BEFORE VALIDATION]\nCompanies: %d\nEvidence Nodes: %d\nRelationships: %d\n\n", len(compNodes), len(evNodes), len(g.Relationships))
+	for _, comp := range compNodes {
+		fmt.Printf("Company:\n%s\nEvidenceIDs:\n%d\nRelationships:\n%d\n\n", comp.ID, len(comp.EvidenceIDs), len(comp.Relationships))
+	}
+
+	// Build relationship lookup maps
+	relMap := make(map[string]*graph.Relationship)
+	hasEvRelLookup := make(map[string]bool)
+	duplicateRels := make(map[string]bool)
+
+	for _, rel := range g.Relationships {
+		relMap[rel.ID] = rel
+		if rel.Type == graph.RelTypeHasEvidence {
+			key := rel.SourceID + "|" + rel.TargetID
+			if hasEvRelLookup[key] {
+				duplicateRels[key] = true
+			}
+			hasEvRelLookup[key] = true
+		}
+	}
+
 	for _, n := range compNodes {
 		// 1. Canonical Name and LinkedIn URL
 		if strings.TrimSpace(n.CanonicalName) == "" {
@@ -216,20 +239,102 @@ func ValidateGraphBeforeExport(g *graph.KnowledgeGraph) ValidationReport {
 			errors = append(errors, fmt.Sprintf("Node %s has missing or invalid LinkedIn URL: %q", n.ID, n.Value))
 		}
 
-		// 2. Every company must have evidence
-		// Find hasEvidence edges
-		hasEv := false
-		for _, rel := range g.Relationships {
-			if rel.SourceID == n.ID && rel.Type == graph.RelTypeHasEvidence {
-				hasEv = true
-				break
-			}
-		}
-		if !hasEv {
-			errors = append(errors, fmt.Sprintf("Company Node %s has no evidence links", n.ID))
+		// 2. evidence_ids not nil on every Candidate Company
+		if n.EvidenceIDs == nil {
+			errors = append(errors, fmt.Sprintf("Company Node %s has nil evidence_ids slice", n.ID))
 		}
 
-		// 3. Every field references evidence (provenance check)
+		// 3. no duplicate evidence ids
+		seenEv := make(map[string]bool)
+		for _, evID := range n.EvidenceIDs {
+			if seenEv[evID] {
+				errors = append(errors, fmt.Sprintf("Company Node %s contains duplicate EvidenceID: %s", n.ID, evID))
+			}
+			seenEv[evID] = true
+		}
+
+		// 4. every EvidenceID exists and has an Evidence node in the graph
+		for _, evID := range n.EvidenceIDs {
+			evNode := g.GetNode(evID)
+			if evNode == nil {
+				expectedRelID := graph.GenerateRelationshipID(n.ID, evID, graph.RelTypeHasEvidence)
+				fmt.Printf("\nCompany: %s\nEvidenceID: %s\nExpected Relationship: %s\nFound: false\n", n.ID, evID, expectedRelID)
+				errors = append(errors, fmt.Sprintf("Validation Error: Company Node %s (%s) references nonexistent Evidence Node %s", n.CanonicalName, n.ID, evID))
+				continue
+			}
+			if evNode.Type != graph.NodeTypeEvidence {
+				errors = append(errors, fmt.Sprintf("Validation Error: Company Node %s (%s) references Node %s of incorrect type %s (expected evidence)", n.CanonicalName, n.ID, evID, evNode.Type))
+				continue
+			}
+
+			// 5. HAS_EVIDENCE relationship exists
+			key := n.ID + "|" + evID
+			expectedRelID := graph.GenerateRelationshipID(n.ID, evID, graph.RelTypeHasEvidence)
+			if !hasEvRelLookup[key] {
+				// Check existence in graph.Relationships
+				inGraph := false
+				for _, r := range g.Relationships {
+					if r.ID == expectedRelID {
+						inGraph = true
+						break
+					}
+				}
+				// Check existence in company.Relationships
+				inCompany := false
+				for _, rID := range n.Relationships {
+					if rID == expectedRelID {
+						inCompany = true
+						break
+					}
+				}
+				// Check existence in evidence.Relationships
+				inEvidence := false
+				if evNode != nil {
+					for _, rID := range evNode.Relationships {
+						if rID == expectedRelID {
+							inEvidence = true
+							break
+						}
+					}
+				}
+
+				fmt.Printf("[VALIDATION MISMATCH TRACING]\n"+
+					"CompanyID: %s\n"+
+					"EvidenceID: %s\n"+
+					"Expected RelationshipID: %s\n"+
+					"Exists in graph.Relationships: %t\n"+
+					"Company.Relationships contains it: %t\n"+
+					"Evidence.Relationships contains it: %t\n\n",
+					n.ID, evID, expectedRelID, inGraph, inCompany, inEvidence)
+
+				errors = append(errors, fmt.Sprintf("Validation Error: Missing HAS_EVIDENCE relationship %s between company %s and evidence %s", expectedRelID, n.ID, evID))
+			} else {
+				// Reverse relationship checks
+				compHasRel := false
+				for _, rID := range n.Relationships {
+					if rID == expectedRelID {
+						compHasRel = true
+						break
+					}
+				}
+				if !compHasRel {
+					errors = append(errors, fmt.Sprintf("Validation Error: Company %s (%s) is missing reverse relationship ID %s in its relationships list", n.CanonicalName, n.ID, expectedRelID))
+				}
+
+				evHasRel := false
+				for _, rID := range evNode.Relationships {
+					if rID == expectedRelID {
+						evHasRel = true
+						break
+					}
+				}
+				if !evHasRel {
+					errors = append(errors, fmt.Sprintf("Validation Error: Evidence Node %s is missing reverse relationship ID %s in its relationships list", evNode.ID, expectedRelID))
+				}
+			}
+		}
+
+		// 6. Every field references evidence (provenance check)
 		requiredFields := []string{"name", "website", "employees", "industry", "description"}
 		for _, f := range requiredFields {
 			val := n.Properties[f]
@@ -242,23 +347,20 @@ func ValidateGraphBeforeExport(g *graph.KnowledgeGraph) ValidationReport {
 			}
 		}
 
-		// 4. Source count check
+		// 7. Source count check
 		if n.SourceCount <= 0 {
 			errors = append(errors, fmt.Sprintf("Company Node %s has non-positive SourceCount: %d", n.ID, n.SourceCount))
 		}
 
-		// 5. Confidence checks
+		// 8. Confidence checks
 		if n.Confidence < 0 || n.Confidence > 100 {
 			errors = append(errors, fmt.Sprintf("Company Node %s has invalid confidence: %d", n.ID, n.Confidence))
 		}
 	}
 
-	// Verify evidence nodes
-	evNodes := g.GetNodesByType(graph.NodeTypeEvidence)
+	// 9. Verify evidence nodes
 	referencedEvs := make(map[string]bool)
-
 	for _, n := range evNodes {
-		// Verify URL, domain, timestamp
 		url := n.Properties["url"]
 		domain := n.Properties["domain"]
 		ts := n.Properties["timestamp"]
@@ -286,9 +388,27 @@ func ValidateGraphBeforeExport(g *graph.KnowledgeGraph) ValidationReport {
 		if n.Confidence < 0 || n.Confidence > 100 {
 			errors = append(errors, fmt.Sprintf("Evidence Node %s has invalid confidence: %d", n.ID, n.Confidence))
 		}
+
+		// SourceCount check
+		if n.SourceCount <= 0 {
+			errors = append(errors, fmt.Sprintf("Evidence Node %s has non-positive SourceCount: %d", n.ID, n.SourceCount))
+		}
+
+		// Verify that evidence node has reverse relationships populated
+		if len(n.Relationships) == 0 {
+			errors = append(errors, fmt.Sprintf("Evidence Node %s has no reverse relationships populated", n.ID))
+		}
+		for _, relID := range n.Relationships {
+			rel := relMap[relID]
+			if rel == nil {
+				errors = append(errors, fmt.Sprintf("Evidence Node %s references nonexistent relationship ID: %s", n.ID, relID))
+			} else if rel.TargetID != n.ID {
+				errors = append(errors, fmt.Sprintf("Evidence Node %s reverse relationship %s references incorrect target ID %s", n.ID, relID, rel.TargetID))
+			}
+		}
 	}
 
-	// Verify relationships and map references
+	// 10. Verify relationships and map references
 	for _, rel := range g.Relationships {
 		src := g.GetNode(rel.SourceID)
 		tgt := g.GetNode(rel.TargetID)
@@ -302,17 +422,40 @@ func ValidateGraphBeforeExport(g *graph.KnowledgeGraph) ValidationReport {
 			continue
 		}
 
-		if rel.Type == graph.RelTypeHasEvidence && tgt.Type == graph.NodeTypeEvidence {
+		if rel.Type == graph.RelTypeHasEvidence {
+			// Verify relationship endpoints exist and are of correct type
+			if src.Type != graph.NodeTypeCandidateCompany {
+				errors = append(errors, fmt.Sprintf("Relationship %s endpoints check: source node %s type is %s (expected candidate_company)", rel.ID, src.ID, src.Type))
+			}
+			if tgt.Type != graph.NodeTypeEvidence {
+				errors = append(errors, fmt.Sprintf("Relationship %s endpoints check: target node %s type is %s (expected evidence)", rel.ID, tgt.ID, tgt.Type))
+			}
+
+			// Verify relationship references valid company
+			if src.Type != graph.NodeTypeCandidateCompany {
+				errors = append(errors, fmt.Sprintf("HAS_EVIDENCE Relationship %s does not reference a valid company source node", rel.ID))
+			}
+
+			// Verify duplicate HAS_EVIDENCE relationships
+			key := rel.SourceID + "|" + rel.TargetID
+			if duplicateRels[key] {
+				errors = append(errors, fmt.Sprintf("Duplicate HAS_EVIDENCE relationship detected for key: %s", key))
+			}
+
 			referencedEvs[tgt.ID] = true
 		}
+
 		if rel.Type == graph.RelTypeShowsBuyingSignal && tgt.Type == graph.NodeTypeDiscoverySignal {
 			// Every signal must reference evidence
 			if len(rel.EvidenceIDs) == 0 {
 				errors = append(errors, fmt.Sprintf("Relationship %s to signal %s has no evidence links", rel.ID, tgt.ID))
 			}
 			for _, evID := range rel.EvidenceIDs {
-				if g.GetNode(evID) == nil {
+				evNode := g.GetNode(evID)
+				if evNode == nil {
 					errors = append(errors, fmt.Sprintf("Relationship %s references nonexistent evidence ID: %s", rel.ID, evID))
+				} else if evNode.Type != graph.NodeTypeEvidence {
+					errors = append(errors, fmt.Sprintf("Relationship %s references node %s of incorrect type %s (expected evidence)", rel.ID, evID, evNode.Type))
 				}
 				referencedEvs[evID] = true
 			}
@@ -339,4 +482,9 @@ func ValidateGraphBeforeExport(g *graph.KnowledgeGraph) ValidationReport {
 		Passed: len(errors) == 0,
 		Errors: errors,
 	}
+}
+
+// Deprecated: use ValidateGraphIntegrity instead
+func ValidateGraphBeforeExport(g *graph.KnowledgeGraph) ValidationReport {
+	return ValidateGraphIntegrity(g)
 }

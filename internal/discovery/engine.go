@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/expansion"
@@ -95,6 +96,17 @@ type qualificationStats struct {
 	rejected  int
 }
 
+type DiagnosticTracker struct {
+	mu                     sync.Mutex
+	AttachEvidenceCalls    int
+	EvidenceNodesCreated   int
+	EvidenceNodesReused    int
+	RelationshipsCreated   int
+	CompaniesProcessed     int
+}
+
+var Diagnostics DiagnosticTracker
+
 var titleRegexp = regexp.MustCompile(`(?i)<title.*?>(.*?)</title>`)
 
 func getTitle(html string) string {
@@ -144,6 +156,22 @@ func (e *Engine) Close() {
 }
 
 func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, businessGraph *graph.KnowledgeGraph) (*Result, error) {
+	Diagnostics.mu.Lock()
+	Diagnostics.AttachEvidenceCalls = 0
+	Diagnostics.EvidenceNodesCreated = 0
+	Diagnostics.EvidenceNodesReused = 0
+	Diagnostics.RelationshipsCreated = 0
+	Diagnostics.CompaniesProcessed = 0
+	Diagnostics.mu.Unlock()
+
+	atomic.StoreInt64(&graph.RelationshipsInserted, 0)
+	atomic.StoreInt64(&graph.RelationshipsRejected, 0)
+
+	// Check 1: Print list of valid relationship types and confirm HAS_EVIDENCE is present
+	fmt.Printf("\n[VALID RELATION RELATIONSHIP TYPES CHECK]\n")
+	fmt.Printf("RelTypeHasEvidence (HAS_EVIDENCE) registered: %t\n", graph.IsValidRelationType(graph.RelTypeHasEvidence))
+	fmt.Printf("RelTypeShowsBuyingSignal (SHOWS_BUYING_SIGNAL) registered: %t\n\n", graph.IsValidRelationType(graph.RelTypeShowsBuyingSignal))
+
 	if marketGraph == nil {
 		return nil, fmt.Errorf("discovery engine: input market graph is nil")
 	}
@@ -373,6 +401,10 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	missingBusinessModel := 0
 
 	for _, c := range validCandidates {
+		Diagnostics.mu.Lock()
+		Diagnostics.CompaniesProcessed++
+		Diagnostics.mu.Unlock()
+
 		compID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.LinkedInURL)
 		
 		qScore := quality.QualityScore(c)
@@ -426,19 +458,21 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 			CanonicalName: c.Name,
 			Confidence:    qScore,
 			Properties: map[string]string{
-				"name":         c.Name,
-				"linkedin_url": c.LinkedInURL,
-				"website":      c.Website,
-				"about":        c.About,
-				"description":  c.Description,
-				"industry":     c.Industry,
-				"employees":    c.EmployeeCount,
-				"followers":    c.Followers,
-				"headquarters": c.Headquarters,
-				"founded":      c.Founded,
-				"company_type": c.CompanyType,
-				"specialties":  strings.Join(c.Specialities, ","),
-				"signals":      strings.Join(c.Signals, "|"),
+				"name":                c.Name,
+				"linkedin_url":        c.LinkedInURL,
+				"website":             c.Website,
+				"about":               c.About,
+				"description":         c.Description,
+				"industry":            c.Industry,
+				"employee_count":      c.EmployeeCount,
+				"followers":           c.Followers,
+				"headquarters":        c.Headquarters,
+				"founded":             c.Founded,
+				"company_type":        c.CompanyType,
+				"specialities":        strings.Join(c.Specialities, ","),
+				"signals":             strings.Join(c.Signals, "|"),
+				"confidence_score":    fmt.Sprintf("%d", qScore),
+				"qualification_score": fmt.Sprintf("%d", qScore),
 			},
 			CreatedAt: time.Now().UTC(),
 			UpdatedAt: time.Now().UTC(),
@@ -477,102 +511,42 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 		fmt.Printf("Business Model:  %s\n", ternaryStr(isBMResolved, "✓", "✗"))
 		fmt.Printf("Signals:         %s\n", ternaryStr(len(c.Signals) > 0, "✓", "✗"))
 
+		compNode.EvidenceIDs = make([]string, 0)
+		compNode.Relationships = make([]string, 0)
+
+		// Populate with any pre-existing evidence/relationships from CandidateCompany c
+		compNode.EvidenceIDs = appendUniqueSlice(compNode.EvidenceIDs, c.EvidenceIDs...)
+		compNode.Relationships = appendUniqueSlice(compNode.Relationships, c.Relationships...)
+
 		outputGraph.AddNode(compNode)
 
-		// 1. Field Evidence Nodes and Relationships
+		// 1. Field Evidence Nodes and Relationships via AttachEvidence
 		uniqueDomainsMap := make(map[string]bool)
 		for fieldName, prov := range c.FieldProvenance {
 			fieldVal := getFieldVal(c, fieldName)
 			if fieldVal == "" {
 				continue
 			}
-			evidenceID := GenerateDeterministicEvidenceID(prov.SourceURL, fieldName, fieldVal)
-			prov.EvidenceID = evidenceID
-			c.FieldProvenance[fieldName] = prov // update to deterministic ID
-
-			provJSON, _ := json.Marshal(prov)
-			compNode.Properties[fieldName+"_provenance"] = string(provJSON)
-
 			uniqueDomainsMap[prov.SourceDomain] = true
-
-			if _, exists := outputGraph.Nodes[evidenceID]; !exists {
-				sourceType, sourceLabel := classifySourceType(prov.SourceURL)
-				sourceTier := classifySourceTier(sourceLabel)
-
-				evNode := &graph.Node{
-					ID:            evidenceID,
-					Type:          graph.NodeTypeEvidence,
-					Value:         prov.SourceURL,
-					CanonicalName: fmt.Sprintf("%s: %s", strings.Title(fieldName), fieldVal),
-					Confidence:    prov.Confidence,
-					Properties: map[string]string{
-						"url":         prov.SourceURL,
-						"domain":      prov.SourceDomain,
-						"field":       fieldName,
-						"value":       fieldVal,
-						"extractor":   prov.Extractor,
-						"source_type": string(sourceType),
-						"source_tier": sourceTier,
-						"timestamp":   time.Now().UTC().Format(time.RFC3339),
-					},
-					CreatedAt: time.Now().UTC(),
-					UpdatedAt: time.Now().UTC(),
-				}
-				outputGraph.AddNode(evNode)
+			evidenceID := AttachEvidence(outputGraph, compNode, fieldName, fieldVal, prov)
+			if evidenceID != "" {
+				prov.EvidenceID = evidenceID
+				c.FieldProvenance[fieldName] = prov // update to deterministic ID
+				provJSON, _ := json.Marshal(prov)
+				compNode.Properties[fieldName+"_provenance"] = string(provJSON)
 			}
-
-			relID := graph.GenerateRelationshipID(compNode.ID, evidenceID, graph.RelTypeHasEvidence)
-			rel := &graph.Relationship{
-				ID:         relID,
-				SourceID:   compNode.ID,
-				TargetID:   evidenceID,
-				Type:       graph.RelTypeHasEvidence,
-				Confidence: prov.Confidence,
-				CreatedAt:  time.Now().UTC(),
-			}
-			_ = outputGraph.AddRelationship(rel)
 		}
 
-		// 2. Post Evidences as Nodes and Relationships
+		// 2. Post Evidences as Nodes and Relationships via AttachEvidence
 		for _, pe := range c.PostEvidences {
-			evidenceID := GenerateDeterministicEvidenceID(pe.URL, "post_content", pe.Text)
 			uniqueDomainsMap[cleanDomain(pe.URL)] = true
-
-			if _, exists := outputGraph.Nodes[evidenceID]; !exists {
-				sourceType, sourceLabel := classifySourceType(pe.URL)
-				sourceTier := classifySourceTier(sourceLabel)
-
-				evNode := &graph.Node{
-					ID:            evidenceID,
-					Type:          graph.NodeTypeEvidence,
-					Value:         pe.URL,
-					CanonicalName: "Post by " + pe.Author,
-					Confidence:    pe.Confidence,
-					Properties: map[string]string{
-						"url":         pe.URL,
-						"domain":      cleanDomain(pe.URL),
-						"author":      pe.Author,
-						"text":        pe.Text,
-						"source_type": string(sourceType),
-						"source_tier": sourceTier,
-						"timestamp":   pe.Published.Format(time.RFC3339),
-					},
-					CreatedAt: time.Now().UTC(),
-					UpdatedAt: time.Now().UTC(),
-				}
-				outputGraph.AddNode(evNode)
+			prov := parser.FieldProvenance{
+				SourceURL:    pe.URL,
+				SourceDomain: cleanDomain(pe.URL),
+				Extractor:    "LinkedIn Post Resolution",
+				Confidence:   pe.Confidence,
 			}
-
-			relID := graph.GenerateRelationshipID(compID, evidenceID, graph.RelTypeHasEvidence)
-			rel := &graph.Relationship{
-				ID:         relID,
-				SourceID:   compID,
-				TargetID:   evidenceID,
-				Type:       graph.RelTypeHasEvidence,
-				Confidence: pe.Confidence,
-				CreatedAt:  time.Now().UTC(),
-			}
-			_ = outputGraph.AddRelationship(rel)
+			_ = AttachEvidence(outputGraph, compNode, "post_content", pe.Text, prov)
 		}
 
 		// Set independent source counts
@@ -632,11 +606,44 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 				CreatedAt:   time.Now().UTC(),
 			}
 			_ = outputGraph.AddRelationship(rel)
+
+			hasSigID := graph.GenerateRelationshipID(compID, sigID, graph.RelTypeHasSignal)
+			hasSigRel := &graph.Relationship{
+				ID:          hasSigID,
+				SourceID:    compID,
+				TargetID:    sigID,
+				Type:        graph.RelTypeHasSignal,
+				Confidence:  85,
+				EvidenceIDs: signalEvIDs,
+				CreatedAt:   time.Now().UTC(),
+			}
+			_ = outputGraph.AddRelationship(hasSigRel)
 		}
 	}
 
+	// Count HAS_EVIDENCE relationships before RepairGraph
+	hasEvBefore := 0
+	for _, r := range outputGraph.Relationships {
+		if r.Type == graph.RelTypeHasEvidence {
+			hasEvBefore++
+		}
+	}
+	fmt.Printf("\nBefore RepairGraph:\nHAS_EVIDENCE relationships: %d\n", hasEvBefore)
+
+	// Clean up orphans before validation & repair (Requirement 7)
+	RemoveOrphans(outputGraph)
+
 	// Run final repair pass
 	rep := quality.RepairGraph(outputGraph)
+
+	// Count HAS_EVIDENCE relationships after RepairGraph
+	hasEvAfter := 0
+	for _, r := range outputGraph.Relationships {
+		if r.Type == graph.RelTypeHasEvidence {
+			hasEvAfter++
+		}
+	}
+	fmt.Printf("\nAfter RepairGraph:\nHAS_EVIDENCE relationships: %d\n\n", hasEvAfter)
 	metrics.DanglingRelationshipsRepaired = rep.DanglingRelationshipsRemoved
 	metrics.DuplicateRelationshipsRepaired = rep.DuplicateRelationshipsRemoved
 	metrics.GraphViolations = rep.InvalidTypeRelationships + rep.InvalidTypeNodesRemoved
@@ -680,7 +687,11 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 		metrics.AverageEvidencePerCompany = float64(evidenceCount) / float64(len(validCandidates))
 	}
 
-	e.metricsTracker.DiscoveryGraphSize = len(outputGraph.Nodes)
+	// Audit evidence graph integrity per company (Requirement 6)
+	AuditEvidenceGraph(outputGraph)
+
+	// Print Evidence Graph Summary (Requirement 9)
+	printEvidenceGraphSummary(outputGraph)
 
 	// Run final Graph Validation before export (Section 15)
 	valReport := quality.ValidateGraphBeforeExport(outputGraph)
@@ -735,7 +746,41 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	reportData, _ := json.MarshalIndent(metrics, "", "  ")
 	_ = os.WriteFile(reportPath, reportData, 0644)
 
-	// Save output graph
+	// Validate candidate nodes before writing discovery-graph.json
+	for _, n := range outputGraph.GetNodesByType(graph.NodeTypeCandidateCompany) {
+		empCount := n.Properties["employee_count"]
+
+		// Parse decision
+		decisionVal := ""
+		for _, rel := range outputGraph.GetRelationshipsFrom(n.ID) {
+			if rel.Type == graph.RelTypeHasSignal {
+				target := outputGraph.GetNode(rel.TargetID)
+				if target != nil && target.Type == graph.NodeTypeDiscoverySignal {
+					if strings.HasPrefix(target.Value, "[Decision] ") {
+						decisionVal = strings.TrimPrefix(target.Value, "[Decision] ")
+						break
+					}
+				}
+			}
+		}
+
+		qualScore := n.Properties["qualification_score"]
+		confScore := n.Properties["confidence_score"]
+
+		fmt.Printf("\n[RESEARCH CONTRACT VALIDATION]\n"+
+			"Company: %s\n"+
+			"employee_count: %s\n"+
+			"decision: %s\n"+
+			"qualification_score: %s\n"+
+			"confidence: %s\n\n",
+			n.CanonicalName, empCount, decisionVal, qualScore, confScore)
+
+		if empCount == "" || decisionVal == "" || qualScore == "" || confScore == "" {
+			return nil, fmt.Errorf("discovery export failed: company %s (%s) is missing required Research fields (employee_count: %q, decision: %q, qualification_score: %q, confidence: %q)",
+				n.CanonicalName, n.ID, empCount, decisionVal, qualScore, confScore)
+		}
+	}
+
 	outPath := e.cfg.OutputGraphPath
 	if outPath == "" {
 		outPath = "discovery-graph.json"
@@ -748,6 +793,30 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	collector.PrintValidationSummary()
 
 	e.metricsTracker.TotalEnd = time.Now()
+
+	// STEP 9 — End of run summary
+	fmt.Printf("\n[END OF RUN SUMMARY]\n"+
+		"AttachEvidence calls: %d\n"+
+		"Evidence nodes created: %d\n"+
+		"Evidence nodes reused: %d\n"+
+		"Relationships created: %d\n"+
+		"Relationships inserted: %d\n"+
+		"Relationships rejected: %d\n"+
+		"Companies processed: %d\n"+
+		"Validation failures: %d\n\n",
+		Diagnostics.AttachEvidenceCalls,
+		Diagnostics.EvidenceNodesCreated,
+		Diagnostics.EvidenceNodesReused,
+		Diagnostics.RelationshipsCreated,
+		atomic.LoadInt64(&graph.RelationshipsInserted),
+		atomic.LoadInt64(&graph.RelationshipsRejected),
+		Diagnostics.CompaniesProcessed,
+		len(valReport.Errors),
+	)
+
+	if Diagnostics.AttachEvidenceCalls == 0 {
+		fmt.Printf("[CRITICAL ERROR] AttachEvidence was never called during this run!\n")
+	}
 
 	return &Result{
 		Graph:   outputGraph,
@@ -1098,6 +1167,18 @@ func (e *Engine) runParserWorkers(companyPages []types.RawPage, pendingEvidences
 					FieldProvenance:       entity.FieldProvenance,
 				}
 
+				c.EvidenceIDs = make([]string, 0)
+				c.Relationships = make([]string, 0)
+				for fieldName, prov := range c.FieldProvenance {
+					fieldVal := getFieldVal(c, fieldName)
+					if fieldVal != "" {
+						evidenceID := GenerateDeterministicEvidenceID(prov.SourceURL, fieldName, fieldVal)
+						c.EvidenceIDs = appendUnique(c.EvidenceIDs, evidenceID)
+						relID := graph.GenerateRelationshipID(graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.LinkedInURL), evidenceID, graph.RelTypeHasEvidence)
+						c.Relationships = appendUnique(c.Relationships, relID)
+					}
+				}
+
 				c.Evidence = append(c.Evidence, merge.Evidence{
 					Type:             merge.EvidenceType("CompanyProfile"),
 					Source:           "LinkedIn Company Profile",
@@ -1112,6 +1193,12 @@ func (e *Engine) runParserWorkers(companyPages []types.RawPage, pendingEvidences
 
 				if evs, found := pendingEvidencesMap[page.URL]; found {
 					c.PostEvidences = append(c.PostEvidences, evs...)
+					for _, pe := range evs {
+						evidenceID := GenerateDeterministicEvidenceID(pe.URL, "post_content", pe.Text)
+						c.EvidenceIDs = appendUnique(c.EvidenceIDs, evidenceID)
+						relID := graph.GenerateRelationshipID(graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.LinkedInURL), evidenceID, graph.RelTypeHasEvidence)
+						c.Relationships = appendUnique(c.Relationships, relID)
+					}
 					c.Rebuild()
 				}
 
@@ -1553,4 +1640,430 @@ func ternaryStr(cond bool, t, f string) string {
 		return t
 	}
 	return f
+}
+
+func appendUniqueSlice(dest []string, src ...string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, s := range dest {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, s := range src {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func printEvidenceGraphSummary(g *graph.KnowledgeGraph) {
+	compNodes := g.GetNodesByType(graph.NodeTypeCandidateCompany)
+	evNodes := g.GetNodesByType(graph.NodeTypeEvidence)
+
+	var hasEvRels []*graph.Relationship
+	duplicateRels := 0
+	brokenRels := 0
+	seenRels := make(map[string]bool)
+
+	for _, rel := range g.Relationships {
+		src := g.Nodes[rel.SourceID]
+		tgt := g.Nodes[rel.TargetID]
+		if src == nil || tgt == nil {
+			brokenRels++
+		}
+		if rel.Type == graph.RelTypeHasEvidence {
+			hasEvRels = append(hasEvRels, rel)
+		}
+		key := rel.SourceID + "|" + rel.TargetID + "|" + string(rel.Type)
+		if seenRels[key] {
+			duplicateRels++
+		} else {
+			seenRels[key] = true
+		}
+	}
+
+	compMissingEvidence := 0
+	duplicateEvIDs := 0
+	missingEvNodes := 0
+
+	for _, comp := range compNodes {
+		hasEv := false
+		for _, rel := range hasEvRels {
+			if rel.SourceID == comp.ID {
+				hasEv = true
+				break
+			}
+		}
+		if !hasEv {
+			compMissingEvidence++
+		}
+
+		seenEv := make(map[string]bool)
+		for _, evID := range comp.EvidenceIDs {
+			if seenEv[evID] {
+				duplicateEvIDs++
+			} else {
+				seenEv[evID] = true
+			}
+
+			if g.Nodes[evID] == nil {
+				missingEvNodes++
+			}
+		}
+	}
+
+	referencedEvs := make(map[string]bool)
+	for _, rel := range g.Relationships {
+		if rel.Type == graph.RelTypeHasEvidence {
+			referencedEvs[rel.TargetID] = true
+		}
+	}
+
+	orphanEvs := 0
+	for _, ev := range evNodes {
+		if !referencedEvs[ev.ID] {
+			orphanEvs++
+		}
+	}
+
+	avgEvidence := 0.0
+	if len(compNodes) > 0 {
+		avgEvidence = float64(len(hasEvRels)) / float64(len(compNodes))
+	}
+
+	valReport := quality.ValidateGraphIntegrity(g)
+	statusStr := "FAIL"
+	if valReport.Passed {
+		statusStr = "PASS"
+	}
+
+	fmt.Printf("\n==============================\n")
+	fmt.Printf("Evidence Graph Integrity\n")
+	fmt.Printf("==============================\n")
+	fmt.Printf("Companies:                       %d\n", len(compNodes))
+	fmt.Printf("Evidence Nodes:                  %d\n", len(evNodes))
+	fmt.Printf("HAS_EVIDENCE Relationships:      %d\n", len(hasEvRels))
+	fmt.Printf("Average Evidence / Company:      %.2f\n", avgEvidence)
+	fmt.Printf("Duplicate Evidence IDs:          %d\n", duplicateEvIDs)
+	fmt.Printf("Duplicate Relationships:         %d\n", duplicateRels)
+	fmt.Printf("Broken Relationships:            %d\n", brokenRels)
+	fmt.Printf("Broken Evidence Links:           %d\n", brokenRels)
+	fmt.Printf("Missing Evidence Nodes:          %d\n", missingEvNodes)
+	fmt.Printf("Companies Missing Evidence:      %d\n", compMissingEvidence)
+	fmt.Printf("Orphan Evidence Nodes:           %d\n", orphanEvs)
+	fmt.Printf("Validation Errors:               %d\n", len(valReport.Errors))
+	fmt.Printf("STATUS:                          %s\n", statusStr)
+	fmt.Printf("==============================\n\n")
+}
+
+func AttachEvidence(g *graph.KnowledgeGraph, compNode *graph.Node, field string, value string, prov parser.FieldProvenance) string {
+	if g == nil || compNode == nil || value == "" {
+		return ""
+	}
+
+	// Retrieve actual company node from map to be 100% sure we mutate the graph object
+	actualCompNode, ok := g.Nodes[compNode.ID]
+	if ok {
+		compNode = actualCompNode
+	}
+
+	// 1. Generate deterministic EvidenceID exactly once
+	evidenceID := GenerateDeterministicEvidenceID(prov.SourceURL, field, value)
+
+	Diagnostics.mu.Lock()
+	Diagnostics.AttachEvidenceCalls++
+	Diagnostics.mu.Unlock()
+
+	// STEP 1 — Verify AttachEvidence() execution
+	fmt.Printf("[ATTACH]\nCompany: %s\nCompany Name: %s\nField: %s\nEvidenceID: %s\n\n", compNode.ID, compNode.CanonicalName, field, evidenceID)
+
+	// 2. Lookup graph, reuse or create node
+	evNode, exists := g.Nodes[evidenceID]
+	if !exists {
+		Diagnostics.mu.Lock()
+		Diagnostics.EvidenceNodesCreated++
+		Diagnostics.mu.Unlock()
+
+		sourceType, sourceLabel := classifySourceType(prov.SourceURL)
+		sourceTier := classifySourceTier(sourceLabel)
+
+		evNode = &graph.Node{
+			ID:            evidenceID,
+			Type:          graph.NodeTypeEvidence,
+			Value:         prov.SourceURL,
+			CanonicalName: fmt.Sprintf("%s: %s", strings.Title(field), value),
+			Confidence:    prov.Confidence,
+			SourceCount:   1,
+			Relationships: make([]string, 0),
+			Properties: map[string]string{
+				"url":         prov.SourceURL,
+				"domain":      prov.SourceDomain,
+				"field":       field,
+				"value":       value,
+				"extractor":   prov.Extractor,
+				"source_type": string(sourceType),
+				"source_tier": sourceTier,
+				"timestamp":   time.Now().UTC().Format(time.RFC3339),
+			},
+			CreatedAt: time.Now().UTC(),
+			UpdatedAt: time.Now().UTC(),
+		}
+		g.AddNode(evNode)
+		evNode.SourceCount = 1
+		if evNode.Relationships == nil {
+			evNode.Relationships = make([]string, 0)
+		}
+		// STEP 2 — Verify Evidence Node creation
+		fmt.Printf("[EVIDENCE]\nID: %s\nCreated: true\n\n", evidenceID)
+	} else {
+		Diagnostics.mu.Lock()
+		Diagnostics.EvidenceNodesReused++
+		Diagnostics.mu.Unlock()
+
+		evNode.SourceCount = 1
+		if evNode.Relationships == nil {
+			evNode.Relationships = make([]string, 0)
+		}
+		// STEP 2 — Verify Evidence Node creation
+		fmt.Printf("[EVIDENCE]\nID: %s\nCreated: false (reused)\n\n", evidenceID)
+	}
+
+	// 3. Append company.EvidenceIDs (deduplicated)
+	compNode.EvidenceIDs = appendUnique(compNode.EvidenceIDs, evidenceID)
+
+	// STEP 3 — Verify Company mutation
+	fmt.Printf("[COMPANY]\nCompany ID: %s\nEvidenceIDs: %d\nRelationships: %d\n\n", compNode.ID, len(compNode.EvidenceIDs), len(compNode.Relationships))
+
+	// 4. Create HAS_EVIDENCE relationship immediately
+	relID := graph.GenerateRelationshipID(compNode.ID, evidenceID, graph.RelTypeHasEvidence)
+
+	var existingRel *graph.Relationship
+	for _, r := range g.Relationships {
+		if r.ID == relID {
+			existingRel = r
+			break
+		}
+	}
+
+	if existingRel == nil {
+		Diagnostics.mu.Lock()
+		Diagnostics.RelationshipsCreated++
+		Diagnostics.mu.Unlock()
+
+		// STEP 4 — Verify Relationship creation
+		fmt.Printf("[RELATIONSHIP CREATED]\nID:\n%s\nSource:\n%s\nTarget:\n%s\n\n", relID, compNode.ID, evidenceID)
+
+		rel := &graph.Relationship{
+			ID:         relID,
+			SourceID:   compNode.ID,
+			TargetID:   evidenceID,
+			Type:       graph.RelTypeHasEvidence,
+			Confidence: prov.Confidence,
+			CreatedAt:  time.Now().UTC(),
+		}
+		err := g.AddRelationship(rel)
+
+		// STEP 5 — Verify Graph insertion
+		status := "OK"
+		if err != nil {
+			status = err.Error()
+		}
+		fmt.Printf("[GRAPH]\nRelationships:\n%d\nAddRelationship:\n%s\n\n", len(g.Relationships), status)
+	} else {
+		// Even if duplicate, verify graph insertion (or skipped due to duplication)
+		fmt.Printf("[GRAPH]\nRelationships:\n%d\nAddRelationship:\nSkipped (duplicate)\n\n", len(g.Relationships))
+	}
+
+	// Requirement 3: Endpoint Verification
+	if _, ok := g.Nodes[compNode.ID]; !ok {
+		panic(fmt.Sprintf("[ERROR] Endpoint Verification failed: Company node %s not found in graph nodes", compNode.ID))
+	}
+	if _, ok := g.Nodes[evidenceID]; !ok {
+		panic(fmt.Sprintf("[ERROR] Endpoint Verification failed: Evidence node %s not found in graph nodes", evidenceID))
+	}
+	foundRel := false
+	for _, r := range g.Relationships {
+		if r.ID == relID {
+			foundRel = true
+			break
+		}
+	}
+	if !foundRel {
+		panic(fmt.Sprintf("[ERROR] Endpoint Verification failed: Relationship %s not found in graph relationships", relID))
+	}
+
+	// 5. Append relationship IDs to both endpoints (Requirement 4)
+	compNode.Relationships = appendUnique(compNode.Relationships, relID)
+	evNode.Relationships = appendUnique(evNode.Relationships, relID)
+
+	// Verify reverse relationship population
+	compHasRel := false
+	for _, rID := range compNode.Relationships {
+		if rID == relID {
+			compHasRel = true
+			break
+		}
+	}
+	if !compHasRel {
+		panic(fmt.Sprintf("[ERROR] Reverse relationship verification failed: company Node %s is missing reference to relationship %s", compNode.ID, relID))
+	}
+
+	evHasRel := false
+	for _, rID := range evNode.Relationships {
+		if rID == relID {
+			evHasRel = true
+			break
+		}
+	}
+	if !evHasRel {
+		panic(fmt.Sprintf("[ERROR] Reverse relationship verification failed: evidence Node %s is missing reference to relationship %s", evNode.ID, relID))
+	}
+
+	return evidenceID
+}
+
+
+func RemoveOrphans(g *graph.KnowledgeGraph) {
+	if g == nil {
+		return
+	}
+
+	compNodes := g.GetNodesByType(graph.NodeTypeCandidateCompany)
+	compIDs := make(map[string]bool)
+	for _, n := range compNodes {
+		compIDs[n.ID] = true
+	}
+
+	// 1. Filter relationships to keep only those with valid endpoints
+	var validRels []*graph.Relationship
+	referencedEvs := make(map[string]bool)
+
+	for _, rel := range g.Relationships {
+		src := g.Nodes[rel.SourceID]
+		tgt := g.Nodes[rel.TargetID]
+		if src != nil && tgt != nil {
+			validRels = append(validRels, rel)
+			if rel.Type == graph.RelTypeHasEvidence {
+				referencedEvs[rel.TargetID] = true
+			}
+		} else {
+			// Remove this relationship ID from endpoints if they exist
+			if src != nil {
+				src.Relationships = removeString(src.Relationships, rel.ID)
+			}
+			if tgt != nil {
+				tgt.Relationships = removeString(tgt.Relationships, rel.ID)
+			}
+		}
+	}
+	g.Relationships = validRels
+
+	// Clean EvIDs inside relationships
+	for _, rel := range g.Relationships {
+		var validRelEvIDs []string
+		for _, evID := range rel.EvidenceIDs {
+			if g.Nodes[evID] != nil {
+				validRelEvIDs = append(validRelEvIDs, evID)
+			}
+		}
+		rel.EvidenceIDs = validRelEvIDs
+	}
+
+	// 2. Delete orphan evidence nodes
+	evNodes := g.GetNodesByType(graph.NodeTypeEvidence)
+	for _, n := range evNodes {
+		if !referencedEvs[n.ID] {
+			delete(g.Nodes, n.ID)
+		}
+	}
+
+	// 3. Clean company evidence_ids and relationship lists of deleted nodes/relationships
+	for _, n := range g.Nodes {
+		var validEvIDs []string
+		for _, evID := range n.EvidenceIDs {
+			if g.Nodes[evID] != nil {
+				validEvIDs = append(validEvIDs, evID)
+			}
+		}
+		n.EvidenceIDs = validEvIDs
+
+		var validNodeRels []string
+		for _, relID := range n.Relationships {
+			relExists := false
+			for _, r := range g.Relationships {
+				if r.ID == relID {
+					relExists = true
+					break
+				}
+			}
+			if relExists {
+				validNodeRels = append(validNodeRels, relID)
+			}
+		}
+		n.Relationships = validNodeRels
+	}
+}
+
+func removeString(arr []string, target string) []string {
+	var out []string
+	for _, item := range arr {
+		if item != target {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func AuditEvidenceGraph(g *graph.KnowledgeGraph) {
+	if g == nil {
+		return
+	}
+	compNodes := g.GetNodesByType(graph.NodeTypeCandidateCompany)
+	fmt.Printf("\n============================================\n")
+	fmt.Printf("Relationship Integrity Audit\n")
+	fmt.Printf("============================================\n")
+	for _, comp := range compNodes {
+		evIDsCount := len(comp.EvidenceIDs)
+
+		hasEvEdgesCount := 0
+		for _, rel := range g.Relationships {
+			if rel.SourceID == comp.ID && rel.Type == graph.RelTypeHasEvidence {
+				hasEvEdgesCount++
+			}
+		}
+
+		evNodesCount := 0
+		missingCount := 0
+		for _, evID := range comp.EvidenceIDs {
+			node := g.GetNode(evID)
+			if node != nil && node.Type == graph.NodeTypeEvidence {
+				evNodesCount++
+			} else {
+				missingCount++
+			}
+		}
+
+		for _, evID := range comp.EvidenceIDs {
+			relID := graph.GenerateRelationshipID(comp.ID, evID, graph.RelTypeHasEvidence)
+			foundRel := false
+			for _, rel := range g.Relationships {
+				if rel.ID == relID {
+					foundRel = true
+					break
+				}
+			}
+			if !foundRel {
+				missingCount++
+			}
+		}
+
+		fmt.Printf("Company:\n%s\n\nEvidence IDs:\n%d\n\nHAS_EVIDENCE edges:\n%d\n\nEvidence nodes:\n%d\n\nMissing:\n%d\n",
+			comp.CanonicalName, evIDsCount, hasEvEdgesCount, evNodesCount, missingCount)
+		fmt.Printf("--------------------------------------------\n")
+	}
+	fmt.Printf("============================================\n\n")
 }

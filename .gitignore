@@ -25,3 +25,6 @@ debug/
 *.html
 *.json
 !package.json
+
+# Marketing site is real source, not a dump
+!website/*.html

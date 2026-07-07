@@ -255,6 +255,7 @@ var validRelationTypes = map[RelationType]bool{
 	RelTypeUsesCompetitor:      true,
 	RelTypeHasGrowthSignal:     true,
 	RelTypeHasIntentSignal:     true,
+	RelTypeHasEvidence:         true,
 	RelTypeRequiresResearch:    true,
 	RelTypeSupportedBy:         true,
 	RelTypeAsserts:             true,

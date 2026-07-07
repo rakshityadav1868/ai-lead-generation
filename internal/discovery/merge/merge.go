@@ -104,6 +104,9 @@ type CandidateCompany struct {
 	PlannerCategory string `json:"planner_category,omitempty"`
 
 	FieldProvenance map[string]parser.FieldProvenance `json:"field_provenance,omitempty"`
+
+	EvidenceIDs   []string `json:"evidence_ids,omitempty"`
+	Relationships []string `json:"relationships,omitempty"`
 }
 
 func Merge(companies []CandidateCompany) []CandidateCompany {
@@ -563,6 +566,9 @@ func mergeTwo(dest, src CandidateCompany, matched []string) CandidateCompany {
 		}
 	}
 
+	dest.EvidenceIDs = appendUniqueSlice(dest.EvidenceIDs, src.EvidenceIDs...)
+	dest.Relationships = appendUniqueSlice(dest.Relationships, src.Relationships...)
+
 	// Merge flat evidence and history
 	dest.Evidence = append(dest.Evidence, src.Evidence...)
 	dest.DiscoveryHistory = append(dest.DiscoveryHistory, src.DiscoveryHistory...)
@@ -947,4 +953,22 @@ func (c *CandidateCompany) CalculateConfidenceScore() int {
 		score = 100
 	}
 	return score
+}
+
+func appendUniqueSlice(dest []string, src ...string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, s := range dest {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, s := range src {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }

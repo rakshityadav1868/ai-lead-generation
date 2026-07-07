@@ -261,6 +261,7 @@ func TestValidateGraphBeforeExport(t *testing.T) {
 		},
 	}
 	g.AddNode(evNode)
+	evNode.SourceCount = 1
 
 	relID := graph.GenerateRelationshipID(compNode.ID, evNode.ID, graph.RelTypeHasEvidence)
 	rel := &graph.Relationship{
@@ -272,23 +273,88 @@ func TestValidateGraphBeforeExport(t *testing.T) {
 	}
 	_ = g.AddRelationship(rel)
 
-	report := ValidateGraphBeforeExport(g)
+	// Populate EvidenceIDs and Relationships correctly to start
+	compNode.EvidenceIDs = []string{evNode.ID}
+	compNode.Relationships = []string{relID}
+	evNode.Relationships = []string{relID}
+
+	report := ValidateGraphIntegrity(g)
 	if !report.Passed {
 		t.Fatalf("expected initial valid graph to pass validation, got errors: %v", report.Errors)
 	}
 
 	// 1. Induce error: empty canonical name
 	compNode.CanonicalName = ""
-	report = ValidateGraphBeforeExport(g)
+	report = ValidateGraphIntegrity(g)
 	if report.Passed {
 		t.Error("expected failure with empty canonical name")
 	}
 	compNode.CanonicalName = "Acme Analytics" // restore
 
-	// 2. Induce error: no evidence links
-	g.Relationships = nil
-	report = ValidateGraphBeforeExport(g)
+	// 2. Induce error: nil evidence_ids
+	compNode.EvidenceIDs = nil
+	report = ValidateGraphIntegrity(g)
 	if report.Passed {
-		t.Error("expected failure when company has no evidence links")
+		t.Error("expected failure when evidence_ids is nil")
 	}
+	compNode.EvidenceIDs = []string{evNode.ID} // restore
+
+	// 3. Induce error: duplicate evidence_ids
+	compNode.EvidenceIDs = []string{evNode.ID, evNode.ID}
+	report = ValidateGraphIntegrity(g)
+	if report.Passed {
+		t.Error("expected failure with duplicate evidence_ids")
+	}
+	compNode.EvidenceIDs = []string{evNode.ID} // restore
+
+	// 4. Induce error: nonexistent evidence ID
+	compNode.EvidenceIDs = []string{"ev_does_not_exist"}
+	report = ValidateGraphIntegrity(g)
+	if report.Passed {
+		t.Error("expected failure with nonexistent Evidence ID")
+	}
+	compNode.EvidenceIDs = []string{evNode.ID} // restore
+
+	// 5. Induce error: missing HAS_EVIDENCE relationship
+	g.Relationships = nil
+	report = ValidateGraphIntegrity(g)
+	if report.Passed {
+		t.Error("expected failure when relationship is missing")
+	}
+}
+
+func TestCandidateCompanyMergePreservesEvidence(t *testing.T) {
+	c1 := merge.CandidateCompany{
+		Name:          "Acme",
+		LinkedInURL:   "https://www.linkedin.com/company/acme",
+		EvidenceIDs:   []string{"ev1"},
+		Relationships: []string{"rel1"},
+	}
+	c2 := merge.CandidateCompany{
+		Name:          "Acme Analytics",
+		LinkedInURL:   "https://www.linkedin.com/company/acme",
+		EvidenceIDs:   []string{"ev2"},
+		Relationships: []string{"rel2"},
+	}
+
+	merged := merge.Merge([]merge.CandidateCompany{c1, c2})
+	if len(merged) != 1 {
+		t.Fatalf("expected 1 merged company, got %d", len(merged))
+	}
+	m := merged[0]
+	if len(m.EvidenceIDs) != 2 || !testContains(m.EvidenceIDs, "ev1") || !testContains(m.EvidenceIDs, "ev2") {
+		t.Errorf("merged evidence_ids mismatch: %v", m.EvidenceIDs)
+	}
+	if len(m.Relationships) != 2 || !testContains(m.Relationships, "rel1") || !testContains(m.Relationships, "rel2") {
+		t.Errorf("merged relationships mismatch: %v", m.Relationships)
+	}
+}
+
+func testContains(arr []string, s string) bool {
+	for _, item := range arr {
+		if item == s {
+			return true
+		}
+	}
+	return false
 }
