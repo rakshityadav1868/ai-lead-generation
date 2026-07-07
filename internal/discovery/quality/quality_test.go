@@ -214,3 +214,81 @@ func TestTopReasons(t *testing.T) {
 		t.Errorf("TopReasons = %v", got)
 	}
 }
+
+func TestValidateGraphBeforeExport(t *testing.T) {
+	// Construct a valid graph first
+	g := &graph.KnowledgeGraph{
+		Nodes: make(map[string]*graph.Node),
+	}
+
+	compNode := &graph.Node{
+		ID:            "comp_acme",
+		Type:          graph.NodeTypeCandidateCompany,
+		Value:         "https://linkedin.com/company/acme",
+		CanonicalName: "Acme Analytics",
+		Confidence:    85,
+		Properties: map[string]string{
+			"name":                   "Acme Analytics",
+			"linkedin_url":           "https://linkedin.com/company/acme",
+			"website":                "https://acme.io",
+			"employees":              "51-200",
+			"industry":               "Software",
+			"description":            "B2B SaaS Analytics",
+			"name_provenance":        `{"source_url":"https://linkedin.com/company/acme","confidence":95}`,
+			"website_provenance":     `{"source_url":"https://linkedin.com/company/acme","confidence":95}`,
+			"employees_provenance":   `{"source_url":"https://linkedin.com/company/acme","confidence":95}`,
+			"industry_provenance":    `{"source_url":"https://linkedin.com/company/acme","confidence":95}`,
+			"description_provenance": `{"source_url":"https://linkedin.com/company/acme","confidence":95}`,
+		},
+	}
+	g.AddNode(compNode)
+	compNode.SourceCount = 1
+
+	evNode := &graph.Node{
+		ID:            "ev_name_hash",
+		Type:          graph.NodeTypeEvidence,
+		Value:         "https://linkedin.com/company/acme",
+		CanonicalName: "Name: Acme Analytics",
+		Confidence:    95,
+		Properties: map[string]string{
+			"url":         "https://linkedin.com/company/acme",
+			"domain":      "linkedin.com",
+			"field":       "name",
+			"value":       "Acme Analytics",
+			"extractor":   "voyager",
+			"source_tier": "Tier 1",
+			"timestamp":   "2026-07-07T00:00:00Z",
+		},
+	}
+	g.AddNode(evNode)
+
+	relID := graph.GenerateRelationshipID(compNode.ID, evNode.ID, graph.RelTypeHasEvidence)
+	rel := &graph.Relationship{
+		ID:         relID,
+		SourceID:   compNode.ID,
+		TargetID:   evNode.ID,
+		Type:       graph.RelTypeHasEvidence,
+		Confidence: 95,
+	}
+	_ = g.AddRelationship(rel)
+
+	report := ValidateGraphBeforeExport(g)
+	if !report.Passed {
+		t.Fatalf("expected initial valid graph to pass validation, got errors: %v", report.Errors)
+	}
+
+	// 1. Induce error: empty canonical name
+	compNode.CanonicalName = ""
+	report = ValidateGraphBeforeExport(g)
+	if report.Passed {
+		t.Error("expected failure with empty canonical name")
+	}
+	compNode.CanonicalName = "Acme Analytics" // restore
+
+	// 2. Induce error: no evidence links
+	g.Relationships = nil
+	report = ValidateGraphBeforeExport(g)
+	if report.Passed {
+		t.Error("expected failure when company has no evidence links")
+	}
+}

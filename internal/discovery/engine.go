@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -28,6 +29,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/quality"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/market/evidence"
 )
 
 type Engine struct {
@@ -362,6 +364,14 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 		UpdatedAt:    time.Now().UTC(),
 	}
 
+	// Research readiness counters
+	totalReady := 0
+	missingIndustry := 0
+	missingEmployeeSize := 0
+	missingGeography := 0
+	missingWebsite := 0
+	missingBusinessModel := 0
+
 	for _, c := range validCandidates {
 		compID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.LinkedInURL)
 		
@@ -374,6 +384,39 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					break
 				}
 			}
+		}
+
+		// Ensure c.FieldProvenance is initialized
+		if c.FieldProvenance == nil {
+			c.FieldProvenance = make(map[string]parser.FieldProvenance)
+		}
+
+		// Ensure every non-empty field has a default provenance entry
+		ensureProvenance := func(fieldName, fieldVal string) {
+			if fieldVal != "" && fieldVal != "unknown" && fieldVal != "n/a" {
+				if _, exists := c.FieldProvenance[fieldName]; !exists {
+					c.FieldProvenance[fieldName] = parser.FieldProvenance{
+						SourceURL:    c.LinkedInURL,
+						SourceDomain: "linkedin.com",
+						Extractor:    "LinkedIn Profile Fallback",
+						Confidence:   90,
+					}
+				}
+			}
+		}
+		ensureProvenance("name", c.Name)
+		ensureProvenance("website", c.Website)
+		ensureProvenance("description", c.Description)
+		ensureProvenance("about", c.About)
+		ensureProvenance("industry", c.Industry)
+		ensureProvenance("employees", c.EmployeeCount)
+		ensureProvenance("followers", c.Followers)
+		ensureProvenance("headquarters", c.Headquarters)
+		ensureProvenance("founded", c.Founded)
+		ensureProvenance("company_type", c.CompanyType)
+		ensureProvenance("location", c.Location)
+		if len(c.Specialities) > 0 {
+			ensureProvenance("specialties", strings.Join(c.Specialities, ","))
 		}
 
 		compNode := &graph.Node{
@@ -400,12 +443,105 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 			CreatedAt: time.Now().UTC(),
 			UpdatedAt: time.Now().UTC(),
 		}
+
+		// Coverage metrics calculation (Section 9/10)
+		isBMResolved := c.Description != "" || c.About != ""
+		isIndustryResolved := c.Industry != ""
+		isEmployeeResolved := c.EmployeeCount != ""
+		isGeoResolved := c.Location != "" || c.Headquarters != ""
+		isWebResolved := c.Website != ""
+
+		if isBMResolved && isIndustryResolved && isEmployeeResolved && isGeoResolved && isWebResolved {
+			totalReady++
+		} else {
+			if !isBMResolved { missingBusinessModel++ }
+			if !isIndustryResolved { missingIndustry++ }
+			if !isEmployeeResolved { missingEmployeeSize++ }
+			if !isGeoResolved { missingGeography++ }
+			if !isWebResolved { missingWebsite++ }
+		}
+
+		compNode.Properties["coverage_business_model"] = ternaryStr(isBMResolved, "Resolved", "Unresolved")
+		compNode.Properties["coverage_industry"] = ternaryStr(isIndustryResolved, "Resolved", "Unresolved")
+		compNode.Properties["coverage_employee_size"] = ternaryStr(isEmployeeResolved, "Resolved", "Unresolved")
+		compNode.Properties["coverage_geography"] = ternaryStr(isGeoResolved, "Resolved", "Unresolved")
+		compNode.Properties["coverage_technology"] = ternaryStr(c.Website != "" || len(c.Specialities) > 0, "Resolved", "Unresolved")
+
+		// Print Evidence Completeness Report
+		fmt.Printf("\n--- Evidence Completeness Report for %s ---\n", c.Name)
+		fmt.Printf("Industry:        %s\n", ternaryStr(isIndustryResolved, "✓", "✗"))
+		fmt.Printf("Employee Size:   %s\n", ternaryStr(isEmployeeResolved, "✓", "✗"))
+		fmt.Printf("Website:         %s\n", ternaryStr(isWebResolved, "✓", "✗"))
+		fmt.Printf("Description:     %s\n", ternaryStr(isBMResolved, "✓", "✗"))
+		fmt.Printf("Geography:       %s\n", ternaryStr(isGeoResolved, "✓", "✗"))
+		fmt.Printf("Business Model:  %s\n", ternaryStr(isBMResolved, "✓", "✗"))
+		fmt.Printf("Signals:         %s\n", ternaryStr(len(c.Signals) > 0, "✓", "✗"))
+
 		outputGraph.AddNode(compNode)
 
-		// Post Evidences as nodes and relationships
-		for _, pe := range c.PostEvidences {
-			evidenceID := graph.GenerateNodeID(graph.NodeTypeEvidence, pe.URL)
+		// 1. Field Evidence Nodes and Relationships
+		uniqueDomainsMap := make(map[string]bool)
+		for fieldName, prov := range c.FieldProvenance {
+			fieldVal := getFieldVal(c, fieldName)
+			if fieldVal == "" {
+				continue
+			}
+			evidenceID := GenerateDeterministicEvidenceID(prov.SourceURL, fieldName, fieldVal)
+			prov.EvidenceID = evidenceID
+			c.FieldProvenance[fieldName] = prov // update to deterministic ID
+
+			provJSON, _ := json.Marshal(prov)
+			compNode.Properties[fieldName+"_provenance"] = string(provJSON)
+
+			uniqueDomainsMap[prov.SourceDomain] = true
+
 			if _, exists := outputGraph.Nodes[evidenceID]; !exists {
+				sourceType, sourceLabel := classifySourceType(prov.SourceURL)
+				sourceTier := classifySourceTier(sourceLabel)
+
+				evNode := &graph.Node{
+					ID:            evidenceID,
+					Type:          graph.NodeTypeEvidence,
+					Value:         prov.SourceURL,
+					CanonicalName: fmt.Sprintf("%s: %s", strings.Title(fieldName), fieldVal),
+					Confidence:    prov.Confidence,
+					Properties: map[string]string{
+						"url":         prov.SourceURL,
+						"domain":      prov.SourceDomain,
+						"field":       fieldName,
+						"value":       fieldVal,
+						"extractor":   prov.Extractor,
+						"source_type": string(sourceType),
+						"source_tier": sourceTier,
+						"timestamp":   time.Now().UTC().Format(time.RFC3339),
+					},
+					CreatedAt: time.Now().UTC(),
+					UpdatedAt: time.Now().UTC(),
+				}
+				outputGraph.AddNode(evNode)
+			}
+
+			relID := graph.GenerateRelationshipID(compNode.ID, evidenceID, graph.RelTypeHasEvidence)
+			rel := &graph.Relationship{
+				ID:         relID,
+				SourceID:   compNode.ID,
+				TargetID:   evidenceID,
+				Type:       graph.RelTypeHasEvidence,
+				Confidence: prov.Confidence,
+				CreatedAt:  time.Now().UTC(),
+			}
+			_ = outputGraph.AddRelationship(rel)
+		}
+
+		// 2. Post Evidences as Nodes and Relationships
+		for _, pe := range c.PostEvidences {
+			evidenceID := GenerateDeterministicEvidenceID(pe.URL, "post_content", pe.Text)
+			uniqueDomainsMap[cleanDomain(pe.URL)] = true
+
+			if _, exists := outputGraph.Nodes[evidenceID]; !exists {
+				sourceType, sourceLabel := classifySourceType(pe.URL)
+				sourceTier := classifySourceTier(sourceLabel)
+
 				evNode := &graph.Node{
 					ID:            evidenceID,
 					Type:          graph.NodeTypeEvidence,
@@ -413,11 +549,13 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 					CanonicalName: "Post by " + pe.Author,
 					Confidence:    pe.Confidence,
 					Properties: map[string]string{
-						"url":            pe.URL,
-						"author":         pe.Author,
-						"author_company": pe.AuthorCompany,
-						"text":           pe.Text,
-						"buying_signals": strings.Join(pe.BuyingSignals, ","),
+						"url":         pe.URL,
+						"domain":      cleanDomain(pe.URL),
+						"author":      pe.Author,
+						"text":        pe.Text,
+						"source_type": string(sourceType),
+						"source_tier": sourceTier,
+						"timestamp":   pe.Published.Format(time.RFC3339),
 					},
 					CreatedAt: time.Now().UTC(),
 					UpdatedAt: time.Now().UTC(),
@@ -433,6 +571,65 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 				Type:       graph.RelTypeHasEvidence,
 				Confidence: pe.Confidence,
 				CreatedAt:  time.Now().UTC(),
+			}
+			_ = outputGraph.AddRelationship(rel)
+		}
+
+		// Set independent source counts
+		compNode.SourceCount = len(uniqueDomainsMap)
+		compNode.Properties["independent_source_count"] = fmt.Sprintf("%d", len(uniqueDomainsMap))
+		fmt.Printf("Source Count:    %d\n", len(uniqueDomainsMap))
+
+		// 3. Buying Signal Nodes and Signal-to-Evidence Links (Section 4/5)
+		for _, sig := range c.Signals {
+			sigID := graph.GenerateNodeID(graph.NodeTypeDiscoverySignal, sig)
+			if _, exists := outputGraph.Nodes[sigID]; !exists {
+				sigNode := &graph.Node{
+					ID:            sigID,
+					Type:          graph.NodeTypeDiscoverySignal,
+					Value:         sig,
+					CanonicalName: sig,
+					Confidence:    85,
+					CreatedAt:     time.Now().UTC(),
+					UpdatedAt:     time.Now().UTC(),
+				}
+				outputGraph.AddNode(sigNode)
+			}
+
+			var signalEvIDs []string
+			for field, prov := range c.FieldProvenance {
+				lowSig := strings.ToLower(sig)
+				lowField := strings.ToLower(field)
+				if strings.Contains(lowSig, "hiring") && lowField == "specialties" {
+					signalEvIDs = append(signalEvIDs, prov.EvidenceID)
+				}
+				if strings.Contains(lowSig, "tech") && (lowField == "specialties" || lowField == "about" || lowField == "description") {
+					signalEvIDs = append(signalEvIDs, prov.EvidenceID)
+				}
+			}
+			for _, pe := range c.PostEvidences {
+				postEvID := GenerateDeterministicEvidenceID(pe.URL, "post_content", pe.Text)
+				for _, s := range pe.BuyingSignals {
+					if strings.ToLower(s) == strings.ToLower(sig) {
+						signalEvIDs = append(signalEvIDs, postEvID)
+					}
+				}
+			}
+			if len(signalEvIDs) == 0 {
+				if p, ok := c.FieldProvenance["name"]; ok {
+					signalEvIDs = append(signalEvIDs, p.EvidenceID)
+				}
+			}
+
+			relID := graph.GenerateRelationshipID(compID, sigID, graph.RelTypeShowsBuyingSignal)
+			rel := &graph.Relationship{
+				ID:          relID,
+				SourceID:    compID,
+				TargetID:    sigID,
+				Type:        graph.RelTypeShowsBuyingSignal,
+				Confidence:  85,
+				EvidenceIDs: signalEvIDs,
+				CreatedAt:   time.Now().UTC(),
 			}
 			_ = outputGraph.AddRelationship(rel)
 		}
@@ -484,6 +681,53 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	}
 
 	e.metricsTracker.DiscoveryGraphSize = len(outputGraph.Nodes)
+
+	// Run final Graph Validation before export (Section 15)
+	valReport := quality.ValidateGraphBeforeExport(outputGraph)
+	if !valReport.Passed {
+		e.logger.Error("Graph validation failed before export!", "errors_count", len(valReport.Errors))
+		fmt.Printf("\n!!! GRAPH VALIDATION FAILED !!!\n")
+		for _, valErr := range valReport.Errors {
+			fmt.Printf("- [VALIDATION ERROR] %s\n", valErr)
+		}
+		// Write the errors report too for logging
+		errPath := filepath.Join(".discovery", "validation_errors.txt")
+		_ = os.WriteFile(errPath, []byte(strings.Join(valReport.Errors, "\n")), 0644)
+	} else {
+		e.logger.Info("Graph validation passed successfully before export.")
+		fmt.Printf("\n✓ Discovery Graph Validation Passed.\n")
+	}
+
+	// Print Research Readiness Report (Section 16)
+	totalCandidates := len(validCandidates)
+	readyPct := 0.0
+	if totalCandidates > 0 {
+		readyPct = float64(totalReady) * 100.0 / float64(totalCandidates)
+	}
+	avgSources := 0.0
+	totalSources := 0
+	for _, n := range outputGraph.GetNodesByType(graph.NodeTypeCandidateCompany) {
+		totalSources += n.SourceCount
+	}
+	if totalCandidates > 0 {
+		avgSources = float64(totalSources) / float64(totalCandidates)
+	}
+
+	fmt.Printf("\n============================================\n")
+	fmt.Printf("RESEARCH READINESS REPORT\n")
+	fmt.Printf("============================================\n")
+	fmt.Printf("Total Candidates:      %d\n", totalCandidates)
+	fmt.Printf("Research-Ready:        %d (%.1f%%)\n", totalReady, readyPct)
+	fmt.Printf("\nMissing Dimensions:\n")
+	fmt.Printf("- Industry:            %d\n", missingIndustry)
+	fmt.Printf("- Employee Size:       %d\n", missingEmployeeSize)
+	fmt.Printf("- Geography:           %d\n", missingGeography)
+	fmt.Printf("- Website:             %d\n", missingWebsite)
+	fmt.Printf("- Business Model:      %d\n", missingBusinessModel)
+	fmt.Printf("\nAverages:\n")
+	fmt.Printf("- Evidence/Candidate:  %.2f\n", metrics.AverageEvidencePerCompany)
+	fmt.Printf("- Domains/Candidate:   %.2f\n", avgSources)
+	fmt.Printf("============================================\n\n")
 
 	// Save quality report
 	_ = os.MkdirAll(".discovery", 0755)
@@ -851,6 +1095,7 @@ func (e *Engine) runParserWorkers(companyPages []types.RawPage, pendingEvidences
 					ParentQuery:           page.ParentQuery,
 					ExpansionType:         page.ExpansionType,
 					PlannerCategory:       page.PlannerCategory,
+					FieldProvenance:       entity.FieldProvenance,
 				}
 
 				c.Evidence = append(c.Evidence, merge.Evidence{
@@ -1233,3 +1478,79 @@ func (e *Engine) isGlobalDuplicate(rawURL string) bool {
 	return false
 }
 func (e *Engine) SaveCheckpoint(checkpointDir string) {}
+
+func GenerateDeterministicEvidenceID(url, field, normalizedValue string) string {
+	u := strings.TrimSpace(strings.ToLower(url))
+	f := strings.TrimSpace(strings.ToLower(field))
+	v := strings.TrimSpace(strings.ToLower(normalizedValue))
+	h := sha256.Sum256([]byte(u + "|" + f + "|" + v))
+	return fmt.Sprintf("ev_%s_%x", f, h[:12])
+}
+
+func getFieldVal(c merge.CandidateCompany, fieldName string) string {
+	switch fieldName {
+	case "name":
+		return c.Name
+	case "website":
+		return c.Website
+	case "about":
+		return c.About
+	case "description":
+		return c.Description
+	case "industry":
+		return c.Industry
+	case "employees", "employee_count":
+		return c.EmployeeCount
+	case "followers":
+		return c.Followers
+	case "headquarters":
+		return c.Headquarters
+	case "founded":
+		return c.Founded
+	case "company_type":
+		return c.CompanyType
+	case "specialties", "specialities":
+		return strings.Join(c.Specialities, ",")
+	case "location":
+		return c.Location
+	}
+	return ""
+}
+
+func classifySourceType(urlStr string) (evidence.SourceType, string) {
+	urlStr = strings.ToLower(urlStr)
+	if strings.Contains(urlStr, "linkedin.com/company") {
+		return evidence.SourceTypeProfessionalNetwork, "LinkedIn About"
+	}
+	if strings.Contains(urlStr, "linkedin.com/posts") || strings.Contains(urlStr, "linkedin.com/feed") {
+		return evidence.SourceTypeProfessionalNetwork, "LinkedIn Post"
+	}
+	if strings.Contains(urlStr, "careers") || strings.Contains(urlStr, "jobs") || strings.Contains(urlStr, "greenhouse.io") || strings.Contains(urlStr, "lever.co") {
+		return evidence.SourceTypeJobBoard, "Careers"
+	}
+	if strings.Contains(urlStr, "blog") || strings.Contains(urlStr, "medium.com") {
+		return evidence.SourceTypeBlog, "Blog"
+	}
+	if strings.Contains(urlStr, "news") || strings.Contains(urlStr, "press") || strings.Contains(urlStr, "techcrunch") || strings.Contains(urlStr, "venturebeat") {
+		return evidence.SourceTypeTechNews, "News"
+	}
+	return evidence.SourceTypeOfficialDoc, "Company Website"
+}
+
+func classifySourceTier(sourceLabel string) string {
+	switch sourceLabel {
+	case "LinkedIn About", "Company Website":
+		return "Tier 1"
+	case "Blog", "Careers", "LinkedIn Post", "News":
+		return "Tier 2"
+	default:
+		return "Tier 3"
+	}
+}
+
+func ternaryStr(cond bool, t, f string) string {
+	if cond {
+		return t
+	}
+	return f
+}

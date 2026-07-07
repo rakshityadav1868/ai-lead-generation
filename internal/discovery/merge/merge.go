@@ -102,6 +102,8 @@ type CandidateCompany struct {
 	ParentQuery     string `json:"parent_query,omitempty"`
 	ExpansionType   string `json:"expansion_type,omitempty"`
 	PlannerCategory string `json:"planner_category,omitempty"`
+
+	FieldProvenance map[string]parser.FieldProvenance `json:"field_provenance,omitempty"`
 }
 
 func Merge(companies []CandidateCompany) []CandidateCompany {
@@ -430,18 +432,32 @@ func NewUUID() string {
 }
 
 func mergeTwo(dest, src CandidateCompany, matched []string) CandidateCompany {
-	dest.Name = chooseBestField(dest.Name, src.Name)
-	dest.LinkedInURL = chooseBestField(dest.LinkedInURL, src.LinkedInURL)
-	dest.Website = chooseBestField(dest.Website, src.Website)
-	dest.About = chooseBestField(dest.About, src.About)
-	dest.Description = chooseBestField(dest.Description, src.Description)
-	dest.Industry = chooseBestField(dest.Industry, src.Industry)
-	dest.EmployeeCount = chooseBestField(dest.EmployeeCount, src.EmployeeCount)
-	dest.Followers = chooseBestField(dest.Followers, src.Followers)
-	dest.Headquarters = chooseBestField(dest.Headquarters, src.Headquarters)
-	dest.Location = chooseBestField(dest.Location, src.Location)
-	dest.Founded = chooseBestField(dest.Founded, src.Founded)
-	dest.CompanyType = chooseBestField(dest.CompanyType, src.CompanyType)
+	if dest.FieldProvenance == nil {
+		dest.FieldProvenance = make(map[string]parser.FieldProvenance)
+	}
+
+	mergeFieldWithProv := func(field string, destVal *string, srcVal string) {
+		oldVal := *destVal
+		*destVal = chooseBestField(*destVal, srcVal)
+		if *destVal == srcVal && srcVal != "" && srcVal != oldVal {
+			if p, ok := src.FieldProvenance[field]; ok {
+				dest.FieldProvenance[field] = p
+			}
+		}
+	}
+
+	mergeFieldWithProv("name", &dest.Name, src.Name)
+	mergeFieldWithProv("linkedin_url", &dest.LinkedInURL, src.LinkedInURL)
+	mergeFieldWithProv("website", &dest.Website, src.Website)
+	mergeFieldWithProv("about", &dest.About, src.About)
+	mergeFieldWithProv("description", &dest.Description, src.Description)
+	mergeFieldWithProv("industry", &dest.Industry, src.Industry)
+	mergeFieldWithProv("employees", &dest.EmployeeCount, src.EmployeeCount)
+	mergeFieldWithProv("followers", &dest.Followers, src.Followers)
+	mergeFieldWithProv("headquarters", &dest.Headquarters, src.Headquarters)
+	mergeFieldWithProv("location", &dest.Location, src.Location)
+	mergeFieldWithProv("founded", &dest.Founded, src.Founded)
+	mergeFieldWithProv("company_type", &dest.CompanyType, src.CompanyType)
 	dest.WebsiteDomain = chooseBestField(dest.WebsiteDomain, src.WebsiteDomain)
 	dest.ProfileCompleteness = chooseBestField(dest.ProfileCompleteness, src.ProfileCompleteness)
 
@@ -537,6 +553,13 @@ func mergeTwo(dest, src CandidateCompany, matched []string) CandidateCompany {
 	for _, sig := range matched {
 		if !contains(dest.MatchedSignals, sig) {
 			dest.MatchedSignals = append(dest.MatchedSignals, sig)
+		}
+	}
+
+	// Merge FieldProvenance
+	for k, v := range src.FieldProvenance {
+		if _, ok := dest.FieldProvenance[k]; !ok {
+			dest.FieldProvenance[k] = v
 		}
 	}
 

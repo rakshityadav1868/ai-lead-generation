@@ -43,6 +43,16 @@ type CompanyEntity struct {
 	// Provenance / parser certainty (feeds confidence derivation downstream).
 	Source          string `json:"source"`           // "voyager" | "html" | "mock"
 	ParserCertainty int    `json:"parser_certainty"` // 0-100
+
+	FieldProvenance map[string]FieldProvenance `json:"field_provenance,omitempty"`
+}
+
+type FieldProvenance struct {
+	EvidenceID   string `json:"evidence_id,omitempty"`
+	SourceURL    string `json:"source_url,omitempty"`
+	SourceDomain string `json:"source_domain,omitempty"`
+	Extractor    string `json:"extractor,omitempty"`
+	Confidence   int    `json:"confidence,omitempty"`
 }
 
 // ParseCompany parses a collected LinkedIn company page into a CompanyEntity.
@@ -94,8 +104,9 @@ func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 
 	// Initialize our target entity
 	e := &CompanyEntity{
-		LinkedInURL: url,
-		Source:      "unknown",
+		LinkedInURL:     url,
+		Source:          "unknown",
+		FieldProvenance: make(map[string]FieldProvenance),
 	}
 
 	strategiesSucceeded := []string{}
@@ -105,25 +116,47 @@ func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 		if src == nil {
 			return
 		}
-		if e.Name == "" { e.Name = src.Name }
-		if e.CanonicalName == "" { e.CanonicalName = src.CanonicalName }
-		if e.Website == "" { e.Website = src.Website }
-		if e.About == "" { e.About = src.About }
-		if e.Description == "" { e.Description = src.Description }
-		if e.Tagline == "" { e.Tagline = src.Tagline }
-		if e.Followers == "" { e.Followers = src.Followers }
-		if e.Industry == "" { e.Industry = src.Industry }
-		if e.Employees == "" { e.Employees = src.Employees }
-		if e.EmployeeRange == "" { e.EmployeeRange = src.EmployeeRange }
-		if e.CompanySize == "" { e.CompanySize = src.CompanySize }
-		if e.Headquarters == "" { e.Headquarters = src.Headquarters }
-		if e.Location == "" { e.Location = src.Location }
-		if e.Founded == "" { e.Founded = src.Founded }
-		if e.CompanyType == "" { e.CompanyType = src.CompanyType }
-		if len(e.Specialties) == 0 { e.Specialties = src.Specialties }
+
+		setField := func(field string, dest *string, srcVal string) {
+			if *dest == "" && srcVal != "" {
+				*dest = srcVal
+				e.FieldProvenance[field] = FieldProvenance{
+					SourceURL:    url,
+					SourceDomain: cleanDomain(url),
+					Extractor:    src.Source,
+					Confidence:   src.ParserCertainty,
+				}
+			}
+		}
+
+		setField("name", &e.Name, src.Name)
+		setField("canonical_name", &e.CanonicalName, src.CanonicalName)
+		setField("website", &e.Website, src.Website)
+		setField("about", &e.About, src.About)
+		setField("description", &e.Description, src.Description)
+		setField("tagline", &e.Tagline, src.Tagline)
+		setField("followers", &e.Followers, src.Followers)
+		setField("industry", &e.Industry, src.Industry)
+		setField("employees", &e.Employees, src.Employees)
+		setField("employee_range", &e.EmployeeRange, src.EmployeeRange)
+		setField("company_size", &e.CompanySize, src.CompanySize)
+		setField("headquarters", &e.Headquarters, src.Headquarters)
+		setField("location", &e.Location, src.Location)
+		setField("founded", &e.Founded, src.Founded)
+		setField("company_type", &e.CompanyType, src.CompanyType)
+		setField("logo_url", &e.LogoURL, src.LogoURL)
+
+		if len(e.Specialties) == 0 && len(src.Specialties) > 0 {
+			e.Specialties = src.Specialties
+			e.FieldProvenance["specialties"] = FieldProvenance{
+				SourceURL:    url,
+				SourceDomain: cleanDomain(url),
+				Extractor:    src.Source,
+				Confidence:   src.ParserCertainty,
+			}
+		}
 		if e.OrganizationURN == "" { e.OrganizationURN = src.OrganizationURN }
 		if e.OrganizationID == "" { e.OrganizationID = src.OrganizationID }
-		if e.LogoURL == "" { e.LogoURL = src.LogoURL }
 		if e.Source == "unknown" || e.Source == "" { e.Source = src.Source }
 		if e.ParserCertainty < src.ParserCertainty { e.ParserCertainty = src.ParserCertainty }
 	}
