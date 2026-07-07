@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 )
+
+var debugCounter int64
 
 type QualificationDecision string
 
@@ -203,6 +206,19 @@ type llmResponse struct {
 }
 
 func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input QualificationInput) (*QualificationResult, error) {
+	currCount := atomic.AddInt64(&debugCounter, 1)
+	shouldLog := currCount <= 3
+
+	if shouldLog {
+		icpBytes, _ := json.Marshal(input.ICP)
+		fmt.Printf("\n==================================================\n")
+		fmt.Printf("[DEBUG LEAD EVALUATION #%d]\n", currCount)
+		fmt.Printf("Company name: %s\n", input.Company.Name)
+		fmt.Printf("Business description length: %d\n", len(input.BusinessDescription))
+		fmt.Printf("ICP length: %d\n", len(icpBytes))
+		fmt.Printf("Evidence count: %d\n", len(input.Evidence))
+	}
+
 	inputBytes, _ := json.Marshal(input)
 
 	resp, err := l.provider.Complete(ctx, llm.CompletionRequest{
@@ -212,10 +228,18 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 		Temperature:  0.1,
 	})
 	if err != nil {
+		if shouldLog {
+			fmt.Printf("LLM provider error: %v\n", err)
+			fmt.Printf("==================================================\n\n")
+		}
 		return nil, fmt.Errorf("lead qualification engine: LLM complete: %w", err)
 	}
 
 	content := strings.TrimSpace(resp.Content)
+	if shouldLog {
+		fmt.Printf("Raw LLM response: %s\n", content)
+	}
+
 	content = strings.TrimPrefix(content, "```json")
 	content = strings.TrimPrefix(content, "```")
 	content = strings.TrimSuffix(content, "```")
@@ -223,6 +247,10 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 
 	var parsed llmResponse
 	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+		if shouldLog {
+			fmt.Printf("Parsing error: %v\n", err)
+			fmt.Printf("==================================================\n\n")
+		}
 		// Fallback decision
 		return &QualificationResult{
 			Decision:           LowPriority,
@@ -231,6 +259,13 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 			Reasoning:          fmt.Sprintf("Failed to parse LLM response: %s (raw response: %q)", err.Error(), content),
 			NeedsHumanReview:   true,
 		}, nil
+	}
+
+	if shouldLog {
+		fmt.Printf("Parsed decision: %s\n", parsed.Decision)
+		fmt.Printf("Parsed confidence: %d\n", parsed.Confidence)
+		fmt.Printf("Buying signals count: %d\n", len(parsed.BuyingSignals))
+		fmt.Printf("Negative signals count: %d\n", len(parsed.NegativeSignals))
 	}
 
 	// Calculate deterministic QualificationScore in Go
@@ -282,5 +317,12 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 	}
 	// Deterministic reconciliation: never reject solely for missing metadata.
 	reconcile(result, input)
+
+	if shouldLog {
+		fmt.Printf("Final decision after reconcile(): %s\n", result.Decision)
+		fmt.Printf("Final qualification score: %d\n", result.QualificationScore)
+		fmt.Printf("==================================================\n\n")
+	}
+
 	return result, nil
 }

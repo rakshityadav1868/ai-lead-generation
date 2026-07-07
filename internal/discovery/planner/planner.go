@@ -25,7 +25,7 @@ const plannerSystemPrompt = `You are a Senior B2B Go-to-Market (GTM) SDR Lead, S
 Your primary objective is to design the optimal discovery strategy that maximizes the number of relevant companies discovered while maintaining high precision. Search queries are only one artifact produced from this strategy.
 
 You MUST execute the following reasoning chain in order and NEVER skip directly from Business Understanding to Search Queries:
-1. Business Understanding: Analyze what the vendor sells, what problems they solve, why customers buy them, and outcome value.
+1. Business Understanding: Analyze what the vendor sells, what problems they solve, why customers buy them, and outcome value. Generate the 'vendor_summary' describing the vendor's primary value proposition and target customers.
 2. Customer Understanding: Infer primary and secondary ICPs, expansion potential, decision makers, and buying committee.
 3. Buying Journey: Map buying triggers, events, and operational pain points.
 4. Discovery Opportunities: Identify high-intent scenarios (e.g. replacing legacy software, launching a new product, opening a compliance team).
@@ -46,6 +46,7 @@ CRITICAL RULES:
 
 Your output MUST be a single, valid JSON object matching the following JSON schema:
 {
+  "vendor_summary": "One concise sentence describing what the vendor sells, its primary value proposition, and its target customer.",
   "business_understanding": {
     "sells": "string describing what this company sells",
     "problems": "string describing what problems they solve",
@@ -186,6 +187,10 @@ func (p *Planner) Plan(ctx context.Context, marketGraph *graph.KnowledgeGraph, b
 	var plan types.PlannerStrategy
 	if err := json.Unmarshal([]byte(content), &plan); err != nil {
 		return nil, fmt.Errorf("planner: failed to parse JSON strategy: %w (content was: %q)", err, content)
+	}
+
+	if strings.TrimSpace(plan.VendorSummary) == "" {
+		return nil, fmt.Errorf("planner returned empty vendor_summary")
 	}
 
 	// Flatten query groups into the compatible CompanyQueries and PostQueries arrays for downstream stages

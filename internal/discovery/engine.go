@@ -451,6 +451,14 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 			ensureProvenance("specialties", strings.Join(c.Specialities, ","))
 		}
 
+		decisionVal := ""
+		for _, s := range c.Signals {
+			if strings.HasPrefix(s, "[Decision] ") {
+				decisionVal = strings.TrimPrefix(s, "[Decision] ")
+				break
+			}
+		}
+
 		compNode := &graph.Node{
 			ID:            compID,
 			Type:          graph.NodeTypeCandidateCompany,
@@ -464,7 +472,7 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 				"about":               c.About,
 				"description":         c.Description,
 				"industry":            c.Industry,
-				"employee_count":      c.EmployeeCount,
+				"employee_count":      ternaryStr(c.EmployeeCount != "", c.EmployeeCount, "Unknown"),
 				"followers":           c.Followers,
 				"headquarters":        c.Headquarters,
 				"founded":             c.Founded,
@@ -473,6 +481,7 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 				"signals":             strings.Join(c.Signals, "|"),
 				"confidence_score":    fmt.Sprintf("%d", qScore),
 				"qualification_score": fmt.Sprintf("%d", qScore),
+				"decision":            decisionVal,
 			},
 			CreatedAt: time.Now().UTC(),
 			UpdatedAt: time.Now().UTC(),
@@ -746,24 +755,15 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	reportData, _ := json.MarshalIndent(metrics, "", "  ")
 	_ = os.WriteFile(reportPath, reportData, 0644)
 
+	// Save planner strategy
+	planPath := filepath.Join(".discovery", "planner.json")
+	planData, _ := json.MarshalIndent(plan, "", "  ")
+	_ = os.WriteFile(planPath, planData, 0644)
+
 	// Validate candidate nodes before writing discovery-graph.json
 	for _, n := range outputGraph.GetNodesByType(graph.NodeTypeCandidateCompany) {
 		empCount := n.Properties["employee_count"]
-
-		// Parse decision
-		decisionVal := ""
-		for _, rel := range outputGraph.GetRelationshipsFrom(n.ID) {
-			if rel.Type == graph.RelTypeHasSignal {
-				target := outputGraph.GetNode(rel.TargetID)
-				if target != nil && target.Type == graph.NodeTypeDiscoverySignal {
-					if strings.HasPrefix(target.Value, "[Decision] ") {
-						decisionVal = strings.TrimPrefix(target.Value, "[Decision] ")
-						break
-					}
-				}
-			}
-		}
-
+		decisionVal := n.Properties["decision"]
 		qualScore := n.Properties["qualification_score"]
 		confScore := n.Properties["confidence_score"]
 

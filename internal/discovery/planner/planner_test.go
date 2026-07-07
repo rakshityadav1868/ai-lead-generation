@@ -12,6 +12,7 @@ import (
 // richPlannerResponse is a planner output exercising the rich ICP profile and
 // multi-category query groups.
 const richPlannerResponse = `{
+  "vendor_summary": "AI memory vendor helping agents retain context.",
   "business_understanding": {"sells": "AI memory", "problems": "context loss", "why_buy": "retention", "outcomes": "happy users", "model": "B2B SaaS", "maturity": "early", "target_scale": "SMB", "industries": "AI", "departments": "Engineering"},
   "customer_understanding": {"primary_icp": "AI startups", "secondary_icp": "scaleups", "icp_expansion": "enterprise", "company_sizes": "10-200", "funding_stages": "Seed-B", "revenues": "N/A", "employee_sizes": "10-200", "geographies": "US, EU", "decision_makers": "CTO", "champions": "Eng lead", "end_users": "Developers", "buying_committee": "CTO, VP Eng"},
   "icp_profile": {

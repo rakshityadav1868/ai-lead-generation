@@ -148,6 +148,7 @@ func TestEngine_Run(t *testing.T) {
 
 	// 1. Mock Planner strategy response
 	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead, Sales Architect"] = `{
+		"vendor_summary": "Vendor Zep product providing AI memory for fast retention.",
 		"business_understanding": {
 			"sells": "Vendor Zep product",
 			"problems": "AI memory",
@@ -352,6 +353,7 @@ func TestEngine_AdaptiveRun(t *testing.T) {
 
 	// 1. Mock Planner strategy response
 	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead, Sales Architect"] = `{
+		"vendor_summary": "Vendor Zep product providing AI memory for fast retention.",
 		"business_understanding": {
 			"sells": "Vendor Zep product",
 			"problems": "AI memory",
@@ -564,6 +566,7 @@ func TestEngine_IncrementalRun(t *testing.T) {
 
 	// Mock responses
 	mockProv.Responses["You are a Senior B2B Go-to-Market (GTM) SDR Lead, Sales Architect"] = `{
+		"vendor_summary": "Vendor Zep product providing AI memory for fast retention.",
 		"business_understanding": {
 			"sells": "Vendor Zep product",
 			"problems": "AI memory",
