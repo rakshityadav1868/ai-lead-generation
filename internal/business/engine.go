@@ -3,6 +3,7 @@ package business
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -10,35 +11,23 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/extractor"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/loader"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/business/market"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/prompts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/reasoning"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/business/builder"
 	crawlertypes "github.com/rakshityadav1868/ai-lead-generation/internal/crawler/types"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
-// Engine is the core interface for the Business Understanding Engine.
-// It transforms raw crawler outputs into a structured Business Knowledge Graph.
+// Engine understands a business from its crawled website and produces a single
+// structured BusinessProfile. It has one responsibility — describe the business
+// factually. It does not analyze the company's market.
 type Engine interface {
-	Analyze(ctx context.Context, session *crawlertypes.CrawlSession) (*Result, error)
-}
-
-// Result holds the generated KnowledgeGraph along with cost and pipeline metrics.
-type Result struct {
-	Graph   *graph.KnowledgeGraph
-	Metrics *bctx.PipelineMetrics
-	Costs   *bctx.CostTracker
+	Analyze(ctx context.Context, session *crawlertypes.CrawlSession) (*BusinessProfile, error)
 }
 
 type engineImpl struct {
-	cfg            Config
-	promptManager  *prompts.Manager
-	extractors     []extractor.Extractor
-	reasoner       *reasoning.Pipeline
-	builder        *builder.Builder
-	validator      *builder.Validator
-	marketInferrer *market.Inferrer
+	cfg           Config
+	promptManager *prompts.Manager
+	extractors    []extractor.Extractor
+	reasoner      *reasoning.Pipeline
 }
 
 // NewEngine creates a production ready Business Understanding Engine implementation.
@@ -46,33 +35,24 @@ func NewEngine(cfg Config) Engine {
 	pm := prompts.NewManager()
 	providerWithRetry := llm.WithRetry(cfg.LLMProvider, cfg.RetryConfig)
 
-	// Register all 11 independent extractors.
+	// Register the factual business-fact extractors. Each maps to a field of the
+	// BusinessProfile — no market inference, competitive, or technology analysis.
 	extractors := []extractor.Extractor{
-		extractor.NewIdentityExtractor(providerWithRetry, pm),
-		extractor.NewProductExtractor(providerWithRetry, pm),
-		extractor.NewFeatureExtractor(providerWithRetry, pm),
+		extractor.NewBusinessCoreExtractor(providerWithRetry, pm),
+		extractor.NewProductUnderstandingExtractor(providerWithRetry, pm),
+		extractor.NewCustomerUnderstandingExtractor(providerWithRetry, pm),
 		extractor.NewPricingExtractor(providerWithRetry, pm),
-		extractor.NewBusinessModelExtractor(providerWithRetry, pm),
-		extractor.NewCustomerExtractor(providerWithRetry, pm),
-		extractor.NewPersonaExtractor(providerWithRetry, pm),
-		extractor.NewUseCaseExtractor(providerWithRetry, pm),
-		extractor.NewIntegrationExtractor(providerWithRetry, pm),
-		extractor.NewCompetitorExtractor(providerWithRetry, pm),
-		extractor.NewTechnologyExtractor(providerWithRetry, pm),
 	}
 
 	return &engineImpl{
-		cfg:            cfg,
-		promptManager:  pm,
-		extractors:     extractors,
-		reasoner:       reasoning.NewPipeline(providerWithRetry, pm),
-		builder:        builder.NewBuilder(),
-		validator:      builder.NewValidator(),
-		marketInferrer: market.NewInferrer(cfg.LLMProvider, cfg.RetryConfig),
+		cfg:           cfg,
+		promptManager: pm,
+		extractors:    extractors,
+		reasoner:      reasoning.NewPipeline(providerWithRetry, pm),
 	}
 }
 
-func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSession) (*Result, error) {
+func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSession) (*BusinessProfile, error) {
 	if session == nil {
 		return nil, fmt.Errorf("engine: crawl session is nil")
 	}
@@ -83,11 +63,13 @@ func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSes
 
 	// Set crawler and engine version metadata.
 	bContext.GraphMetadata.CrawlerVersion = session.Profile
-	bContext.GraphMetadata.EngineVersion = "1.0.0"
+	bContext.GraphMetadata.EngineVersion = "2.0.0"
 	bContext.GraphMetadata.WebsiteURL = session.StartURL
 
 	// 2. Load & rank pages.
+	loaderStart := time.Now()
 	rankedPages, err := e.loadPages(session, bContext)
+	bContext.Metrics.LoaderDuration = time.Since(loaderStart)
 	if err != nil {
 		return nil, err
 	}
@@ -110,69 +92,21 @@ func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSes
 		return nil, ctx.Err()
 	}
 
-	// 5. Build Graph.
-	g, err := e.buildGraph(reasoningRes, bContext)
-	if err != nil {
-		return nil, err
-	}
-
-	// 6. Validate Graph.
-	valErrs, err := e.validateGraph(g, bContext)
-	if err != nil {
-		return nil, err
-	}
-
-	// 7. Market Inference — infer target market from the complete graph.
-	// Non-fatal: on failure the base graph is returned without market nodes.
-	e.runMarketInference(ctx, g, bContext)
+	// 5. Project the resolved entities directly into the public BusinessProfile.
+	projectionStart := time.Now()
+	profile := buildProfile(reasoningRes.Entities, e.cfg.MinConfidence, session.StartURL)
+	bContext.Metrics.ProjectionDuration = time.Since(projectionStart)
 
 	bContext.Logger.Info("business_understanding_complete",
-		"nodes", len(g.Nodes),
-		"relationships", len(g.Relationships),
-		"validation_errors", len(valErrs),
-		"market_nodes", bContext.Metrics.MarketInferenceNodes,
+		"entities", len(reasoningRes.Entities),
+		"products", len(profile.Products),
+		"customers", len(profile.TargetCustomers),
 	)
 
-	return &Result{
-		Graph:   g,
-		Metrics: bContext.Metrics,
-		Costs:   bContext.CostTracker,
-	}, nil
-}
+	// Print performance profiling summary sorted from slowest stage to fastest.
+	printPerformanceSummary(session.Stats.Duration, bContext.Metrics)
 
-// runMarketInference runs Step 7: market position inference.
-// It is non-fatal — failure is logged but does not fail the analysis.
-func (e *engineImpl) runMarketInference(
-	ctx context.Context,
-	g *graph.KnowledgeGraph,
-	bContext *bctx.BusinessContext,
-) {
-	if len(g.Nodes) == 0 {
-		// Empty graph — nothing to infer from.
-		bContext.Logger.Warn("market_inference_skipped", "reason", "empty graph")
-		return
-	}
-
-	bContext.Logger.Info("running_market_inference")
-	start := time.Now()
-
-	result, err := e.marketInferrer.Infer(ctx, g)
-	if err != nil {
-		bContext.Logger.Error("market_inference_failed", "error", err)
-		// Still apply the deterministic fallback result.
-	}
-
-	if result != nil {
-		nodesBefore := len(g.Nodes)
-		market.ApplyToGraph(g, result, e.cfg.MinConfidence)
-		nodesAdded := len(g.Nodes) - nodesBefore
-		d := time.Since(start)
-		bContext.Metrics.RecordMarketInference(d, nodesAdded)
-		bContext.Logger.Info("market_inference_complete",
-			"nodes_added", nodesAdded,
-			"duration", d.Round(time.Millisecond),
-		)
-	}
+	return profile, nil
 }
 
 func (e *engineImpl) loadPages(session *crawlertypes.CrawlSession, bContext *bctx.BusinessContext) ([]loader.RankedPage, error) {
@@ -193,7 +127,6 @@ func (e *engineImpl) loadPages(session *crawlertypes.CrawlSession, bContext *bct
 }
 
 func (e *engineImpl) runExtractors(ctx context.Context, rankedPages []loader.RankedPage, bContext *bctx.BusinessContext) (map[string]*extractor.ExtractionResult, error) {
-	// Token Budgeting (select pages that fit token limit per batch).
 	budgetManager := loader.NewContextBuilder(e.cfg.MaxTokenBudget)
 
 	// Collect extraction results per extractor.
@@ -209,6 +142,15 @@ func (e *engineImpl) runExtractors(ctx context.Context, rankedPages []loader.Ran
 		go func(ext extractor.Extractor) {
 			defer wg.Done()
 
+			// Skip empty extractors (e.g. Pricing when no pricing pages exist).
+			if ext.SkipIfNoTargets() && !hasTargetPage(rankedPages, ext.TargetPageTypes()) {
+				bContext.Logger.Info("skipping_extractor_no_targets", "name", ext.Name())
+				resultsMu.Lock()
+				extractorResults[ext.Name()] = &extractor.ExtractionResult{ExtractorName: ext.Name()}
+				resultsMu.Unlock()
+				return
+			}
+
 			// Bounded concurrency.
 			select {
 			case sem <- struct{}{}:
@@ -219,25 +161,42 @@ func (e *engineImpl) runExtractors(ctx context.Context, rankedPages []loader.Ran
 			}
 
 			// Get the target ranked pages for this extractor.
-			// The extractor internally filters pages based on target PageTypes.
+			// Filter pages to the ones this extractor actually targets before budgeting.
+			filteredPages := loader.FilterPages(rankedPages, ext.TargetPageTypes())
 			// We apply token budgeting to fit inside LLM limits.
-			selectedPages := budgetManager.SelectPages(rankedPages)
+			selectedPages := budgetManager.SelectPages(filteredPages)
 
 			bContext.Logger.Info("running_extractor", "name", ext.Name(), "pages", len(selectedPages))
 
+			// Create context with timeout for this extractor.
+			timeoutCtx, cancel := context.WithTimeout(ctx, e.cfg.ExtractorTimeout)
+			defer cancel()
+
 			extractorStart := time.Now()
-			res, err := ext.Extract(ctx, selectedPages)
+			res, err := ext.Extract(timeoutCtx, selectedPages)
 			extractorDuration := time.Since(extractorStart)
 			bContext.Metrics.RecordExtractorDuration(ext.Name(), extractorDuration)
 
 			if err != nil {
-				// Graceful degradation (Recovery Mode): Record error in metrics, proceed with empty/unknown node values.
-				bContext.Logger.Error("extractor_failed", "name", ext.Name(), "error", err, "duration", extractorDuration.Round(time.Millisecond))
-				bContext.Metrics.RecordExtractorFailure(ext.Name(), err.Error())
+				if timeoutCtx.Err() == context.DeadlineExceeded {
+					bContext.Logger.Error("extractor_timeout", "name", ext.Name(), "timeout", e.cfg.ExtractorTimeout)
+					bContext.Metrics.RecordExtractorFailure(ext.Name(), "timeout exceeded")
+				} else {
+					bContext.Logger.Error("extractor_failed", "name", ext.Name(), "error", err, "duration", extractorDuration.Round(time.Millisecond))
+					bContext.Metrics.RecordExtractorFailure(ext.Name(), err.Error())
+				}
 				return
 			}
 
-			bContext.Logger.Info("extractor_completed", "name", ext.Name(), "entities", len(res.Entities), "relationships", len(res.Relationships), "duration", extractorDuration.Round(time.Millisecond))
+			bContext.Logger.Info("extractor_completed",
+				"name", ext.Name(),
+				"duration", fmt.Sprintf("%.1fs", extractorDuration.Seconds()),
+				"prompt_tokens", res.TokenUsage.InputTokens,
+				"completion_tokens", res.TokenUsage.OutputTokens,
+				"total_tokens", res.TokenUsage.InputTokens+res.TokenUsage.OutputTokens,
+				"page_count", res.TokenUsage.PageCount,
+				"input_characters", res.TokenUsage.InputChars,
+			)
 
 			// Parse response, clean it and validate structured outputs.
 			cleanedRes, valErrs := extractor.ValidateResult(res)
@@ -251,6 +210,18 @@ func (e *engineImpl) runExtractors(ctx context.Context, rankedPages []loader.Ran
 			// Record extracted counts.
 			bContext.Metrics.IncrementEntities(len(cleanedRes.Entities))
 			bContext.Metrics.IncrementRelationships(len(cleanedRes.Relationships))
+
+			// Record detailed performance profiling metrics.
+			perf := bctx.ExtractorPerf{
+				Name:             ext.Name(),
+				Duration:         extractorDuration,
+				PageCount:        res.TokenUsage.PageCount,
+				PromptTokens:     res.TokenUsage.InputTokens,
+				CompletionTokens: res.TokenUsage.OutputTokens,
+				TotalTokens:      res.TokenUsage.InputTokens + res.TokenUsage.OutputTokens,
+				InputChars:       res.TokenUsage.InputChars,
+			}
+			bContext.Metrics.RecordExtractorPerf(perf)
 
 			resultsMu.Lock()
 			extractorResults[ext.Name()] = cleanedRes
@@ -273,28 +244,77 @@ func (e *engineImpl) runReasoning(ctx context.Context, extractorResults map[stri
 	return reasoningRes, nil
 }
 
-func (e *engineImpl) buildGraph(reasoningRes *reasoning.ReasoningResult, bContext *bctx.BusinessContext) (*graph.KnowledgeGraph, error) {
-	bContext.Logger.Info("building_knowledge_graph")
-	buildStart := time.Now()
-	g, err := e.builder.Build(reasoningRes, bContext.GraphMetadata)
-	bContext.Metrics.GraphBuildDuration = time.Since(buildStart)
-	if err != nil {
-		return nil, fmt.Errorf("engine: graph builder failed: %w", err)
+func hasTargetPage(pages []loader.RankedPage, targets []crawlertypes.PageType) bool {
+	if len(targets) == 0 {
+		return true
 	}
-	return g, nil
-}
-
-func (e *engineImpl) validateGraph(g *graph.KnowledgeGraph, bContext *bctx.BusinessContext) ([]graph.ValidationError, error) {
-	valErrs := e.validator.Validate(g)
-	bContext.Metrics.ValidationErrors = len(valErrs)
-
-	// Log warnings/errors from validation.
-	for _, valErr := range valErrs {
-		if valErr.Severity == "error" {
-			bContext.Logger.Error("graph_validation_error", "msg", valErr.Message, "node", valErr.NodeID)
-		} else {
-			bContext.Logger.Warn("graph_validation_warning", "msg", valErr.Message, "node", valErr.NodeID)
+	for _, p := range pages {
+		for _, t := range targets {
+			if p.Result.PageType == t {
+				return true
+			}
 		}
 	}
-	return valErrs, nil
+	return false
+}
+
+type StagePerf struct {
+	Name     string
+	Duration time.Duration
+	Details  string
+}
+
+func printPerformanceSummary(crawlerDur time.Duration, m *bctx.PipelineMetrics) {
+	var stages []StagePerf
+
+	// 1. Crawler
+	stages = append(stages, StagePerf{
+		Name:     "Crawler",
+		Duration: crawlerDur,
+	})
+
+	// 2. Loader
+	stages = append(stages, StagePerf{
+		Name:     "Loader",
+		Duration: m.LoaderDuration,
+	})
+
+	// 3. Extractors
+	for _, p := range m.GetExtractorPerfs() {
+		stages = append(stages, StagePerf{
+			Name:     fmt.Sprintf("Extractor (%s)", p.Name),
+			Duration: p.Duration,
+			Details:  fmt.Sprintf("[%d pages, %d prompt tokens, %d completion tokens, %d total tokens, %d input chars]", p.PageCount, p.PromptTokens, p.CompletionTokens, p.TotalTokens, p.InputChars),
+		})
+	}
+
+	// 4. Reasoning
+	stages = append(stages, StagePerf{
+		Name:     "Reasoning",
+		Duration: m.ReasoningDuration,
+	})
+
+	// 5. Projection
+	stages = append(stages, StagePerf{
+		Name:     "Projection",
+		Duration: m.ProjectionDuration,
+	})
+
+	// Sort from slowest to fastest
+	sort.Slice(stages, func(i, j int) bool {
+		return stages[i].Duration > stages[j].Duration
+	})
+
+	div := "──────────────────────────────────────────────────────"
+	fmt.Printf("\n%s\n", div)
+	fmt.Printf("  Performance Profiling Summary (Slowest to Fastest)\n")
+	fmt.Printf("%s\n", div)
+	for i, s := range stages {
+		detailsStr := ""
+		if s.Details != "" {
+			detailsStr = " " + s.Details
+		}
+		fmt.Printf("  %d. %s: %.3fs%s\n", i+1, s.Name, s.Duration.Seconds(), detailsStr)
+	}
+	fmt.Printf("%s\n\n", div)
 }

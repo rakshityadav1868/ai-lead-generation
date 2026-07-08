@@ -17,6 +17,8 @@ type TokenUsage struct {
 	Latency       time.Duration `json:"latency"`
 	EstimatedCost float64       `json:"estimated_cost"`
 	ExtractorName string        `json:"extractor_name"`
+	InputChars    int           `json:"input_chars"`
+	PageCount     int           `json:"page_count"`
 }
 
 // CompletionRequest describes a single LLM completion request.

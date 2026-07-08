@@ -9,6 +9,7 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/loader"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
@@ -22,6 +23,12 @@ type Extractor interface {
 
 	// Name returns the unique name of this extractor (e.g., "identity", "product").
 	Name() string
+
+	// TargetPageTypes returns the page types this extractor wants to analyze.
+	TargetPageTypes() []types.PageType
+
+	// SkipIfNoTargets dictates if we skip the extractor when no targets exist.
+	SkipIfNoTargets() bool
 }
 
 // ExtractionResult holds all entities and relationships extracted by a single

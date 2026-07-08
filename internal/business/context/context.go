@@ -94,6 +94,17 @@ func (ct *CostTracker) PerExtractor() map[string]TokenUsage {
 	return m
 }
 
+// ExtractorPerf records performance metrics for a single extractor execution.
+type ExtractorPerf struct {
+	Name             string        `json:"name"`
+	Duration         time.Duration `json:"duration"`
+	PageCount        int           `json:"page_count"`
+	PromptTokens     int           `json:"prompt_tokens"`
+	CompletionTokens int           `json:"completion_tokens"`
+	TotalTokens      int           `json:"total_tokens"`
+	InputChars       int           `json:"input_chars"`
+}
+
 // PipelineMetrics tracks observable metrics across the pipeline.
 type PipelineMetrics struct {
 	mu sync.Mutex
@@ -110,9 +121,9 @@ type PipelineMetrics struct {
 	ExtractorFailures        map[string]string        `json:"extractor_failures"`
 	// ExtractorDurations records the wall-clock execution time per extractor.
 	ExtractorDurations       map[string]time.Duration `json:"extractor_durations"`
-	// Market inference metrics.
-	MarketInferenceDuration  time.Duration            `json:"market_inference_duration"`
-	MarketInferenceNodes     int                      `json:"market_inference_nodes"`
+	LoaderDuration           time.Duration            `json:"loader_duration"`
+	ProjectionDuration       time.Duration            `json:"projection_duration"`
+	ExtractorPerfs           []ExtractorPerf          `json:"extractor_perfs"`
 }
 
 // NewPipelineMetrics creates metrics with initialized maps.
@@ -121,7 +132,24 @@ func NewPipelineMetrics() *PipelineMetrics {
 		ConfidenceDistribution: make(map[string]int),
 		ExtractorFailures:      make(map[string]string),
 		ExtractorDurations:     make(map[string]time.Duration),
+		ExtractorPerfs:         make([]ExtractorPerf, 0),
 	}
+}
+
+// RecordExtractorPerf appends extractor execution metrics safely.
+func (pm *PipelineMetrics) RecordExtractorPerf(perf ExtractorPerf) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	pm.ExtractorPerfs = append(pm.ExtractorPerfs, perf)
+}
+
+// GetExtractorPerfs returns a copy of the recorded extractor performance metrics.
+func (pm *PipelineMetrics) GetExtractorPerfs() []ExtractorPerf {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	out := make([]ExtractorPerf, len(pm.ExtractorPerfs))
+	copy(out, pm.ExtractorPerfs)
+	return out
 }
 
 // RecordExtractorFailure records a failed extractor with its error message.
@@ -136,14 +164,6 @@ func (pm *PipelineMetrics) RecordExtractorDuration(name string, d time.Duration)
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	pm.ExtractorDurations[name] = d
-}
-
-// RecordMarketInference records the market inference stage duration and node count.
-func (pm *PipelineMetrics) RecordMarketInference(d time.Duration, nodes int) {
-	pm.mu.Lock()
-	defer pm.mu.Unlock()
-	pm.MarketInferenceDuration = d
-	pm.MarketInferenceNodes = nodes
 }
 
 // IncrementEntities atomically adds to the entity count.

@@ -17,12 +17,13 @@ import (
 // Each concrete extractor configures its name, prompt name, target page types,
 // and entity type, then delegates to baseExtractor.run().
 type baseExtractor struct {
-	provider      llm.Provider
-	promptManager *prompts.Manager
-	name          string
-	promptName    string
-	targetTypes   []types.PageType
-	entityType    graph.NodeType
+	provider        llm.Provider
+	promptManager   *prompts.Manager
+	name            string
+	promptName      string
+	targetTypes     []types.PageType
+	entityType      graph.NodeType
+	skipIfNoTargets bool
 }
 
 // run executes the extraction: selects relevant pages, builds the prompt,
@@ -62,6 +63,8 @@ func (b *baseExtractor) run(ctx context.Context, pages []loader.RankedPage) (*Ex
 
 	// Convert to extraction result.
 	result := b.convertResult(parsed, resp.Usage)
+	result.TokenUsage.InputChars = len(systemPrompt) + len(userPrompt)
+	result.TokenUsage.PageCount = len(relevant)
 	return result, nil
 }
 
@@ -190,4 +193,8 @@ func stringifyProperties(props map[string]any) map[string]string {
 		}
 	}
 	return out
+}
+
+func (b *baseExtractor) SkipIfNoTargets() bool {
+	return b.skipIfNoTargets
 }

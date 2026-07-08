@@ -26,7 +26,7 @@ func DefaultRetryConfig() RetryConfig {
 	return RetryConfig{
 		MaxRetries:       2,
 		RetryOnTimeout:   true,
-		RetryOnMalformed: true,
+		RetryOnMalformed: false,
 		RetryOnEmpty:     true,
 		BackoffBase:      500 * time.Millisecond,
 	}

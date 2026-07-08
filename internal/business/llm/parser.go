@@ -202,20 +202,20 @@ func clampConfidence(c int) int {
 func extractJSON(s string) string {
 	s = strings.TrimSpace(s)
 
-	braceStart := strings.IndexByte(s, '{')
-	bracketStart := strings.IndexByte(s, '[')
-
-	start := -1
-	if braceStart >= 0 && (bracketStart < 0 || braceStart < bracketStart) {
-		start = braceStart
-	} else if bracketStart >= 0 {
-		start = bracketStart
+	for i := 0; i < len(s); i++ {
+		if s[i] == '{' || s[i] == '[' {
+			block := findBalancedBlock(s, i)
+			if block != "" {
+				if json.Valid([]byte(block)) {
+					return block
+				}
+			}
+		}
 	}
+	return ""
+}
 
-	if start < 0 {
-		return ""
-	}
-
+func findBalancedBlock(s string, start int) string {
 	openChar := s[start]
 	closeChar := byte('}')
 	if openChar == '[' {
@@ -252,6 +252,5 @@ func extractJSON(s string) string {
 			}
 		}
 	}
-
 	return ""
 }
