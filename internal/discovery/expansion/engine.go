@@ -15,11 +15,21 @@ const expansionSystemPrompt = `You are a Senior B2B GTM SDR Lead and Query Expan
 Your primary objective is to expand the planner's initial search queries into a globally optimized, highly diverse set of search queries.
 
 CRITICAL RULES:
-1. MAXIMIZE DISCOVERY DIVERSITY: You must maximize discovery diversity rather than simply increasing query count. Preference should always be given to introducing new discovery dimensions over generating wording variations of existing queries. Expand across the full dimension space where relevant: Synonyms, Industry terminology, Sub-industries, Technology terminology and variants, Platform variants, CRM variants, Marketing-stack variants, Support-stack variants, Regional/geographic terminology, Alternative wording, Competitor names, Product names, Feature names, Job titles and role variations, Company-size variations, Funding-stage variations, Hiring variants, Pain variants, Buying-trigger variants, Migration variants, Compliance terms, Integrations, Communities, and Open-source usage. Each expanded query should open a genuinely new retrieval angle, not restate an existing one.
+1. MAXIMIZE DISCOVERY DIVERSITY & ICP ANGLES (BROAD QUERIES ONLY):
+   - Each expanded query MUST target a genuinely different angle of the Ideal Customer Profile (ICP) instead of repeating the same search intent.
+   - Broaden queries rather than narrowing them. DO NOT add unnecessary/restrictive words that reduce LinkedIn search results (such as employee counts, company locations, or generic descriptors like "startup with 1-50 employees").
+   - DO NOT generate minor wording variations, syntactic permutations, or word-reordered versions of the same query (e.g., do NOT generate "Shopify startup", "Shopify startup hiring", or "Hiring Shopify startup" as they return nearly identical LinkedIn search results).
+   - Preference must always be given to introducing new discovery dimensions and semantic angles. For example, if expanding a parent query like "Shopify startup":
+     * DO NOT generate: "Shopify startup hiring", "Shopify company startup", "Hiring Shopify startup", or "Shopify store with 1-50 employees".
+     * DO generate diverse and broad semantic angles:
+       - Alternative platforms/ecosystems: "WooCommerce", "BigCommerce", "Magento"
+       - Vertical/Business model definitions: "DTC brand", "Online Retail", "Ecommerce startup", "Online retailer"
+       - Technology/scale variations: "Shopify", "Shopify Plus", "headless commerce"
+   - Expand across the full dimension space where relevant: Platform variants (e.g. WooCommerce, BigCommerce, Magento), Industry/Vertical terminology, Technology stack variants, Competitors, Alternative wording, Buying-triggers, and Pain points.
 2. COMPANY VS POST QUERY SEPARATION:
    - company_queries MUST ONLY contain queries designed to search LinkedIn Companies/Organizations (targeting company scale, technologies, certifications, and industries).
    - post_queries MUST ONLY contain queries designed to search LinkedIn Posts/Content (targeting competitor comparisons, migrations, hiring announcements, and pain points).
-3. ORTHOGONAL DISCOVERY ANGLES: Generate orthogonal discovery angles rather than simple synonyms.
+3. ORTHOGONAL DISCOVERY ANGLES: Generate orthogonal discovery angles rather than simple synonyms or wording adjustments.
 4. PRESERVE LINEAGE: For every expanded query, you MUST provide:
    - "query": The new expanded search query string. Do NOT alter the parent query string, just generate a new clean query.
    - "parent_query": The exact original query this was expanded from.
@@ -28,7 +38,7 @@ CRITICAL RULES:
    - "planner_category": The category of the parent query.
    - "priority": The priority of the expanded query. Preserve or adjust the original query's priority ("High" | "Medium" | "Low").
    - "confidence": Your confidence in this query (integer 0-100).
-5. ELIMINATE DUPLICATE INTENT: Ensure there is no repeated intent or near-duplicate queries in the output.
+5. ELIMINATE DUPLICATE INTENT: Ensure there is no repeated intent or near-duplicate queries in the output. Keep search terms clean and distinct.
 
 Your output MUST be a single, valid JSON object matching the following JSON schema:
 {
@@ -79,10 +89,10 @@ func NewEngine(
 	maxDiversityConcentration float64,
 ) *Engine {
 	if maxTotalCompanyQueries <= 0 {
-		maxTotalCompanyQueries = 50
+		maxTotalCompanyQueries = 80
 	}
 	if maxTotalPostQueries <= 0 {
-		maxTotalPostQueries = 50
+		maxTotalPostQueries = 60
 	}
 	if minConfidenceThreshold <= 0 {
 		minConfidenceThreshold = 70
@@ -155,7 +165,7 @@ func (e *Engine) Expand(ctx context.Context, plan *types.PlannerStrategy) (*type
 	for attempt := 1; attempt <= 2; attempt++ {
 		currentPrompt := userPrompt
 		if attempt == 2 {
-			currentPrompt += "\n\nWARNING: The previous output failed the diversity check. Please generate a more diverse, orthogonal set of search queries covering various dimensions (e.g. Industries, Technologies, Hiring, Funding, Competitors, Job Titles, Pain Points, Communities, and Regions) instead of over-indexing on a single concept."
+			currentPrompt += "\n\nWARNING: The previous output failed the diversity check. Please generate a more diverse, orthogonal set of search queries covering different semantic angles of the ICP (e.g. alternative platforms, different business models, related technologies) instead of just rewording, swapping word order, or adding/removing generic terms to generate variations of the same search intent."
 		}
 
 		resp, err := e.provider.Complete(ctx, llm.CompletionRequest{

@@ -38,7 +38,7 @@ func main() {
 		modelFlag    = flag.String("model", "gemini-2.5-flash", "LLM model name")
 		logLevel     = flag.String("log-level", "info", "Log level: debug | info | warn | error")
 
-		admitFlag      = flag.String("admit", "HOT_LEAD,QUALIFIED", "Discovery decisions admitted for research (csv)")
+		admitFlag      = flag.String("admit", "HOT_LEAD,QUALIFIED,LOW_PRIORITY", "Discovery decisions admitted for research (csv)")
 		strictnessFlag = flag.String("strictness", "normal", "Coverage strictness: normal | high")
 		workersFlag    = flag.Int("workers", 5, "Concurrent company workers")
 		maxPagesFlag   = flag.Int("max-pages", 12, "Max page fetches per company")

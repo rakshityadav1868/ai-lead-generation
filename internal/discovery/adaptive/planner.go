@@ -38,7 +38,14 @@ CRITICAL RULES:
 - ZERO DUPLICATION: You must not generate queries that match or overlap with the listed Expanded Queries or Failed Queries. Every new query must be completely new and target an orthogonal discovery dimension.
 - DO NOT START FROM SCRATCH: Reason from what has already been discovered and what works.
 - TARGET ONLY NEW PLANNER QUERIES: Output only new company and post queries. Do not repeat previous query formats.
-- DYNAMIC QUERY GENERATION: Generate 5 to 15 high-quality, intent-rich queries per category, focused strictly on the gaps.
+- DYNAMIC QUERY GENERATION: Generate enough categories and queries to produce at least:
+
+- 20 company planner queries
+- 20 post planner queries
+
+if sufficient opportunity space exists.
+
+Do not stop after generating a single category , focused strictly on the gaps.
 
 Your output MUST be a single, valid JSON object matching the following JSON schema:
 {
@@ -76,7 +83,40 @@ Your output MUST be a single, valid JSON object matching the following JSON sche
 }
 
 - CONCISENESS: Keep all explanations concise.
-DO NOT wrap output in markdown code blocks. Return raw JSON text only.`
+DO NOT wrap output in markdown code blocks. Return raw JSON text only. Prefer breadth over perfection.
+
+It is acceptable to explore lower-confidence opportunity spaces if they are not duplicates. 
+If Coverage Summary contains only a few missing categories, proactively decompose them into multiple independent search angles.
+
+Example:
+
+Customer Support
+
+↓
+
+Hiring
+
+Technology
+
+Pain Signals
+
+Growth
+
+Funding
+
+Leadership
+
+Operations
+
+Automation
+
+Migration
+
+Expansion
+
+Partnerships
+
+Each becomes its own planner category.`
 
 func (ap *AdaptivePlanner) Plan(
 	ctx context.Context,

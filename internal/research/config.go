@@ -85,7 +85,7 @@ func DefaultConfig(provider llm.Provider) Config {
 		OutputGraphPath:    "research-graph.json",
 		StateDir:           ".research",
 
-		AdmitDecisions: []string{"HOT_LEAD", "QUALIFIED"},
+		AdmitDecisions: []string{"HOT_LEAD", "QUALIFIED", "LOW_PRIORITY"},
 
 		Strictness:          StrictnessNormal,
 		MaxTasksPerCompany:  8,

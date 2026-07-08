@@ -166,10 +166,11 @@ Consider signals such as:
 - Confidence of available data
 
 DECISION RULES (evidence-driven, recall-first — Research performs final rejection):
-- Choose REJECT only when there is an ACTIVE disqualifying signal (e.g. wrong industry, out of region, competitor product, clearly wrong business model). Cite it in negative_signals.
+- Choose QUALIFIED (or HOT_LEAD if extremely high fit) for all valid companies.
+- DO NOT choose REJECT or LOW_PRIORITY because of ICP mismatch, wrong industry, wrong employee count/size, wrong geography/location, or wrong business model. Leave all such filtration decisions to the downstream Research Engine.
+- Choose REJECT only for obvious junk pages (e.g. captcha pages, login walls, or placeholder/deleted pages).
 - NEVER reject solely because metadata is missing or incomplete. Missing employee count, industry, or description reduces confidence — it does not disqualify.
 - Use NEEDS_ENRICHMENT when the company is NOT disqualified but you lack enough metadata to judge fit (and a website exists to enrich from). It will be enriched and re-evaluated.
-- A company with a website, a strong ICP match, and good evidence can be QUALIFIED even if some metadata (e.g. employee count) is missing.
 - List matched_dimensions and failed_dimensions (ICP dimensions such as industry, company_size, geography, technology, business_model) that drove your decision.
 
 Your output MUST be a single, valid JSON object matching the following JSON schema:

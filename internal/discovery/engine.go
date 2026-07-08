@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,6 +32,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/planner"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/quality"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/ratelimit"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/market/evidence"
 )
@@ -52,6 +56,14 @@ type Engine struct {
 	discoveredMu        sync.Mutex
 	rawPages            []types.RawPage
 	pagesMu             sync.Mutex
+	searchCache         *searchResultCache  // persisted across reruns
+
+	// Rate limiting & resilience
+	rlBreaker   *ratelimit.CircuitBreaker
+	rlLimiter   *ratelimit.DomainLimiter
+	rlSemaphore *ratelimit.Semaphore
+	rlMetrics   *ratelimit.Collector
+	resumeQueue *queryResumeQueue
 
 	// Compatibility stubs
 	jobsQueue        chan workerJob
@@ -123,9 +135,76 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 	}
 	nav := navigator.New(b, cfg.Search)
 
-	pool := NewTabPool(b, 3)
+	// Use configured tab count; default to 5 if not set
+	tabCount := cfg.MaxBrowserTabs
+	if tabCount <= 0 {
+		tabCount = 5
+	}
+	pool := NewTabPool(b, tabCount)
 	if err := pool.Initialize(context.Background()); err != nil {
 		logger.Error("failed to initialize tab pool", "error", err)
+	}
+
+	var sc *searchResultCache
+	if cfg.SearchCacheEnabled {
+		sc = newSearchResultCache(cfg.SearchCacheDir)
+	}
+
+	// Build rate-limiting & resilience infrastructure.
+	cbThreshold := cfg.CBThreshold
+	if cbThreshold <= 0 {
+		cbThreshold = 5
+	}
+	cbBase := cfg.CBBasePause
+	if cbBase <= 0 {
+		cbBase = 30 * time.Second
+	}
+	cbMax := cfg.CBMaxPause
+	if cbMax <= 0 {
+		cbMax = 120 * time.Second
+	}
+	linkedInInterval := cfg.LinkedInRequestInterval
+	if linkedInInterval <= 0 {
+		linkedInInterval = 2500 * time.Millisecond
+	}
+	defaultInterval := cfg.DefaultRequestInterval
+	if defaultInterval <= 0 {
+		defaultInterval = 200 * time.Millisecond
+	}
+	jitterMax := cfg.RequestJitter
+	if jitterMax <= 0 {
+		jitterMax = 600 * time.Millisecond
+	}
+	adaptInit := cfg.AdaptiveInitialConcurrency
+	if adaptInit <= 0 {
+		adaptInit = 5
+	}
+	adaptMin := cfg.AdaptiveMinConcurrency
+	if adaptMin <= 0 {
+		adaptMin = 2
+	}
+	adaptMax := cfg.AdaptiveMaxConcurrency
+	if adaptMax <= 0 {
+		adaptMax = 8
+	}
+	failThr := cfg.AdaptiveFailThreshold
+	if failThr <= 0 {
+		failThr = 5
+	}
+	recoverThr := cfg.AdaptiveRecoverThreshold
+	if recoverThr <= 0 {
+		recoverThr = 20
+	}
+
+	var rq *queryResumeQueue
+	if cfg.EnableResumeQueue {
+		rq = newQueryResumeQueue(cfg.ResumeQueueDir)
+		if err := rq.Load(); err != nil {
+			logger.Warn("resume_queue: failed to load", "error", err)
+		}
+		if rq.Len() > 0 {
+			logger.Info("resume_queue: loaded leftover queries", "count", rq.Len())
+		}
 	}
 
 	e := &Engine{
@@ -143,6 +222,12 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 		metricsTracker:      GlobalTracker,
 		globalSeen:          make(map[string]bool),
 		rateLimitManager:    &RateLimitManager{},
+		searchCache:         sc,
+		rlBreaker:           ratelimit.NewCircuitBreaker(cbThreshold, cbBase, cbMax),
+		rlLimiter:           ratelimit.NewDomainLimiter(linkedInInterval, defaultInterval, jitterMax),
+		rlSemaphore:         ratelimit.NewSemaphore(adaptInit, adaptMin, adaptMax, failThr, recoverThr),
+		rlMetrics:           ratelimit.NewCollector(),
+		resumeQueue:         rq,
 	}
 
 	return e
@@ -794,6 +879,15 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 
 	e.metricsTracker.TotalEnd = time.Now()
 
+	// Print rate-limit & per-query metrics report.
+	if e.rlMetrics != nil && e.rlBreaker != nil && e.rlSemaphore != nil {
+		e.rlMetrics.PrintReport(
+			e.rlBreaker.Activations(),
+			e.rlBreaker.Recoveries(),
+			e.rlBreaker.LongestPause(),
+			e.rlSemaphore.Current(),
+		)
+	}
 	// STEP 9 — End of run summary
 	fmt.Printf("\n[END OF RUN SUMMARY]\n"+
 		"AttachEvidence calls: %d\n"+
@@ -825,23 +919,124 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	}, nil
 }
 
+// searchJitter sleeps for a random duration between cfg.RequestJitterMin and cfg.RequestJitterMax
+// to reduce predictable request patterns that trigger LinkedIn rate limits.
+func (e *Engine) searchJitter() {
+	min := e.cfg.RequestJitterMin
+	max := e.cfg.RequestJitterMax
+	if min <= 0 {
+		min = 200 * time.Millisecond
+	}
+	if max <= min {
+		max = min + 600*time.Millisecond
+	}
+	jitter := min + time.Duration(rand.Int63n(int64(max-min)))
+	time.Sleep(jitter)
+}
+
+// searchWithBackoff wraps a search call with exponential backoff on rate limit signals.
+func (e *Engine) searchWithBackoff(ctx context.Context, searchFn func() ([]types.DiscoveredURL, error)) ([]types.DiscoveredURL, error) {
+	base := e.cfg.BackoffBase
+	if base <= 0 {
+		base = 2 * time.Second
+	}
+	maxBackoff := e.cfg.BackoffMax
+	if maxBackoff <= 0 {
+		maxBackoff = 30 * time.Second
+	}
+	maxRetries := e.cfg.MaxRetries
+	if maxRetries <= 0 {
+		maxRetries = 3
+	}
+
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		urls, err := searchFn()
+		if err == nil {
+			return urls, nil
+		}
+		isRL, _ := detectRateLimit(err, "")
+		if !isRL || attempt == maxRetries {
+			return urls, err
+		}
+		// Exponential backoff: 2s, 4s, 8s … capped at maxBackoff
+		delay := time.Duration(float64(base) * math.Pow(2, float64(attempt)))
+		if delay > maxBackoff {
+			delay = maxBackoff
+		}
+		e.logger.Warn("rate_limit_backoff", "attempt", attempt+1, "delay", delay)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+	return nil, nil
+}
+
+// queryPriority converts an expansion priority string to a sortable integer.
+// High=3, Medium=2, Low=1, unknown=0.
+func queryPriority(p string) int {
+	switch strings.ToLower(strings.TrimSpace(p)) {
+	case "high":
+		return 3
+	case "medium", "med":
+		return 2
+	case "low":
+		return 1
+	}
+	return 0
+}
+
 func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStrategy, searchType types.SearchType) ([]types.DiscoveredURL, error) {
-	concurrency := 2
-	if len(queries) < concurrency {
-		concurrency = len(queries)
+	// ── 1. Prepend any leftover queries from a previous interrupted run ──────
+	if e.resumeQueue != nil {
+		leftovers := e.resumeQueue.Drain(string(searchType))
+		if len(leftovers) > 0 {
+			e.logger.Info("resume_queue: prepending leftover queries",
+				"count", len(leftovers), "type", searchType)
+			queries = append(leftovers, queries...)
+		}
+	}
+
+	// ── 2. Sort: High → Medium → Low → unknown, then by Confidence desc ──────
+	sortedQueries := make([]types.QueryStrategy, len(queries))
+	copy(sortedQueries, queries)
+	sort.SliceStable(sortedQueries, func(i, j int) bool {
+		pi := queryPriority(sortedQueries[i].Priority)
+		pj := queryPriority(sortedQueries[j].Priority)
+		if pi != pj {
+			return pi > pj
+		}
+		return sortedQueries[i].Confidence > sortedQueries[j].Confidence
+	})
+
+	// ── 3. Concurrency ────────────────────────────────────────────────────────
+	concurrency := e.cfg.SearchWorkers
+	if concurrency <= 0 {
+		concurrency = e.cfg.MaxConcurrency
+	}
+	if concurrency <= 0 {
+		concurrency = 8
+	}
+	if len(sortedQueries) < concurrency {
+		concurrency = len(sortedQueries)
 	}
 	if concurrency <= 0 {
 		return nil, nil
 	}
 
-	queryChan := make(chan types.QueryStrategy, len(queries))
-	for _, q := range queries {
+	queryChan := make(chan types.QueryStrategy, len(sortedQueries))
+	for _, q := range sortedQueries {
 		queryChan <- q
 	}
 	close(queryChan)
 
-	resultsChan := make(chan []types.DiscoveredURL, len(queries))
+	resultsChan := make(chan []types.DiscoveredURL, len(sortedQueries))
 	var wg sync.WaitGroup
+
+	var seenMu sync.Mutex
+	seenURLs := make(map[string]bool)
+	uniqueCount := 0
 
 	for w := 0; w < concurrency; w++ {
 		wg.Add(1)
@@ -859,18 +1054,156 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 			}
 
 			nav := navigator.New(tab, e.cfg.Search)
-			searchEngine := lsearch.New(nav, e.cfg.DebugBrowser)
+			searchEng := lsearch.New(nav, e.cfg.DebugBrowser)
 
 			for q := range queryChan {
+				if searchType == types.SearchTypeCompany {
+					seenMu.Lock()
+					if uniqueCount >= 150 {
+						seenMu.Unlock()
+						break
+					}
+					seenMu.Unlock()
+				}
 				maxPages := e.cfg.Search.MaxPages
 				if maxPages <= 0 {
-					maxPages = 5
+					maxPages = 8
 				}
-				urls, err := searchEngine.Search(ctx, q.Query, searchType, maxPages, nil)
+
+				qs := ratelimit.QueryStats{
+					Query:       q.Query,
+					SearchType:  string(searchType),
+					PagesTarget: maxPages,
+					StopReason:  ratelimit.StopCompleted,
+				}
+				start := time.Now()
+
+				// ── Cache fast-path ──────────────────────────────────────────
+				if e.searchCache != nil {
+					if cached, hit := e.searchCache.Get(q.Query, string(searchType), maxPages); hit {
+						e.logger.Info("search_cache_hit", "query", q.Query)
+						qs.CompaniesFound = len(cached)
+						qs.Duration = time.Since(start)
+						if e.rlMetrics != nil {
+							e.rlMetrics.AddQueryStats(qs)
+						}
+						resultsChan <- cached
+						continue
+					}
+				}
+
+				// ── Circuit breaker gate ─────────────────────────────────────
+				if e.rlBreaker != nil {
+					if err := e.rlBreaker.Wait(ctx); err != nil {
+						// ctx cancelled while breaker was open
+						if e.resumeQueue != nil {
+							e.resumeQueue.Add(string(searchType), q)
+						}
+						return
+					}
+				}
+
+				// ── Adaptive concurrency slot ────────────────────────────────
+				if e.rlSemaphore != nil {
+					if err := e.rlSemaphore.Acquire(ctx); err != nil {
+						if e.resumeQueue != nil {
+							e.resumeQueue.Add(string(searchType), q)
+						}
+						return
+					}
+				}
+
+				// ── Domain limiter (linkedin.com slowed, others fast) ────────
+				if e.rlLimiter != nil {
+					if err := e.rlLimiter.Wait(ctx, "linkedin.com"); err != nil {
+						if e.rlSemaphore != nil {
+							e.rlSemaphore.Release()
+						}
+						if e.resumeQueue != nil {
+							e.resumeQueue.Add(string(searchType), q)
+						}
+						return
+					}
+				}
+
+				// ── Execute search with exponential backoff ──────────────────
+				if e.rlMetrics != nil {
+					e.rlMetrics.RecordRequest()
+				}
+				urls, err := e.searchWithBackoff(ctx, func() ([]types.DiscoveredURL, error) {
+					return searchEng.Search(ctx, q.Query, searchType, maxPages, nil)
+				})
+
+				if e.rlSemaphore != nil {
+					e.rlSemaphore.Release()
+				}
+
+				qs.Duration = time.Since(start)
+				qs.CompaniesFound = len(urls)
+
 				if err != nil {
 					e.logger.Error("Search Query failed", "query", q.Query, "error", err)
+					isRL, reason := detectRateLimit(err, "")
+					if isRL {
+						if strings.Contains(strings.ToLower(reason), "captcha") {
+							qs.StopReason = ratelimit.StopCaptcha
+							if e.rlMetrics != nil {
+								e.rlMetrics.RecordCaptcha()
+							}
+						} else {
+							qs.StopReason = ratelimit.Stop429
+							if e.rlMetrics != nil {
+								e.rlMetrics.Record429()
+							}
+						}
+						if e.rlBreaker != nil {
+							e.rlBreaker.RecordRateLimit()
+						}
+						if e.rlSemaphore != nil {
+							e.rlSemaphore.RecordFailure()
+						}
+						// Requeue for next run / breaker recovery
+						if e.resumeQueue != nil {
+							e.resumeQueue.Add(string(searchType), q)
+						}
+					} else {
+						qs.StopReason = ratelimit.StopTimeout
+						if e.rlMetrics != nil {
+							e.rlMetrics.RecordTimeout()
+						}
+					}
+					if e.rlMetrics != nil {
+						e.rlMetrics.AddQueryStats(qs)
+					}
 					continue
 				}
+
+				// ── Success ───────────────────────────────────────────────────
+				if e.rlBreaker != nil {
+					e.rlBreaker.RecordSuccess()
+				}
+				if e.rlSemaphore != nil {
+					e.rlSemaphore.RecordSuccess()
+				}
+				if e.searchCache != nil && len(urls) > 0 {
+					e.searchCache.Set(q.Query, string(searchType), maxPages, urls)
+				}
+				if e.rlMetrics != nil {
+					e.rlMetrics.AddQueryStats(qs)
+				}
+
+				if searchType == types.SearchTypeCompany {
+					seenMu.Lock()
+					for _, u := range urls {
+						norm := normalizer.NormalizeURL(u.URL)
+						if norm != "" && !seenURLs[norm] {
+							seenURLs[norm] = true
+							uniqueCount++
+						}
+					}
+					seenMu.Unlock()
+				}
+
 				resultsChan <- urls
 			}
 		}(w + 1)
@@ -878,6 +1211,11 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 
 	wg.Wait()
 	close(resultsChan)
+
+	// Persist resume queue (writes only if there are failures to remember).
+	if e.resumeQueue != nil {
+		e.resumeQueue.Save()
+	}
 
 	var allURLs []types.DiscoveredURL
 	for urls := range resultsChan {
@@ -887,7 +1225,11 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 }
 
 func (e *Engine) runPostCollectionWorkers(ctx context.Context, postURLs []types.DiscoveredURL) ([]types.RawPage, error) {
-	concurrency := 3
+	// Post collection uses collect workers (capped lower than search workers)
+	concurrency := e.cfg.CollectWorkers
+	if concurrency <= 0 {
+		concurrency = 4
+	}
 	if len(postURLs) < concurrency {
 		concurrency = len(postURLs)
 	}
@@ -949,7 +1291,11 @@ func (e *Engine) runPostCollectionWorkers(ctx context.Context, postURLs []types.
 }
 
 func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.DiscoveredURL, stats *collectionStats) ([]types.RawPage, error) {
-	concurrency := 3
+	// Use CollectWorkers from config; fall back to hard default of 6
+	concurrency := e.cfg.CollectWorkers
+	if concurrency <= 0 {
+		concurrency = 6
+	}
 	if len(companyURLs) < concurrency {
 		concurrency = len(companyURLs)
 	}
@@ -967,6 +1313,9 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 	close(urlChan)
 
 	resultsChan := make(chan types.RawPage, len(companyURLs))
+	// rateLimitedURLs collects URLs that were rate-limited for a single retry pass.
+	var rateLimitedMu sync.Mutex
+	var rateLimitedURLs []types.DiscoveredURL
 	var wg sync.WaitGroup
 
 	for w := 0; w < concurrency; w++ {
@@ -992,24 +1341,72 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 				stats.attempted++
 				stats.mu.Unlock()
 
+				// Circuit breaker gate — don't hammer LinkedIn while blocked.
+				if e.rlBreaker != nil {
+					if err := e.rlBreaker.Wait(ctx); err != nil {
+						return
+					}
+				}
+
+				// Domain limiter for LinkedIn profile fetches.
+				if e.rlLimiter != nil {
+					if err := e.rlLimiter.Wait(ctx, u.URL); err != nil {
+						return
+					}
+				}
+
+				if e.rlMetrics != nil {
+					e.rlMetrics.RecordRequest()
+				}
+
 				page, err := compCollector.Collect(ctx, u.URL, u.SourceQuery)
 				if err != nil {
 					e.logger.Error("Failed to collect company profile", "url", u.URL, "error", err)
-					
-					stats.mu.Lock()
+
 					errStr := strings.ToLower(err.Error())
-					if strings.Contains(errStr, "blocked") ||
-						strings.Contains(errStr, "invalid html") ||
-						strings.Contains(errStr, "login") ||
-						strings.Contains(errStr, "captcha") ||
-						strings.Contains(errStr, "rate limit") {
+					isRL, _ := detectRateLimit(err, "")
+
+					if isRL {
+						// Rate-limited: defer this company for a retry after the
+						// breaker resets; continue with the rest of the queue.
+						if e.rlMetrics != nil {
+							e.rlMetrics.Record429()
+						}
+						if e.rlBreaker != nil {
+							e.rlBreaker.RecordRateLimit()
+						}
+						if e.rlSemaphore != nil {
+							e.rlSemaphore.RecordFailure()
+						}
+						rateLimitedMu.Lock()
+						rateLimitedURLs = append(rateLimitedURLs, u)
+						rateLimitedMu.Unlock()
+						stats.mu.Lock()
 						stats.blocked++
+						stats.mu.Unlock()
 					} else {
-						stats.failed++
+						stats.mu.Lock()
+						if strings.Contains(errStr, "blocked") ||
+							strings.Contains(errStr, "invalid html") ||
+							strings.Contains(errStr, "login") ||
+							strings.Contains(errStr, "captcha") ||
+							strings.Contains(errStr, "rate limit") {
+							stats.blocked++
+						} else {
+							stats.failed++
+						}
+						stats.mu.Unlock()
 					}
-					stats.mu.Unlock()
 					continue
 				}
+
+				if e.rlBreaker != nil {
+					e.rlBreaker.RecordSuccess()
+				}
+				if e.rlSemaphore != nil {
+					e.rlSemaphore.RecordSuccess()
+				}
+
 				if page != nil {
 					page.ParentQuery = u.ParentQuery
 					page.ExpansionType = u.ExpansionType
@@ -1025,6 +1422,46 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 	}
 
 	wg.Wait()
+
+	// ── Single retry pass for rate-limited URLs ───────────────────────────────
+	// After the circuit breaker has had a chance to recover, attempt each
+	// blocked URL once more. If it still fails, skip it (mark for enrichment).
+	if len(rateLimitedURLs) > 0 {
+		e.logger.Info("collection_retry: retrying rate-limited URLs",
+			"count", len(rateLimitedURLs))
+		if e.rlBreaker != nil {
+			_ = e.rlBreaker.Wait(ctx) // honour the breaker before retrying
+		}
+		for _, u := range rateLimitedURLs {
+			if e.rlLimiter != nil {
+				if err := e.rlLimiter.Wait(ctx, u.URL); err != nil {
+					break
+				}
+			}
+			tab := e.tabPool.GetTab(0)
+			if tab == nil {
+				break
+			}
+			nav := navigator.New(tab, e.cfg.Search)
+			comp := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
+			page, err := comp.Collect(ctx, u.URL, u.SourceQuery)
+			if err != nil {
+				e.logger.Warn("collection_retry: still failing, skipping",
+					"url", u.URL, "error", err)
+				continue
+			}
+			if page != nil {
+				page.ParentQuery = u.ParentQuery
+				page.ExpansionType = u.ExpansionType
+				page.PlannerCategory = u.PlannerCategory
+				resultsChan <- *page
+				stats.mu.Lock()
+				stats.collected++
+				stats.mu.Unlock()
+			}
+		}
+	}
+
 	close(resultsChan)
 
 	var allPages []types.RawPage
@@ -1222,7 +1659,7 @@ func (e *Engine) runParserWorkers(companyPages []types.RawPage, pendingEvidences
 }
 
 func (e *Engine) runSignalExtractionWorkers(ctx context.Context, candidates []merge.CandidateCompany) {
-	concurrency := 3
+	concurrency := 5
 	if len(candidates) < concurrency {
 		concurrency = len(candidates)
 	}
@@ -1260,6 +1697,11 @@ func (e *Engine) runSignalExtractionWorkers(ctx context.Context, candidates []me
 				}
 				combined := strings.Join(allTexts, "\n\n")
 
+				// Skip LLM call when there is no text to analyze — saves API cost
+				if strings.TrimSpace(combined) == "" {
+					continue
+				}
+
 				ent := parser.CompanyEntity{
 					Name:        j.comp.Name,
 					Website:     j.comp.Website,
@@ -1282,7 +1724,7 @@ func (e *Engine) runSignalExtractionWorkers(ctx context.Context, candidates []me
 }
 
 func (e *Engine) runQualificationWorkers(ctx context.Context, candidates []merge.CandidateCompany, plan *types.PlannerStrategy, stats *qualificationStats) []merge.CandidateCompany {
-	concurrency := 3
+	concurrency := 5
 	if len(candidates) < concurrency {
 		concurrency = len(candidates)
 	}
@@ -1301,6 +1743,15 @@ func (e *Engine) runQualificationWorkers(ctx context.Context, candidates []merge
 
 	jobChan := make(chan job, len(candidates))
 	for i, c := range candidates {
+		// Pre-dedup: skip companies already evaluated (resolved from post + direct search)
+		stableID := merge.ResolveStableID(c)
+		e.globalSeenMu.Lock()
+		if e.globalSeen[stableID] {
+			e.globalSeenMu.Unlock()
+			continue // already evaluated — skip LLM call
+		}
+		e.globalSeen[stableID] = true
+		e.globalSeenMu.Unlock()
 		jobChan <- job{index: i, comp: c}
 	}
 	close(jobChan)

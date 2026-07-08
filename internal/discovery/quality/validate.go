@@ -148,11 +148,9 @@ func ValidateCandidates(cands []merge.CandidateCompany, th Thresholds) (accepted
 			continue
 		}
 
-		// 4. Quality threshold — strong external evidence rescues thin metadata.
-		if q < th.MinQuality && bestEvidenceConfidence(c) < th.StrongEvidence {
-			reject(ReasonBelowQuality, "quality "+itoa(q)+" < "+itoa(th.MinQuality))
-			continue
-		}
+		// 4. Quality threshold disabled during discovery to maximize recall.
+		// Downstream Research Engine will perform final filtering.
+		_ = q
 
 		if urlKey != "" {
 			seenURL[urlKey] = true

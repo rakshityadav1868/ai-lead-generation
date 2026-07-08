@@ -101,8 +101,8 @@ func TestPlannerParsesRichICPAndFlattensGroups(t *testing.T) {
 // TestPlannerPromptRequestsBreadth guards the recall-first instruction so a
 // future edit cannot silently revert the query-volume ambition.
 func TestPlannerPromptRequestsBreadth(t *testing.T) {
-	if !strings.Contains(plannerSystemPrompt, "25-40") {
-		t.Error("planner prompt should request 25-40 queries per type for recall-first breadth")
+	if !strings.Contains(plannerSystemPrompt, "40-60") {
+		t.Error("planner prompt should request 40-60 queries per type for recall-first breadth")
 	}
 	if !strings.Contains(plannerSystemPrompt, "icp_profile") {
 		t.Error("planner prompt should instruct filling the rich icp_profile")

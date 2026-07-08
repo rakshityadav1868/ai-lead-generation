@@ -40,8 +40,8 @@ CRITICAL RULES:
   - 'company_query_groups' MUST ONLY contain queries designed to search LinkedIn Companies/Organizations (e.g. targeting company industries, scale, technologies, and certifications like 'Series A AI Startup', 'FinTech Scaleup', 'Healthcare AI', 'SOC2 Startup', 'ISO27001 Company').
   - 'post_query_groups' MUST ONLY contain queries designed to search LinkedIn Posts/Content (e.g. targeting competitor comparisons, migrations, hiring announcements, and pain points like 'Mem0 vs Zep', 'Letta alternative', 'replacing Google Alerts', 'looking for Google Alerts alternative', 'switching from VisualPing', 'hiring first PR manager').
 - ELIMINATE SEMANTIC DUPLICATES: Ensure no duplicate queries, no wording variations of the same query, and no repeated intent. Every query must represent a unique discovery angle.
-- DO NOT GENERATE GENERIC SEARCHES: Never output generic keywords (e.g., "AI Startup", "Software Company", "Marketing Company", "Legal Firm", "Financial Company"). Instead, generate intent-rich searches.
-- RECALL-FIRST BREADTH: Discovery is intentionally recall-first — a downstream Research engine performs rejection, so your job is broad, intelligent retrieval, NOT precision filtering. Generate a RICH strategy: aim for 25-40 company_query_groups queries and 25-40 post_query_groups queries (more when the ICP is broad). Organize them into MANY orthogonal categories such as: Competitor Users, Alternative Users, Technology Users, CRM Users, Support Software Users, Hiring Intent, Funding, Expansion, Growth, Migration, Pain Signals, Buying Signals, Compliance, Industry, Sub-Industry, Use Cases, Job Postings, Communities, Founder Posts, Employee Posts, Marketing Stack, Engineering Stack, Integrations, AI Adoption, Customer Support Maturity, Website Modernization, Digital Transformation, Automation Adoption. Each category should contain multiple orthogonal search strategies. Prefer coverage over repetition.
+- BROADEN SEARCH QUERIES & AVOID RESTRICTIVE WORDS: Search queries must be broad but relevant to maximize search recall. Do NOT add unnecessary words that reduce LinkedIn search results (such as employee counts, company locations, or generic descriptors like "startup with 1-50 employees"). For example, if the target is ecommerce or customer support, generate broad queries like "Shopify", "Shopify Plus", "WooCommerce", "BigCommerce", "Ecommerce", "DTC Brand", "Online Retail", "Customer Support", "Customer Success", "Help Desk", "Zendesk", "Intercom", "Gorgias", "Freshdesk".
+- RECALL-FIRST BREADTH & QUERY COUNT: Discovery is intentionally recall-first — a downstream Research engine performs rejection, so your job is broad, intelligent retrieval, NOT precision filtering. Generate a RICH strategy: aim for 40-60 unique, diverse company_query_groups queries and 30-50 post_query_groups queries (more when the ICP is broad). Every query must search a different angle of the ICP. Do NOT create wording variations, syntactic permutations, or minor word-reordered variations. Organize them into MANY orthogonal categories such as: Competitor Users, Alternative Users, Technology Users, CRM Users, Support Software Users, Hiring Intent, Funding, Expansion, Growth, Migration, Pain Signals, Buying Signals, Compliance, Industry, Sub-Industry, Use Cases, Job Postings, Communities, Founder Posts, Employee Posts, Marketing Stack, Engineering Stack, Integrations, AI Adoption, Customer Support Maturity, Website Modernization, Digital Transformation, Automation Adoption. Each category should contain multiple orthogonal search strategies. Prefer coverage over repetition.
 - RICH STRUCTURED ICP: Populate the 'icp_profile' object as completely as the evidence allows. It is the canonical buying model. Fill every dimension you can defensibly infer from the Business and Market graphs (segmentation, firmographics, geography, technographics — tech stack, cloud, CRM, marketing/support/analytics platforms, CMS, payment, integrations, developer tools, open-source usage; signals & triggers — hiring, expansion, funding, leadership, technology adoption, buying triggers, pain points, behavioral, search intent; competitive — competitors, competitor customers, alternatives, migration patterns; compliance & maturity — compliance requirements, digital/AI/automation maturity, website characteristics; buying committee — departments, decision makers, influencers, economic/technical buyers, end users, champions, job titles; GTM context — use cases, customer segments, communities, tech keywords). NEVER fabricate a dimension you cannot infer — omit it instead (unknown over hallucination). Keep each array to 3-8 of the most discovery-useful values.
 
 Your output MUST be a single, valid JSON object matching the following JSON schema:
@@ -141,14 +141,14 @@ Your output MUST be a single, valid JSON object matching the following JSON sche
     }
   ],
   "search_budget": {
-    "company_queries": 30,
+    "company_queries": 50,
     "post_queries": 40,
-    "max_pages_per_query": 5,
-    "expected_high_conf_companies": 50,
-    "expected_med_conf_companies": 80,
-    "expected_low_conf_companies": 30,
-    "expected_relevant_posts": 150,
-    "estimated_discovery_coverage": 85
+    "max_pages_per_query": 8,
+    "expected_high_conf_companies": 80,
+    "expected_med_conf_companies": 120,
+    "expected_low_conf_companies": 50,
+    "expected_relevant_posts": 200,
+    "estimated_discovery_coverage": 90
   },
   "reasoning": "string summary of the discovery strategy reasoning"
 }
@@ -169,7 +169,7 @@ func (p *Planner) Plan(ctx context.Context, marketGraph *graph.KnowledgeGraph, b
 	resp, err := p.provider.Complete(ctx, llm.CompletionRequest{
 		SystemPrompt: plannerSystemPrompt,
 		UserPrompt:   userPrompt,
-		// The rich ICP profile plus 25-40 queries per type needs a larger
+		// The rich ICP profile plus 40-60 queries per type needs a larger
 		// output budget than the legacy 8k.
 		MaxTokens:   16000,
 		Temperature: 0.2,
