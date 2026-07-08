@@ -11,266 +11,211 @@ package prompts
 // manager.go. The version is recorded in TraceInfo on every extracted entity.
 
 // BusinessCorePrompt extracts company identity (name, tagline, description) and business model.
-const BusinessCorePrompt = `Objective: Extract company identity and business model from website content.
+const BusinessCorePrompt = `Extract company identity and business model from the website content.
 
-Schema:
+Output JSON only in this format:
 {
   "entities": [
     {
       "type": "company",
       "value": "Company Name",
       "properties": {
-        "description": "One-sentence description of what the company does",
-        "tagline": "Company tagline or slogan",
-        "founded": "Year founded (if mentioned)",
-        "location": "Headquarters location (if mentioned)",
-        "website": "Primary website URL"
+        "tagline": "Slogan or tagline",
+        "description": "Short description (max 20 words)"
       },
-      "confidence": 95,
       "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "page type",
-          "snippet": "Exact supporting text",
-          "confidence": 95
-        }
+        { "snippet": "supporting text from page" }
       ]
     },
     {
       "type": "business_model",
       "value": "Business Model Type",
       "properties": {
-        "model_type": "saas|paas|iaas|marketplace|api|consulting|hybrid|other",
-        "revenue_model": "subscription|usage_based|transaction|license|freemium|advertising",
-        "deployment": "cloud|on_premise|hybrid|self_hosted",
-        "target_market": "b2b|b2c|b2b2c|b2g"
+        "model_type": "saas|marketplace|api|consulting|hybrid|other",
+        "revenue_model": "subscription|usage_based|transaction|one_time|freemium"
       },
-      "confidence": 75,
       "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "page type",
-          "snippet": "Exact supporting text",
-          "confidence": 75
-        }
-      ]
-    }
-  ],
-  "relationships": [
-    {
-      "source_value": "Company Name",
-      "source_type": "company",
-      "target_value": "Business Model Type",
-      "target_type": "business_model",
-      "rel_type": "USES",
-      "confidence": 75,
-      "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "page type",
-          "snippet": "Exact supporting text",
-          "confidence": 75
-        }
+        { "snippet": "supporting text from page" }
       ]
     }
   ]
 }
 
 Rules:
-- Extract ONLY what is explicitly stated or strongly implied. Never invent information.
-- Set confidence 0-100 based on evidence strength. If unclear, set below 50.
-- "unknown" is acceptable; hallucination is forbidden.`
+- Max 5 entities. Max 2 evidence snippets per entity.
+- Omit empty or unavailable fields. Never infer or write "unknown".
+- Strictly JSON. No markdown fences. No explanations.`
 
-// ProductUnderstandingPrompt extracts products, features, and use cases.
-const ProductUnderstandingPrompt = `Objective: Extract products, features, and use cases from website content.
+// ProductPrompt extracts products only.
+const ProductPrompt = `Extract products or services the company sells.
 
-Schema:
+Output JSON only in this format:
 {
   "entities": [
     {
       "type": "product",
       "value": "Product Name",
       "properties": {
-        "description": "What this product does",
-        "category": "API|Platform|Tool|Service"
+        "description": "Short description (max 20 words)"
       },
-      "confidence": 85,
       "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "page type",
-          "snippet": "Exact supporting text",
-          "confidence": 85
-        }
+        { "snippet": "supporting text from page" }
+      ]
+    }
+  ]
+}
+
+Rules:
+- A product is an independently marketable offering. Do not extract features as products.
+- Max 5 entities. Max 2 evidence snippets per entity.
+- Omit empty fields. Never infer or write "unknown".
+- Strictly JSON. No markdown fences. No explanations.`
+
+// FeaturePrompt extracts features only.
+const FeaturePrompt = `Extract feature capabilities of the company's product(s).
+
+Output JSON only in this format:
+{
+  "entities": [
+    {
+      "type": "feature",
+      "value": "Feature Name",
+      "properties": {},
+      "evidence": [
+        { "snippet": "supporting text from page" }
+      ]
+    }
+  ]
+}
+
+Rules:
+- Max 5 entities. Max 2 evidence snippets per entity.
+- Omit empty fields. Never infer or write "unknown".
+- Strictly JSON. No markdown fences. No explanations.`
+
+// UseCasePrompt extracts use cases only.
+const UseCasePrompt = `Extract business use cases from the website content.
+
+Output JSON only in this format:
+{
+  "entities": [
+    {
+      "type": "use_case",
+      "value": "Use Case Name / Scenario",
+      "properties": {},
+      "evidence": [
+        { "snippet": "supporting text from page" }
+      ]
+    }
+  ]
+}
+
+Rules:
+- A use case describes why or in what scenario someone uses the product/service.
+- Max 5 entities. Max 2 evidence snippets per entity.
+- Omit empty fields. Never infer or write "unknown".
+- Strictly JSON. No markdown fences. No explanations.`
+
+// ProductUnderstandingPrompt extracts products, features, and use cases together (Option B fallback).
+const ProductUnderstandingPrompt = `Extract products, features, and use cases.
+
+Output JSON only in this format:
+{
+  "entities": [
+    {
+      "type": "product",
+      "value": "Product Name",
+      "properties": {
+        "description": "Short description (max 20 words)"
+      },
+      "evidence": [
+        { "snippet": "supporting text from page" }
       ]
     },
     {
       "type": "feature",
       "value": "Feature Name",
-      "properties": {
-        "description": "What this feature does",
-        "category": "Feature category"
-      },
-      "confidence": 80,
+      "properties": {},
       "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "page type",
-          "snippet": "Exact supporting text",
-          "confidence": 80
-        }
+        { "snippet": "supporting text from page" }
       ]
     },
     {
       "type": "use_case",
-      "value": "Use Case Name",
-      "properties": {
-        "description": "What this use case involves",
-        "problem_solved": "The specific problem this addresses",
-        "workflow": "Brief description of the workflow"
-      },
-      "confidence": 80,
+      "value": "Use Case Name / Scenario",
+      "properties": {},
       "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "page type",
-          "snippet": "Exact supporting text",
-          "confidence": 80
-        }
+        { "snippet": "supporting text from page" }
       ]
-    }
-  ],
-  "relationships": [
-    {
-      "source_value": "Company Name",
-      "source_type": "company",
-      "target_value": "Product Name",
-      "target_type": "product",
-      "rel_type": "OFFERS",
-      "confidence": 90,
-      "evidence": [{"page_url": "URL", "page_type": "type", "snippet": "text", "confidence": 90}]
-    },
-    {
-      "source_value": "Product Name",
-      "source_type": "product",
-      "target_value": "Feature Name",
-      "target_type": "feature",
-      "rel_type": "CONTAINS",
-      "confidence": 85,
-      "evidence": [{"page_url": "URL", "page_type": "type", "snippet": "text", "confidence": 85}]
-    },
-    {
-      "source_value": "Feature Name",
-      "source_type": "feature",
-      "target_value": "Use Case Name",
-      "target_type": "use_case",
-      "rel_type": "SUPPORTS",
-      "confidence": 75,
-      "evidence": [{"page_url": "URL", "page_type": "type", "snippet": "text", "confidence": 75}]
     }
   ]
 }
 
 Rules:
-- A product is independently marketable. A feature is a capability within a product. Use cases describe WHY someone uses the product.
-- Do NOT list products as features.
-- Never invent information not explicitly supported.
-- "unknown" is acceptable; hallucination is forbidden.`
+- Max 5 entities. Max 2 evidence snippets per entity.
+- Omit empty fields. Never infer or write "unknown".
+- Strictly JSON. No markdown fences. No explanations.`
 
 // CustomerUnderstandingPrompt extracts target customers, industries served, and buyer personas.
-const CustomerUnderstandingPrompt = `Objective: Extract target customers, industries served, and buyer personas.
+const CustomerUnderstandingPrompt = `Extract target customer segments, named customers, and buyer personas.
 
-Schema:
+Output JSON only in this format:
 {
   "entities": [
     {
       "type": "customer",
-      "value": "Customer Segment or Named Customer",
+      "value": "Customer Segment / Named Customer",
       "properties": {
-        "segment_type": "industry|company_size|named_customer|use_case_segment",
-        "industry": "Industry name if applicable",
+        "industry": "Industry name",
         "company_size": "smb|mid_market|enterprise|startup",
-        "is_named": "true if named customer, false if segment"
+        "is_named": "true|false"
       },
-      "confidence": 80,
       "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "page type",
-          "snippet": "Exact supporting text",
-          "confidence": 80
-        }
+        { "snippet": "supporting text from page" }
       ]
     },
     {
       "type": "buyer_persona",
-      "value": "Role Title (e.g., CTO, Engineering Manager)",
+      "value": "Role Title (e.g., CTO, VP Engineering)",
       "properties": {
-        "department": "Engineering|Product|Sales|Marketing|Operations|Finance|Security|IT",
-        "seniority": "c_level|vp|director|manager|individual_contributor",
-        "is_buyer": "true if they make purchasing decisions",
-        "is_user": "true if they use the product daily"
+        "is_buyer": "true|false"
       },
-      "confidence": 70,
       "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "page type",
-          "snippet": "Exact supporting text",
-          "confidence": 70
-        }
+        { "snippet": "supporting text from page" }
       ]
-    }
-  ],
-  "relationships": [
-    {
-      "source_value": "Customer Segment",
-      "source_type": "customer",
-      "target_value": "Buyer Persona",
-      "target_type": "buyer_persona",
-      "rel_type": "HAS_BUYER",
-      "confidence": 65,
-      "evidence": [{"page_url": "URL", "page_type": "type", "snippet": "text", "confidence": 65}]
     }
   ]
 }
 
 Rules:
-- REAL CUSTOMERS: Only extract customers/segments that pay for this product (logo walls, case studies, customer quotes). Do not extract showcase templates/examples.
-- BUYER PERSONAS: Must be strictly evidence-backed. Do NOT invent/hallucinate personas. Reject outputs like 'Marketing Manager', 'CEO', 'Founder' unless they are explicitly supported by website evidence. Every persona must contain supporting evidence in the 'evidence' array.
-- "unknown" is acceptable; hallucination is forbidden.`
+- Max 5 entities. Max 2 evidence snippets per entity.
+- Only extract factual customers (e.g. from case studies, logos). Do not infer buyer personas.
+- Omit empty fields. Never infer or write "unknown".
+- Strictly JSON. No markdown fences. No explanations.`
 
 // PricingPrompt extracts pricing information.
-const PricingPrompt = `Objective: Extract pricing model and tier details.
+const PricingPrompt = `Extract pricing model and tier details.
 
-Schema:
+Output JSON only in this format:
 {
   "entities": [
     {
       "type": "pricing",
-      "value": "Pricing Model Name (e.g., Subscription, Usage-Based)",
+      "value": "Tier Name (e.g. Starter, Pro, Enterprise)",
       "properties": {
         "model": "subscription|usage_based|freemium|one_time|contact_sales|free|hybrid",
-        "currency": "USD or other if specified",
-        "tiers": "Comma-separated tier names if found",
-        "starting_price": "Lowest price point if found",
-        "enterprise": "true if enterprise/custom pricing exists"
+        "starting_price": "Price value (e.g. $19)",
+        "enterprise": "true|false"
       },
-      "confidence": 90,
       "evidence": [
-        {
-          "page_url": "URL where found",
-          "page_type": "pricing",
-          "snippet": "Exact pricing text",
-          "confidence": 90
-        }
+        { "snippet": "supporting text from page" }
       ]
     }
-  ],
-  "relationships": []
+  ]
 }
 
 Rules:
-- Extract actual prices only if they are publicly listed. Never guess pricing.
-- If pricing says "Contact Sales" or "Custom", note that.
-- "unknown" is acceptable; hallucination is forbidden.`
+- Return one entity per pricing tier.
+- Max 5 entities. Max 2 evidence snippets per entity.
+- Omit empty fields. Never infer or write "unknown".
+- Strictly JSON. No markdown fences. No explanations.`

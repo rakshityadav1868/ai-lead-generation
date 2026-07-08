@@ -13,7 +13,7 @@ import (
 
 func TestExtractor_BusinessCore(t *testing.T) {
 	mock := llm.NewMockProvider()
-	mock.Responses["business model"] = `{
+	mock.Responses["Extract company identity and business model"] = `{
 		"entities": [
 			{
 				"type": "company",

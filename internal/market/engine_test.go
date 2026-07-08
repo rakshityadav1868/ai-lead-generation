@@ -35,6 +35,10 @@ func (s *stubProvider) Complete(_ context.Context, req llm.CompletionRequest) (*
 	return nil, fmt.Errorf("stub provider: unexpected system prompt: %s", req.SystemPrompt)
 }
 
+func (s *stubProvider) IsRetryable(err error) bool {
+	return false
+}
+
 type mockSearchClient struct {
 	results []search.Result
 	err     error

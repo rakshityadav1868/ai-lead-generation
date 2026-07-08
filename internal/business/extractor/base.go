@@ -24,6 +24,8 @@ type baseExtractor struct {
 	targetTypes     []types.PageType
 	entityType      graph.NodeType
 	skipIfNoTargets bool
+	maxPromptTokens int
+	rules           loader.SectionSelector
 }
 
 // run executes the extraction: selects relevant pages, builds the prompt,
@@ -41,8 +43,13 @@ func (b *baseExtractor) run(ctx context.Context, pages []loader.RankedPage) (*Ex
 	}
 	systemPrompt += "\n\nCRITICAL: Extract only the most prominent, high-value entities and relationships. Limit output to a maximum of 8 entities and 8 relationships to avoid truncation. Focus on high precision and quality."
 
-	// Build user prompt from page content.
-	userPrompt := b.buildUserPrompt(relevant)
+	// Build user prompt using rule-based section selector and token budget allocator.
+	filteredMarkdown, originalInputChars, filteredInputChars, sectionCount := loader.SelectAndBudgetSections(relevant, b.rules, b.maxPromptTokens)
+
+	var sb strings.Builder
+	sb.WriteString("Analyze the following website pages:\n\n")
+	sb.WriteString(filteredMarkdown)
+	userPrompt := sb.String()
 
 	// Call LLM.
 	resp, err := b.provider.Complete(ctx, llm.CompletionRequest{
@@ -65,6 +72,14 @@ func (b *baseExtractor) run(ctx context.Context, pages []loader.RankedPage) (*Ex
 	result := b.convertResult(parsed, resp.Usage)
 	result.TokenUsage.InputChars = len(systemPrompt) + len(userPrompt)
 	result.TokenUsage.PageCount = len(relevant)
+	result.TokenUsage.OriginalInputChars = originalInputChars
+	result.TokenUsage.FilteredInputChars = filteredInputChars
+	result.TokenUsage.SectionCount = sectionCount
+	if originalInputChars > 0 {
+		result.TokenUsage.CompressionRatio = 100.0 * (1.0 - float64(filteredInputChars)/float64(originalInputChars))
+	} else {
+		result.TokenUsage.CompressionRatio = 0.0
+	}
 	return result, nil
 }
 
@@ -197,4 +212,12 @@ func stringifyProperties(props map[string]any) map[string]string {
 
 func (b *baseExtractor) SkipIfNoTargets() bool {
 	return b.skipIfNoTargets
+}
+
+func (b *baseExtractor) MaxPromptTokens() int {
+	return b.maxPromptTokens
+}
+
+func (b *baseExtractor) SelectionRules() loader.SectionSelector {
+	return b.rules
 }

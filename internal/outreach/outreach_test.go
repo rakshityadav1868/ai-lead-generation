@@ -22,6 +22,10 @@ func (f *fakeProvider) Complete(_ context.Context, _ llm.CompletionRequest) (*ll
 	return &llm.CompletionResponse{Content: f.response, Usage: llm.TokenUsage{Model: "fake"}}, nil
 }
 
+func (f *fakeProvider) IsRetryable(err error) bool {
+	return false
+}
+
 func approvedReport(id string) research.ResearchReport {
 	return research.ResearchReport{
 		CompanyID:        id,

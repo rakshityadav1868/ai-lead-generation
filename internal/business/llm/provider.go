@@ -11,14 +11,18 @@ import (
 
 // TokenUsage records consumption metrics for a single LLM call.
 type TokenUsage struct {
-	InputTokens   int           `json:"input_tokens"`
-	OutputTokens  int           `json:"output_tokens"`
-	Model         string        `json:"model"`
-	Latency       time.Duration `json:"latency"`
-	EstimatedCost float64       `json:"estimated_cost"`
-	ExtractorName string        `json:"extractor_name"`
-	InputChars    int           `json:"input_chars"`
-	PageCount     int           `json:"page_count"`
+	InputTokens        int           `json:"input_tokens"`
+	OutputTokens       int           `json:"output_tokens"`
+	Model              string        `json:"model"`
+	Latency            time.Duration `json:"latency"`
+	EstimatedCost      float64       `json:"estimated_cost"`
+	ExtractorName      string        `json:"extractor_name"`
+	InputChars         int           `json:"input_chars"`
+	PageCount          int           `json:"page_count"`
+	OriginalInputChars int           `json:"original_input_chars"`
+	FilteredInputChars int           `json:"filtered_input_chars"`
+	SectionCount       int           `json:"section_count"`
+	CompressionRatio   float64       `json:"compression_ratio"`
 }
 
 // CompletionRequest describes a single LLM completion request.
@@ -44,7 +48,9 @@ type CompletionResponse struct {
 // Provider is the interface that all LLM backends must implement.
 // The engine never calls an LLM directly — it always goes through a Provider.
 type Provider interface {
-	// Complete sends a completion request and returns the response.
-	// Implementations must set Usage.Model and Usage.Latency.
+	// Complete sends a completion request to the provider API.
 	Complete(ctx context.Context, req CompletionRequest) (*CompletionResponse, error)
+
+	// IsRetryable determines whether a completion failure warrants a retry.
+	IsRetryable(err error) bool
 }

@@ -38,6 +38,10 @@ func (f *fakeProvider) Complete(_ context.Context, _ llm.CompletionRequest) (*ll
 	return &llm.CompletionResponse{Content: f.response, Usage: llm.TokenUsage{Model: "fake"}}, nil
 }
 
+func (f *fakeProvider) IsRetryable(err error) bool {
+	return false
+}
+
 const teamPageMarkdown = `## Our Team
 Jane Doe is our CEO and co-founder. She leads the company.
 John Smith, VP Marketing, runs all growth programs.

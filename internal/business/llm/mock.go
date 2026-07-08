@@ -68,3 +68,7 @@ func findSubstring(s, substr string) bool {
 	}
 	return false
 }
+
+func (m *MockProvider) IsRetryable(err error) bool {
+	return false
+}

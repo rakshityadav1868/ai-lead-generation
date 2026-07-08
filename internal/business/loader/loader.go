@@ -3,6 +3,7 @@
 package loader
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/types"
@@ -159,4 +160,164 @@ func FilterPages(pages []RankedPage, targetTypes []types.PageType) []RankedPage 
 		return pages
 	}
 	return result
+}
+
+// MarkdownSection represents a single heading block or preamble section in page markdown.
+type MarkdownSection struct {
+	Heading   string
+	Content   string
+	Level     int
+	Score     int
+	PageIndex int
+	SecIndex  int
+}
+
+// SectionSelector configures rule-based section inclusion and scoring.
+type SectionSelector struct {
+	IncludeHeadings   []string
+	ExcludeHeadings   []string
+	PreferredKeywords []string
+	RequiredKeywords  []string
+}
+
+// ScoreSection scores a single markdown section according to rules.
+// Returns -1 if explicitly excluded or required keywords are missing.
+func (s SectionSelector) ScoreSection(sec MarkdownSection) int {
+	headingLower := strings.ToLower(sec.Heading)
+	contentLower := strings.ToLower(sec.Content)
+
+	for _, excl := range s.ExcludeHeadings {
+		if excl != "" && strings.Contains(headingLower, strings.ToLower(excl)) {
+			return -1
+		}
+	}
+
+	for _, req := range s.RequiredKeywords {
+		if req != "" && !strings.Contains(headingLower, strings.ToLower(req)) && !strings.Contains(contentLower, strings.ToLower(req)) {
+			return -1
+		}
+	}
+
+	score := 0
+	if sec.Level == 0 {
+		score += 5
+	}
+
+	for _, incl := range s.IncludeHeadings {
+		if incl != "" && strings.Contains(headingLower, strings.ToLower(incl)) {
+			score += 20
+		}
+	}
+
+	for _, pref := range s.PreferredKeywords {
+		if pref == "" {
+			continue
+		}
+		prefLower := strings.ToLower(pref)
+		if strings.Contains(headingLower, prefLower) {
+			score += 10
+		}
+		if strings.Contains(contentLower, prefLower) {
+			score += 2
+		}
+	}
+
+	return score
+}
+
+// SelectAndBudgetSections ranks and filters page sections, returning budgeted markdown, original size, filtered size, and matched section count.
+func SelectAndBudgetSections(pages []RankedPage, selector SectionSelector, maxTokens int) (string, int, int, int) {
+	var allSections []MarkdownSection
+	var originalChars int
+
+	for pageIdx, p := range pages {
+		raw := PageContent(&p)
+		originalChars += len(raw)
+
+		lines := strings.Split(raw, "\n")
+		var pageSecs []MarkdownSection
+		var current MarkdownSection
+		secIdx := 0
+
+		for _, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "#") {
+				level := 0
+				for level < len(trimmed) && trimmed[level] == '#' {
+					level++
+				}
+				if current.Content != "" || current.Heading != "" {
+					current.PageIndex = pageIdx
+					current.SecIndex = secIdx
+					pageSecs = append(pageSecs, current)
+					secIdx++
+				}
+				current = MarkdownSection{
+					Heading: trimmed,
+					Content: "",
+					Level:   level,
+				}
+			} else {
+				if current.Content == "" {
+					current.Content = line
+				} else {
+					current.Content += "\n" + line
+				}
+			}
+		}
+		if current.Content != "" || current.Heading != "" {
+			current.PageIndex = pageIdx
+			current.SecIndex = secIdx
+			pageSecs = append(pageSecs, current)
+		}
+
+		for _, s := range pageSecs {
+			score := selector.ScoreSection(s)
+			if score >= 0 {
+				s.Score = score
+				allSections = append(allSections, s)
+			}
+		}
+	}
+
+	// Sort by Score descending.
+	sort.Slice(allSections, func(i, j int) bool {
+		return allSections[i].Score > allSections[j].Score
+	})
+
+	var selected []MarkdownSection
+	currentTokenCount := 0
+
+	for _, sec := range allSections {
+		// Estimate section tokens (4 characters = 1 token).
+		secTokens := (len(sec.Heading) + len(sec.Content)) / 4
+		if len(selected) == 0 || currentTokenCount+secTokens <= maxTokens {
+			selected = append(selected, sec)
+			currentTokenCount += secTokens
+		}
+	}
+
+	// Sort selected back to original position.
+	sort.Slice(selected, func(i, j int) bool {
+		if selected[i].PageIndex != selected[j].PageIndex {
+			return selected[i].PageIndex < selected[j].PageIndex
+		}
+		return selected[i].SecIndex < selected[j].SecIndex
+	})
+
+	var sb strings.Builder
+	for _, sec := range selected {
+		if sec.Heading != "" {
+			sb.WriteString(sec.Heading)
+			sb.WriteString("\n")
+		}
+		if sec.Content != "" {
+			sb.WriteString(sec.Content)
+			sb.WriteString("\n")
+		}
+		sb.WriteString("\n")
+	}
+
+	filteredMd := strings.TrimSpace(sb.String())
+	return filteredMd, originalChars, len(filteredMd), len(selected)
 }

@@ -213,6 +213,10 @@ func (e *errorLLMProvider) Complete(ctx context.Context, req llm.CompletionReque
 	return nil, errors.New("LLM error")
 }
 
+func (e *errorLLMProvider) IsRetryable(err error) bool {
+	return false
+}
+
 type countingLLMProvider struct {
 	responses []string
 	calls     int
@@ -227,4 +231,8 @@ func (c *countingLLMProvider) Complete(ctx context.Context, req llm.CompletionRe
 	}
 	c.calls++
 	return resp, nil
+}
+
+func (c *countingLLMProvider) IsRetryable(err error) bool {
+	return false
 }
