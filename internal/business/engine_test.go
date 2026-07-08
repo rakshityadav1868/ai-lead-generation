@@ -11,8 +11,8 @@ import (
 func TestEngine_FullPipelineIntegration(t *testing.T) {
 	mock := llm.NewMockProvider()
 
-	// Configure mock responses for split extractors.
-	mock.Responses["business model"] = `{
+	// Configure mock responses for split extractors using prompt-specific substrings.
+	mock.Responses["Extract company identity and business model"] = `{
 		"entities": [
 			{"type": "company", "value": "Stripe", "confidence": 95, "evidence": [{"page_url": "https://stripe.com", "page_type": "homepage", "snippet": "Stripe is...", "confidence": 95}]},
 			{"type": "business_model", "value": "SaaS", "properties": {"model_type": "saas"}, "confidence": 80}
@@ -21,25 +21,25 @@ func TestEngine_FullPipelineIntegration(t *testing.T) {
 			{"source_value": "Stripe", "source_type": "company", "target_value": "SaaS", "target_type": "business_model", "rel_type": "USES", "confidence": 75}
 		]
 	}`
-	mock.Responses["product"] = `{
+	mock.Responses["Extract products or services"] = `{
 		"entities": [
 			{"type": "product", "value": "Stripe Payments", "confidence": 90, "evidence": [{"page_url": "https://stripe.com/payments", "page_type": "features", "snippet": "Stripe Payments is...", "confidence": 90}]}
 		],
 		"relationships": []
 	}`
-	mock.Responses["feature"] = `{
+	mock.Responses["Extract feature capabilities"] = `{
 		"entities": [
 			{"type": "feature", "value": "Smart Routing", "confidence": 85}
 		],
 		"relationships": []
 	}`
-	mock.Responses["use_case"] = `{
+	mock.Responses["Extract business use cases"] = `{
 		"entities": [
 			{"type": "use_case", "value": "Global Expansion", "confidence": 80}
 		],
 		"relationships": []
 	}`
-	mock.Responses["target customers, industries served, and buyer personas"] = `{
+	mock.Responses["Extract target customer segments"] = `{
 		"entities": [
 			{"type": "customer", "value": "Ecommerce", "confidence": 85},
 			{"type": "buyer_persona", "value": "CTO", "confidence": 75}
@@ -48,7 +48,7 @@ func TestEngine_FullPipelineIntegration(t *testing.T) {
 			{"source_value": "Ecommerce", "source_type": "customer", "target_value": "CTO", "target_type": "buyer_persona", "rel_type": "HAS_BUYER", "confidence": 65}
 		]
 	}`
-	mock.Responses["pricing model and tier"] = `{
+	mock.Responses["Extract pricing model and tier"] = `{
 		"entities": [
 			{"type": "pricing", "value": "Usage-Based", "properties": {"model": "usage_based"}, "confidence": 90}
 		],
@@ -125,7 +125,7 @@ func TestEngine_ExtractorRecoveryMode(t *testing.T) {
 	mock := llm.NewMockProvider()
 
 	// Only provide business core response; others will fail/return bad JSON.
-	mock.Responses["business model"] = `{
+	mock.Responses["Extract company identity and business model"] = `{
 		"entities": [{"type": "company", "value": "Stripe", "confidence": 95}],
 		"relationships": []
 	}`

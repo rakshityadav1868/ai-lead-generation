@@ -22,6 +22,9 @@ func CalibrateConfidence(
 	// Calibrate entity confidence.
 	for i, e := range calibratedEntities {
 		c := e.Confidence
+		if c == 0 {
+			c = 80
+		}
 
 		evidenceCount := len(e.Evidence)
 		if evidenceCount == 0 {
@@ -45,6 +48,9 @@ func CalibrateConfidence(
 	// Calibrate relationship confidence.
 	for i, r := range calibratedRels {
 		c := r.Confidence
+		if c == 0 {
+			c = 80
+		}
 
 		evidenceCount := len(r.Evidence)
 		if evidenceCount == 0 {

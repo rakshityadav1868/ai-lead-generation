@@ -9,7 +9,7 @@ import "fmt"
 const (
 	// Version is the current prompt template version. It is recorded in
 	// TraceInfo on every extracted entity for reproducibility.
-	Version = "3.0.0"
+	Version = "4.0.0"
 )
 
 // Manager provides access to prompt templates by name and tracks their version.
