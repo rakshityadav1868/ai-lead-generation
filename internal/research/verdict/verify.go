@@ -162,14 +162,26 @@ func CheckContract(
 		})
 	}
 
+	var hardRequiredDimensions = map[research.Dimension]bool{
+		research.DimBusinessModel: true,
+		research.DimIndustry:      true,
+		research.DimScale:         true,
+		research.DimGeography:      true,
+		research.DimIdentity:       true,
+	}
+
 	if len(coverage) > 0 {
 		covered := 0
-		for _, score := range coverage {
-			if score > 0 {
-				covered++
+		totalRequired := 0
+		for dim, score := range coverage {
+			if hardRequiredDimensions[dim] {
+				totalRequired++
+				if score > 0 {
+					covered++
+				}
 			}
 		}
-		if float64(covered)/float64(len(coverage)) < contract.MinCoverage {
+		if totalRequired > 0 && float64(covered)/float64(totalRequired) < contract.MinCoverage {
 			reasons = append(reasons, research.Reason{
 				Code:      "contract_insufficient_coverage",
 				Statement: "Too many required dimensions lack evidence for an approval",

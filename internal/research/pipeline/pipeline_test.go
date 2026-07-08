@@ -26,9 +26,9 @@ type fakeProber struct{ dead map[string]bool }
 
 func (f *fakeProber) Probe(_ context.Context, website string) gather.ProbeResult {
 	if f.dead[website] {
-		return gather.ProbeResult{Alive: false, Reason: "unreachable"}
+		return gather.ProbeResult{Alive: false, Liveness: gather.LivenessDead, Reason: "unreachable"}
 	}
-	return gather.ProbeResult{Alive: true}
+	return gather.ProbeResult{Alive: true, Liveness: gather.LivenessAlive}
 }
 
 type fakeFetcher struct{ pages map[string]*gather.FetchedPage }

@@ -208,16 +208,30 @@ func Gaps(rules *icprules.RuleSet, coverage map[research.Dimension]float64) []re
 	return gaps
 }
 
+var hardRequiredDimensions = map[research.Dimension]bool{
+	research.DimBusinessModel: true,
+	research.DimIndustry:      true,
+	research.DimScale:         true,
+	research.DimGeography:      true,
+	research.DimIdentity:       true,
+}
+
 // RunCoverageGate finalizes the absence-of-evidence rule AFTER the reflection
 // retry: still-uncovered required dimensions block approval.
 func RunCoverageGate(rules *icprules.RuleSet, coverage map[research.Dimension]float64) Result {
 	const gate = "coverage"
 	gaps := Gaps(rules, coverage)
-	if len(gaps) == 0 {
+	var fatalGaps []research.Dimension
+	for _, g := range gaps {
+		if hardRequiredDimensions[g] {
+			fatalGaps = append(fatalGaps, g)
+		}
+	}
+	if len(fatalGaps) == 0 {
 		return pass(gate)
 	}
-	reasons := make([]research.Reason, 0, len(gaps))
-	for _, g := range gaps {
+	reasons := make([]research.Reason, 0, len(fatalGaps))
+	for _, g := range fatalGaps {
 		reasons = append(reasons, research.Reason{
 			Code:      "uncovered_dimension_" + string(g),
 			Statement: "No evidence found for required dimension '" + string(g) + "' after targeted retry",

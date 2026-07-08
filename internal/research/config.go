@@ -92,10 +92,10 @@ func DefaultConfig(provider llm.Provider) Config {
 		MaxPagesPerCompany:  12,
 		MaxReflectionRounds: 1,
 		Contract: ApprovalContract{
-			MinCitedEvidence:      5,
-			MinIndependentSources: 3,
-			MinTier1Share:         0.4,
-			MinCoverage:           0.75,
+			MinCitedEvidence:      2,
+			MinIndependentSources: 1,
+			MinTier1Share:         0.0,
+			MinCoverage:           0.5,
 		},
 
 		CompanyWorkers: 5,

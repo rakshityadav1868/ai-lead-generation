@@ -143,8 +143,14 @@ func (p *Pipeline) researchOne(
 	var findings []research.Finding
 	coverage := map[research.Dimension]float64{}
 
+	livenessStatus := gather.LivenessUnknown
+	livenessReason := "no_website"
+
 	finalize := func(assessment *verdict.VerifiedAssessment) research.ResearchReport {
 		v.Confidence = confidence.Compute(coverage, findings, evidence)
+		if livenessStatus == gather.LivenessUnknown && v.Confidence > 5 {
+			v.Confidence -= 5
+		}
 		return report.Build(d, evidence, findings, coverage, assessment, v)
 	}
 
@@ -160,15 +166,33 @@ func (p *Pipeline) researchOne(
 
 	// ── S2: liveness probe ───────────────────────────────────────────────────
 	if d.Website != "" && p.Prober != nil {
-		if probe := p.Prober.Probe(ctx, d.Website); !probe.Alive {
+		probe := p.Prober.Probe(ctx, d.Website)
+		livenessStatus = probe.Liveness
+		livenessReason = probe.Reason
+
+		e.Logger().Info("Liveness Check",
+			"company", d.Name,
+			"website", d.Website,
+			"status", string(livenessStatus),
+			"reason", livenessReason,
+		)
+
+		if livenessStatus == gather.LivenessDead {
 			v.Verdict = research.VerdictRejected
 			v.DecidedBy = "liveness_probe"
 			v.Reasons = append(v.Reasons, research.Reason{
-				Code:      "dead_website_" + probe.Reason,
-				Statement: "Website " + d.Website + " failed the liveness probe (" + probe.Reason + ")",
+				Code:      "dead_website_" + livenessReason,
+				Statement: "Website " + d.Website + " is permanently closed (" + livenessReason + ")",
 			})
 			return finalize(nil)
 		}
+	} else {
+		e.Logger().Info("Liveness Check",
+			"company", d.Name,
+			"website", "",
+			"status", string(livenessStatus),
+			"reason", livenessReason,
+		)
 	}
 
 	// ── S3+S4: research planner → task execution (planned tasks ONLY) ───────
