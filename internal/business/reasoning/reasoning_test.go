@@ -1,15 +1,10 @@
 package reasoning
 
 import (
-	"context"
 	"strings"
 	"testing"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/extractor"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/business/loader"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/business/prompts"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
@@ -65,26 +60,7 @@ func TestReasoning_Normalizer(t *testing.T) {
 	}
 }
 
-func TestReasoning_Inferrer(t *testing.T) {
-	mock := llm.NewMockProvider()
-	pm := prompts.NewManager()
 
-	entities := []extractor.Entity{
-		{Type: graph.NodeTypeCompany, Value: "Stripe"},
-		{Type: graph.NodeTypeProduct, Value: "Billing"},
-		{Type: graph.NodeTypeIndustry, Value: "FinTech"},
-	}
-
-	inferred, err := InferRelationships(context.Background(), mock, pm, entities, nil, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// Should infer: Stripe offers Billing, and Billing targets FinTech.
-	if len(inferred.Relationships) != 2 {
-		t.Fatalf("expected 2 inferred relationships, got %d", len(inferred.Relationships))
-	}
-}
 
 func TestReasoning_Calibrator(t *testing.T) {
 	entities := []extractor.Entity{
@@ -146,78 +122,4 @@ func TestReasoning_Resolver(t *testing.T) {
 	}
 }
 
-func TestReasoning_Reasoner(t *testing.T) {
-	mock := llm.NewMockProvider()
-	// Config mock response for cross-page reasoning.
-	mock.Responses["cross-page"] = `{
-		"inferred_relationships": [
-			{
-				"source_value": "Stripe",
-				"source_type": "company",
-				"target_value": "Billing",
-				"target_type": "product",
-				"rel_type": "OFFERS",
-				"confidence": 95,
-				"evidence": [{"page_url": "https://stripe.com", "page_type": "homepage", "confidence": 95}]
-			}
-		],
-		"reclassifications": [
-			{
-				"entity_value": "Stripe Billing",
-				"old_type": "integration",
-				"new_type": "product",
-				"confidence": 90,
-				"reasoning": "Actually offered as a product by Stripe"
-			}
-		],
-		"insights": [
-			{
-				"type": "product_strategy",
-				"value": "Usage-based Developer First product",
-				"confidence": 85,
-				"supporting_entities": ["Stripe", "Billing"]
-			}
-		],
-		"contradictions": []
-	}`
 
-	pm := prompts.NewManager()
-
-	entities := []extractor.Entity{
-		{Type: graph.NodeTypeCompany, Value: "Stripe"},
-		{Type: graph.NodeTypeIntegration, Value: "Stripe Billing"}, // misclassified
-	}
-
-	pages := []loader.RankedPage{
-		{
-			Result: types.CrawlResult{
-				URL:      "https://stripe.com",
-				PageType: types.PageTypeHomepage,
-				Markdown: "Stripe Billing handles your subscriptions.",
-			},
-		},
-	}
-
-	res, err := CrossPageReason(context.Background(), mock, pm, entities, nil, pages)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// Stripe Billing should be reclassified to product.
-	productFound := false
-	for _, e := range res.Entities {
-		if e.Value == "Stripe Billing" && e.Type == graph.NodeTypeProduct {
-			productFound = true
-		}
-	}
-	if !productFound {
-		t.Error("expected Stripe Billing to be reclassified to product")
-	}
-
-	if len(res.Relationships) != 1 {
-		t.Fatalf("expected 1 inferred relationship, got %d", len(res.Relationships))
-	}
-	if res.Insights[0].Type != "product_strategy" {
-		t.Errorf("expected insight, got %v", res.Insights[0])
-	}
-}

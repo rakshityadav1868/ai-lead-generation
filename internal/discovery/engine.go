@@ -30,7 +30,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/normalizer"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/planner"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/enrichment"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/quality"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/ratelimit"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
@@ -45,7 +45,7 @@ type Engine struct {
 	companyCollector    *collector.CompanyCollector
 	postCollector       *collector.PostCollector
 	signalExtractor     *extractor.SignalExtractor
-	qualificationEngine *qualification.LeadQualificationEngine
+	enrichEngine        *enrichment.EnrichmentEngine
 	logger              *slog.Logger
 	resume              bool
 	tabPool             *TabPool
@@ -215,7 +215,7 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 		companyCollector:    collector.NewCompanyCollector(nav, cfg.DebugBrowser),
 		postCollector:       collector.NewPostCollector(nav, cfg.DebugBrowser),
 		signalExtractor:     extractor.New(cfg.LLMProvider),
-		qualificationEngine: qualification.New(cfg.LLMProvider),
+		enrichEngine:        enrichment.NewEnrichmentEngine(cfg.LLMProvider, 10*time.Second),
 		logger:              logger,
 		resume:              resume,
 		tabPool:             pool,
@@ -449,21 +449,13 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 
 	fmt.Printf("\nMerge\n\nMerged Companies:\n%d\n\nDuplicate Companies:\n%d\n\n----------------------------------\n", metrics.MergedCompanies, metrics.DuplicateCompanies)
 
-	// 9. Signal Extraction (3 workers)
-	e.logger.Info("Extracting Signals")
-	e.runSignalExtractionWorkers(ctx, mergedCandidates)
+	// 9. Phase 2: Enrichment — concurrent worker pool
+	e.logger.Info("Enriching Candidates (Phase 2)", "companies", len(mergedCandidates))
+	e.runEnrichmentWorkers(ctx, mergedCandidates)
 
-	// 10. Qualification (3 workers)
-	qualStats := &qualificationStats{}
-	e.logger.Info("Qualification")
-	qualified := e.runQualificationWorkers(ctx, mergedCandidates, plan, qualStats)
-	e.metricsTracker.CompaniesQualified = len(qualified)
-
-	fmt.Printf("\nQualification\n\nQualified:\n%d\n\nRejected:\n%d\n\n----------------------------------\n", qualStats.qualified, qualStats.rejected)
-
-	// 11. Graph Validation & Repair
+	// 10. Graph Validation & Repair
 	e.logger.Info("Graph Validation")
-	validCandidates, rejectedCandidates := quality.ValidateCandidates(qualified, quality.DefaultThresholds())
+	validCandidates, rejectedCandidates := quality.ValidateCandidates(mergedCandidates, quality.DefaultThresholds())
 	metrics.InvalidCompanies = len(rejectedCandidates)
 
 	// Build output graph
@@ -492,81 +484,34 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 
 		compID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.LinkedInURL)
 		
-		qScore := quality.QualityScore(c)
-		for _, sig := range c.Signals {
-			if strings.HasPrefix(sig, "[Qualification Score] ") {
-				var val int
-				if _, err := fmt.Sscanf(sig, "[Qualification Score] %d/100", &val); err == nil {
-					qScore = val
-					break
-				}
-			}
-		}
-
-		// Ensure c.FieldProvenance is initialized
-		if c.FieldProvenance == nil {
-			c.FieldProvenance = make(map[string]parser.FieldProvenance)
-		}
-
-		// Ensure every non-empty field has a default provenance entry
-		ensureProvenance := func(fieldName, fieldVal string) {
-			if fieldVal != "" && fieldVal != "unknown" && fieldVal != "n/a" {
-				if _, exists := c.FieldProvenance[fieldName]; !exists {
-					c.FieldProvenance[fieldName] = parser.FieldProvenance{
-						SourceURL:    c.LinkedInURL,
-						SourceDomain: "linkedin.com",
-						Extractor:    "LinkedIn Profile Fallback",
-						Confidence:   90,
-					}
-				}
-			}
-		}
-		ensureProvenance("name", c.Name)
-		ensureProvenance("website", c.Website)
-		ensureProvenance("description", c.Description)
-		ensureProvenance("about", c.About)
-		ensureProvenance("industry", c.Industry)
-		ensureProvenance("employees", c.EmployeeCount)
-		ensureProvenance("followers", c.Followers)
-		ensureProvenance("headquarters", c.Headquarters)
-		ensureProvenance("founded", c.Founded)
-		ensureProvenance("company_type", c.CompanyType)
-		ensureProvenance("location", c.Location)
-		if len(c.Specialities) > 0 {
-			ensureProvenance("specialties", strings.Join(c.Specialities, ","))
-		}
-
-		decisionVal := ""
-		for _, s := range c.Signals {
-			if strings.HasPrefix(s, "[Decision] ") {
-				decisionVal = strings.TrimPrefix(s, "[Decision] ")
-				break
-			}
-		}
-
 		compNode := &graph.Node{
 			ID:            compID,
 			Type:          graph.NodeTypeCandidateCompany,
 			Value:         c.LinkedInURL,
 			CanonicalName: c.Name,
-			Confidence:    qScore,
+			Confidence:    c.ExtractionConfidence,
 			Properties: map[string]string{
-				"name":                c.Name,
-				"linkedin_url":        c.LinkedInURL,
-				"website":             c.Website,
-				"about":               c.About,
-				"description":         c.Description,
-				"industry":            c.Industry,
-				"employee_count":      ternaryStr(c.EmployeeCount != "", c.EmployeeCount, "Unknown"),
-				"followers":           c.Followers,
-				"headquarters":        c.Headquarters,
-				"founded":             c.Founded,
-				"company_type":        c.CompanyType,
-				"specialities":        strings.Join(c.Specialities, ","),
-				"signals":             strings.Join(c.Signals, "|"),
-				"confidence_score":    fmt.Sprintf("%d", qScore),
-				"qualification_score": fmt.Sprintf("%d", qScore),
-				"decision":            decisionVal,
+				"name":                  c.Name,
+				"linkedin_url":          c.LinkedInURL,
+				"website":               c.Website,
+				"about":                 c.About,
+				"description":           c.Description,
+				"industry":              c.Industry,
+				"employee_count":        ternaryStr(c.EmployeeCount != "", c.EmployeeCount, "Unknown"),
+				"followers":             c.Followers,
+				"headquarters":          c.Headquarters,
+				"founded":               c.Founded,
+				"company_type":          c.CompanyType,
+				"specialities":          strings.Join(c.Specialities, ","),
+				"signals":               strings.Join(c.Signals, "|"),
+				"business_model":        c.BusinessModel,
+				"technologies":          strings.Join(c.Technologies, ","),
+				"buying_signals":        strings.Join(c.BuyingSignals, "|"),
+				"products":              strings.Join(c.Products, ","),
+				"services":              strings.Join(c.Services, ","),
+				"liveness":              c.Liveness,
+				"extraction_confidence": fmt.Sprintf("%d", c.ExtractionConfidence),
+				"extraction_timestamp":  c.ExtractionTimestamp,
 			},
 			CreatedAt: time.Now().UTC(),
 			UpdatedAt: time.Now().UTC(),
@@ -848,21 +793,15 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	// Validate candidate nodes before writing discovery-graph.json
 	for _, n := range outputGraph.GetNodesByType(graph.NodeTypeCandidateCompany) {
 		empCount := n.Properties["employee_count"]
-		decisionVal := n.Properties["decision"]
-		qualScore := n.Properties["qualification_score"]
-		confScore := n.Properties["confidence_score"]
 
 		fmt.Printf("\n[RESEARCH CONTRACT VALIDATION]\n"+
 			"Company: %s\n"+
-			"employee_count: %s\n"+
-			"decision: %s\n"+
-			"qualification_score: %s\n"+
-			"confidence: %s\n\n",
-			n.CanonicalName, empCount, decisionVal, qualScore, confScore)
+			"employee_count: %s\n\n",
+			n.CanonicalName, empCount)
 
-		if empCount == "" || decisionVal == "" || qualScore == "" || confScore == "" {
-			return nil, fmt.Errorf("discovery export failed: company %s (%s) is missing required Research fields (employee_count: %q, decision: %q, qualification_score: %q, confidence: %q)",
-				n.CanonicalName, n.ID, empCount, decisionVal, qualScore, confScore)
+		if empCount == "" {
+			return nil, fmt.Errorf("discovery export failed: company %s (%s) is missing required field employee_count",
+				n.CanonicalName, n.ID)
 		}
 	}
 
@@ -1658,206 +1597,48 @@ func (e *Engine) runParserWorkers(companyPages []types.RawPage, pendingEvidences
 	return parsed
 }
 
-func (e *Engine) runSignalExtractionWorkers(ctx context.Context, candidates []merge.CandidateCompany) {
-	concurrency := 5
-	if len(candidates) < concurrency {
-		concurrency = len(candidates)
-	}
-	if concurrency <= 0 {
+// runEnrichmentWorkers enriches all candidates concurrently using a worker pool.
+// The default worker count is 5. Each worker takes one company at a time from
+// the job channel, enriches it in-place (by index), and moves on.
+// Thread safety: each goroutine owns its own slice index — no shared mutation.
+func (e *Engine) runEnrichmentWorkers(ctx context.Context, candidates []merge.CandidateCompany) {
+	const defaultWorkers = 5
+
+	total := len(candidates)
+	if total == 0 {
 		return
 	}
-
-	type job struct {
-		index int
-		comp  *merge.CandidateCompany
+	workers := defaultWorkers
+	if total < workers {
+		workers = total
 	}
-	jobChan := make(chan job, len(candidates))
+
+	type job struct{ index int }
+	jobChan := make(chan job, total)
 	for i := range candidates {
-		jobChan <- job{index: i, comp: &candidates[i]}
+		jobChan <- job{index: i}
 	}
 	close(jobChan)
 
 	var wg sync.WaitGroup
-	for w := 0; w < concurrency; w++ {
+	for w := 0; w < workers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for j := range jobChan {
-				var allTexts []string
-				if j.comp.About != "" {
-					allTexts = append(allTexts, j.comp.About)
-				}
-				if j.comp.Description != "" {
-					allTexts = append(allTexts, j.comp.Description)
-				}
-				for _, pe := range j.comp.PostEvidences {
-					if pe.Text != "" {
-						allTexts = append(allTexts, pe.Text)
-					}
-				}
-				combined := strings.Join(allTexts, "\n\n")
-
-				// Skip LLM call when there is no text to analyze — saves API cost
-				if strings.TrimSpace(combined) == "" {
-					continue
-				}
-
-				ent := parser.CompanyEntity{
-					Name:        j.comp.Name,
-					Website:     j.comp.Website,
-					About:       j.comp.About,
-					Description: combined,
-					Industry:    j.comp.Industry,
-					Employees:   j.comp.EmployeeCount,
-					Specialties: j.comp.Specialities,
-				}
-				sigs, err := e.signalExtractor.ExtractFromCompany(ctx, ent)
-				if err == nil && sigs != nil {
-					addSignals(j.comp, sigs)
-				} else if err != nil {
-					e.logger.Error("Signal extraction failed", "company", j.comp.Name, "error", err)
+				c := &candidates[j.index]
+				e.logger.Info("Enriching company", "name", c.Name, "website", c.Website)
+				if err := e.enrichEngine.Enrich(ctx, c, nil); err != nil {
+					e.logger.Error("Failed to enrich company", "name", c.Name, "error", err)
 				}
 			}
 		}()
 	}
 	wg.Wait()
-}
-
-func (e *Engine) runQualificationWorkers(ctx context.Context, candidates []merge.CandidateCompany, plan *types.PlannerStrategy, stats *qualificationStats) []merge.CandidateCompany {
-	concurrency := 5
-	if len(candidates) < concurrency {
-		concurrency = len(candidates)
-	}
-	if concurrency <= 0 {
-		return nil
-	}
-
-	type job struct {
-		index int
-		comp  merge.CandidateCompany
-	}
-	type result struct {
-		index int
-		comp  merge.CandidateCompany
-	}
-
-	jobChan := make(chan job, len(candidates))
-	for i, c := range candidates {
-		// Pre-dedup: skip companies already evaluated (resolved from post + direct search)
-		stableID := merge.ResolveStableID(c)
-		e.globalSeenMu.Lock()
-		if e.globalSeen[stableID] {
-			e.globalSeenMu.Unlock()
-			continue // already evaluated — skip LLM call
-		}
-		e.globalSeen[stableID] = true
-		e.globalSeenMu.Unlock()
-		jobChan <- job{index: i, comp: c}
-	}
-	close(jobChan)
-
-	resultsChan := make(chan result, len(candidates))
-	var wg sync.WaitGroup
-
-	for w := 0; w < concurrency; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range jobChan {
-				c := j.comp
-
-				var evs []qualification.Evidence
-				for _, ev := range c.Evidences {
-					evs = append(evs, qualification.Evidence{
-						PageURL:    ev.PageURL,
-						PageType:   ev.PageType,
-						Snippet:    ev.Snippet,
-						Confidence: ev.Confidence,
-					})
-				}
-				for _, postEv := range c.PostEvidences {
-					evs = append(evs, qualification.Evidence{
-						PageURL:    postEv.URL,
-						PageType:   "post",
-						Snippet:    postEv.Text,
-						Confidence: 70,
-					})
-				}
-
-				qInput := qualification.QualificationInput{
-					BusinessDescription: plan.VendorSummary,
-					ICP:                 plan.CustomerUnderstanding,
-					Company: qualification.CompanySummary{
-						Name:        c.Name,
-						LinkedInURL: c.LinkedInURL,
-						Website:     c.Website,
-						About:       c.About,
-						Description: c.Description,
-						Industry:    c.Industry,
-						Employees:   c.EmployeeCount,
-						Location:    c.Location,
-						Specialties: c.Specialities,
-					},
-					Evidence: evs,
-				}
-
-				decision, pErr := e.qualificationEngine.EvaluateCompany(ctx, qInput)
-				if pErr != nil {
-					e.logger.Error("qualification_evaluation_failed", "company", c.Name, "error", pErr)
-					decision = &qualification.QualificationResult{
-						Decision:           qualification.LowPriority,
-						Confidence:         50,
-						QualificationScore: 40,
-						Reasoning:          "Qualification evaluation failed.",
-						NeedsHumanReview:   true,
-					}
-				}
-
-				c.Signals = append(c.Signals, fmt.Sprintf("[Qualification Score] %d/100", decision.QualificationScore))
-				c.Signals = append(c.Signals, fmt.Sprintf("[Confidence] %d/100", decision.Confidence))
-				c.Signals = append(c.Signals, fmt.Sprintf("[Decision] %s", decision.Decision))
-				if len(decision.BuyingSignals) > 0 {
-					c.Signals = append(c.Signals, fmt.Sprintf("[Buying Signals] %s", strings.Join(decision.BuyingSignals, ", ")))
-				}
-				if len(decision.NegativeSignals) > 0 {
-					c.Signals = append(c.Signals, fmt.Sprintf("[Negative Signals] %s", strings.Join(decision.NegativeSignals, ", ")))
-				}
-				c.Signals = append(c.Signals, fmt.Sprintf("[Reasoning] %s", decision.Reasoning))
-				c.Signals = append(c.Signals, fmt.Sprintf("[Needs Human Review] %v", decision.NeedsHumanReview))
-
-				stats.mu.Lock()
-				if decision.Decision == qualification.LowPriority || decision.Decision == qualification.Reject {
-					stats.rejected++
-				} else {
-					stats.qualified++
-				}
-				stats.mu.Unlock()
-
-				if c.ID == "" {
-					c.ID = merge.ResolveStableID(c)
-				}
-
-				resultsChan <- result{index: j.index, comp: c}
-			}
-		}()
-	}
-
-	wg.Wait()
-	close(resultsChan)
-
-	resMap := make(map[int]merge.CandidateCompany)
-	for r := range resultsChan {
-		resMap[r.index] = r.comp
-	}
-
-	var sorted []merge.CandidateCompany
-	for i := 0; i < len(candidates); i++ {
-		sorted = append(sorted, resMap[i])
-	}
-	return sorted
 }
 
 func (e *Engine) parseAndMerge(ctx context.Context, rawPages []types.RawPage) []merge.CandidateCompany {
+
 	var companyPages []types.RawPage
 	pendingEvidencesMap := make(map[string][]types.PostEvidence)
 

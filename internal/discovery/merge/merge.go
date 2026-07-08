@@ -107,6 +107,16 @@ type CandidateCompany struct {
 
 	EvidenceIDs   []string `json:"evidence_ids,omitempty"`
 	Relationships []string `json:"relationships,omitempty"`
+
+	// Enriched company profile schema fields
+	BusinessModel       string   `json:"business_model,omitempty"`
+	Technologies        []string `json:"technologies,omitempty"`
+	BuyingSignals       []string `json:"buying_signals,omitempty"`
+	Products            []string `json:"products,omitempty"`
+	Services            []string `json:"services,omitempty"`
+	Liveness            string   `json:"liveness,omitempty"`
+	ExtractionConfidence int     `json:"extraction_confidence,omitempty"`
+	ExtractionTimestamp string   `json:"extraction_timestamp,omitempty"`
 }
 
 func Merge(companies []CandidateCompany) []CandidateCompany {

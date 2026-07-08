@@ -30,6 +30,7 @@ func DefaultAnalyzers() []Analyzer {
 		customerAnalyzer{},
 		identityAnalyzer{},
 		stalenessAnalyzer{},
+		industryAnalyzer{},
 	}
 }
 
@@ -134,20 +135,20 @@ func (a geographyAnalyzer) Analyze(d research.CompanyDossier, rules *icprules.Ru
 		return nil
 	}
 	var findings []research.Finding
-	// Block keywords found in evidence refute geography.
 	if hits := evidenceMatching(ev, rules.Geographies.Block...); len(hits) > 0 {
 		findings = append(findings, newFinding(a.Name(), research.DimGeography, research.PolarityRefutes,
 			"Evidence places the company in an excluded geography", ids(hits)...))
 	}
-	if hits := evidenceMatching(ev, rules.Geographies.Allow...); len(hits) > 0 {
-		findings = append(findings, newFinding(a.Name(), research.DimGeography, research.PolaritySupports,
-			"Evidence corroborates an ICP geography", ids(hits)...))
-	}
-	// Dossier location matching allowed geography also counts (metadata-level).
-	if d.Location != "" {
-		if _, hit := icprules.MatchKeywords(d.Location, rules.Geographies.Allow); hit {
+	if len(rules.Geographies.Allow) > 0 {
+		if hits := evidenceMatching(ev, rules.Geographies.Allow...); len(hits) > 0 {
 			findings = append(findings, newFinding(a.Name(), research.DimGeography, research.PolaritySupports,
-				"Discovery metadata location matches ICP geography: "+d.Location))
+				"Evidence corroborates an ICP geography", ids(hits)...))
+		}
+		if d.Location != "" {
+			if _, hit := icprules.MatchKeywords(d.Location, rules.Geographies.Allow); hit {
+				findings = append(findings, newFinding(a.Name(), research.DimGeography, research.PolaritySupports,
+					"Discovery metadata location matches ICP geography: "+d.Location))
+			}
 		}
 	}
 	return findings
@@ -182,16 +183,66 @@ func (a businessModelAnalyzer) Analyze(d research.CompanyDossier, rules *icprule
 			findings = append(findings, newFinding(a.Name(), research.DimBusinessModel, research.PolarityRefutes,
 				"Evidence indicates an excluded business model", ids(hits)...))
 		}
-		if hits := evidenceMatching(ev, rules.BusinessModels.Allow...); len(hits) > 0 {
-			findings = append(findings, newFinding(a.Name(), research.DimBusinessModel, research.PolaritySupports,
-				"Evidence corroborates ICP business model", ids(hits)...))
+		if len(rules.BusinessModels.Allow) > 0 {
+			if hits := evidenceMatching(ev, rules.BusinessModels.Allow...); len(hits) > 0 {
+				findings = append(findings, newFinding(a.Name(), research.DimBusinessModel, research.PolaritySupports,
+					"Evidence corroborates ICP business model", ids(hits)...))
+			}
+
+			// Match against rich candidate metadata block
+			text := strings.Join([]string{
+				d.Name,
+				d.CompanyType,
+				d.Industry,
+				d.About,
+				d.Description,
+				strings.Join(d.Specialities, " "),
+			}, " ")
+			if _, hit := icprules.MatchKeywords(text, rules.BusinessModels.Allow); hit {
+				findings = append(findings, newFinding(a.Name(), research.DimBusinessModel, research.PolaritySupports,
+					"Discovery metadata matches ICP business model constraints"))
+			}
 		}
 	}
-	// Agency/portfolio heuristic: "our clients" + "services" language on own site.
 	agencyHits := evidenceMatching(filterTier1(ev), "our clients include", "portfolio of clients", "agency services", "full-service agency", "consulting services")
 	if len(agencyHits) > 0 {
 		findings = append(findings, newFinding(a.Name(), research.DimBusinessModel, research.PolarityRefutes,
 			"Agency/consultancy language detected on official site", ids(agencyHits)...))
+	}
+	return findings
+}
+
+type industryAnalyzer struct{}
+
+func (industryAnalyzer) Name() string { return "industry" }
+func (a industryAnalyzer) Analyze(d research.CompanyDossier, rules *icprules.RuleSet, ev []research.EvidenceRecord) []research.Finding {
+	if rules == nil {
+		return nil
+	}
+	var findings []research.Finding
+	if hits := evidenceMatching(ev, rules.Industries.Block...); len(hits) > 0 {
+		findings = append(findings, newFinding(a.Name(), research.DimIndustry, research.PolarityRefutes,
+			"Evidence matches excluded industry keyword", ids(hits)...))
+	}
+	if len(rules.Industries.Allow) > 0 {
+		if hits := evidenceMatching(ev, rules.Industries.Allow...); len(hits) > 0 {
+			findings = append(findings, newFinding(a.Name(), research.DimIndustry, research.PolaritySupports,
+				"Evidence corroborates ICP industry", ids(hits)...))
+		}
+
+		// Match against rich candidate metadata block
+		text := strings.Join([]string{
+			d.Name,
+			d.CompanyType,
+			d.Industry,
+			d.About,
+			d.Description,
+			strings.Join(d.Specialities, " "),
+		}, " ")
+		if _, hit := icprules.MatchKeywords(text, rules.Industries.Allow); hit {
+			findings = append(findings, newFinding(a.Name(), research.DimIndustry, research.PolaritySupports,
+				"Discovery metadata matches ICP industry constraints"))
+		}
 	}
 	return findings
 }

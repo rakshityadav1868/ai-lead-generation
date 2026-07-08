@@ -3,6 +3,8 @@
 package loader
 
 import (
+	"strings"
+
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/types"
 )
 
@@ -15,6 +17,8 @@ type RankedPage struct {
 	Rank int
 	// EstimatedTokens is the approximate token count of the markdown content.
 	EstimatedTokens int
+	// CachedCleanedMarkdown stores the cleaned page content to avoid repeated cleanups.
+	CachedCleanedMarkdown string
 }
 
 // Load filters and sorts crawled pages from a CrawlSession. It removes failed
@@ -44,8 +48,115 @@ func Load(session *types.CrawlSession) []RankedPage {
 // PageContent returns the best available text content for a page, preferring
 // Markdown over CleanedHTML.
 func PageContent(page *RankedPage) string {
-	if page.Result.Markdown != "" {
-		return page.Result.Markdown
+	if page.CachedCleanedMarkdown != "" {
+		return page.CachedCleanedMarkdown
 	}
-	return page.Result.CleanedHTML
+	var raw string
+	if page.Result.Markdown != "" {
+		raw = page.Result.Markdown
+	} else {
+		raw = page.Result.CleanedHTML
+	}
+	page.CachedCleanedMarkdown = cleanMarkdown(raw)
+	return page.CachedCleanedMarkdown
+}
+
+func cleanMarkdown(md string) string {
+	lines := strings.Split(md, "\n")
+	var cleaned []string
+
+	seenLines := make(map[string]bool)
+	tableRowCount := 0
+	inTable := false
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			cleaned = append(cleaned, "")
+			continue
+		}
+
+		// 1. Skip duplicate lines/paragraphs to avoid duplicate content (only for long lines)
+		if len(trimmed) > 15 {
+			lower := strings.ToLower(trimmed)
+			if seenLines[lower] {
+				continue
+			}
+			seenLines[lower] = true
+		}
+
+		// 2. Filter cookie banners / consent popups & copyright footers
+		lowerTrimmed := strings.ToLower(trimmed)
+		if strings.Contains(lowerTrimmed, "cookie policy") ||
+			strings.Contains(lowerTrimmed, "we use cookies") ||
+			strings.Contains(lowerTrimmed, "accept cookies") ||
+			strings.Contains(lowerTrimmed, "privacy preference center") ||
+			strings.Contains(lowerTrimmed, "consent settings") ||
+			strings.Contains(lowerTrimmed, "all rights reserved") ||
+			strings.Contains(lowerTrimmed, "copyright ©") {
+			continue
+		}
+
+		// 3. Skip header/footer navigation lists.
+		// A line containing 4+ links is usually a menu/footer navigation.
+		if strings.Count(trimmed, "](") >= 4 {
+			continue
+		}
+
+		// 4. Trim long tables
+		if strings.Count(trimmed, "|") >= 3 {
+			if !inTable {
+				inTable = true
+				tableRowCount = 0
+			}
+			tableRowCount++
+			if tableRowCount > 8 {
+				continue
+			}
+		} else {
+			inTable = false
+		}
+
+		cleaned = append(cleaned, line)
+	}
+
+	result := strings.Join(cleaned, "\n")
+	for strings.Contains(result, "\n\n\n") {
+		result = strings.ReplaceAll(result, "\n\n\n", "\n\n")
+	}
+
+	return strings.TrimSpace(result)
+}
+
+// FilterPages filters RankedPages by target PageTypes.
+// If no pages match the targetTypes, it falls back to pages containing the homepage.
+// If no homepage is present, it falls back to the original list of pages (highest-ranked).
+func FilterPages(pages []RankedPage, targetTypes []types.PageType) []RankedPage {
+	if len(targetTypes) == 0 {
+		return pages
+	}
+	targetSet := make(map[types.PageType]bool, len(targetTypes))
+	for _, t := range targetTypes {
+		targetSet[t] = true
+	}
+	var result []RankedPage
+	for _, p := range pages {
+		if targetSet[p.Result.PageType] {
+			result = append(result, p)
+		}
+	}
+	// Fallback 1: Homepage
+	if len(result) == 0 {
+		for _, p := range pages {
+			if p.Result.PageType == types.PageTypeHomepage {
+				result = append(result, p)
+				break
+			}
+		}
+	}
+	// Fallback 2: highest-ranked pages (if result is still empty, return all input pages)
+	if len(result) == 0 {
+		return pages
+	}
+	return result
 }

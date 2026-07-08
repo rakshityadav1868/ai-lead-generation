@@ -11,9 +11,9 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
-func TestExtractor_Identity(t *testing.T) {
+func TestExtractor_BusinessCore(t *testing.T) {
 	mock := llm.NewMockProvider()
-	mock.Responses["identity"] = `{
+	mock.Responses["business model"] = `{
 		"entities": [
 			{
 				"type": "company",
@@ -36,7 +36,7 @@ func TestExtractor_Identity(t *testing.T) {
 	}`
 
 	pm := prompts.NewManager()
-	ext := NewIdentityExtractor(mock, pm)
+	ext := NewBusinessCoreExtractor(mock, pm)
 
 	pages := []loader.RankedPage{
 		{

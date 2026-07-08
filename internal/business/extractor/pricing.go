@@ -10,8 +10,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
-// PricingExtractor extracts pricing model, tiers, and price points from
-// the pricing page.
+// PricingExtractor extracts pricing model, tiers, and price points from the pricing page.
 type PricingExtractor struct {
 	base baseExtractor
 }
@@ -25,14 +24,18 @@ func NewPricingExtractor(provider llm.Provider, pm *prompts.Manager) *PricingExt
 			promptName:    "pricing",
 			targetTypes: []types.PageType{
 				types.PageTypePricing,
-				types.PageTypeHomepage,
 			},
-			entityType: graph.NodeTypePricing,
+			entityType:      graph.NodeTypePricing,
+			skipIfNoTargets: true,
 		},
 	}
 }
 
 func (e *PricingExtractor) Name() string { return e.base.name }
+
+func (e *PricingExtractor) TargetPageTypes() []types.PageType { return e.base.targetTypes }
+
+func (e *PricingExtractor) SkipIfNoTargets() bool { return e.base.skipIfNoTargets }
 
 func (e *PricingExtractor) Extract(ctx context.Context, pages []loader.RankedPage) (*ExtractionResult, error) {
 	return e.base.run(ctx, pages)

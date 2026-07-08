@@ -49,7 +49,7 @@ func NewPipeline(provider llm.Provider, pm *prompts.Manager) *Pipeline {
 	}
 }
 
-// Run executes all reasoning passes in sequence on the merged extraction results.
+// Run executes the deterministic reasoning stages: Normalization, Confidence Calibration, and Entity Resolution.
 func (p *Pipeline) Run(
 	ctx context.Context,
 	extractions map[string]*extractor.ExtractionResult,
@@ -67,46 +67,21 @@ func (p *Pipeline) Run(
 	normalizedRels := merged.relationships
 	durations["normalization"] = time.Since(start)
 
-	// Pass 2: Relationship Inference.
+	// Pass 2: Confidence Calibration.
 	start = time.Now()
-	inferred, err := InferRelationships(ctx, p.provider, p.promptManager, normalized, normalizedRels, pages)
-	if err != nil {
-		// Non-fatal: continue with existing relationships.
-		inferred = &InferenceResult{
-			Relationships: normalizedRels,
-		}
-	}
-	durations["inference"] = time.Since(start)
-
-	// Pass 3: Cross-Page Reasoning.
-	start = time.Now()
-	reasoned, err := CrossPageReason(ctx, p.provider, p.promptManager, normalized, inferred.Relationships, pages)
-	if err != nil {
-		// Non-fatal: continue with current state.
-		reasoned = &CrossPageResult{
-			Entities:      normalized,
-			Relationships: inferred.Relationships,
-		}
-	}
-	durations["cross_page_reasoning"] = time.Since(start)
-
-	// Pass 4: Confidence Calibration.
-	start = time.Now()
-	calibrated := CalibrateConfidence(reasoned.Entities, reasoned.Relationships)
+	calibrated := CalibrateConfidence(normalized, normalizedRels)
 	durations["calibration"] = time.Since(start)
 
-	// Pass 5: Entity Resolution.
+	// Pass 3: Entity Resolution (Deduplication and Conflict Resolution).
 	start = time.Now()
 	resolved := ResolveEntities(calibrated.Entities, calibrated.Relationships)
 	durations["resolution"] = time.Since(start)
 
 	return &ReasoningResult{
-		Entities:       resolved.Entities,
-		Relationships:  resolved.Relationships,
-		Insights:       reasoned.Insights,
-		Contradictions: reasoned.Contradictions,
-		PassDurations:  durations,
-		TotalDuration:  time.Since(pipelineStart),
+		Entities:      resolved.Entities,
+		Relationships: resolved.Relationships,
+		PassDurations: durations,
+		TotalDuration: time.Since(pipelineStart),
 	}, nil
 }
 
@@ -133,20 +108,6 @@ func mergeExtractions(extractions map[string]*extractor.ExtractionResult) merged
 		entities:      entities,
 		relationships: relationships,
 	}
-}
-
-// InferenceResult holds the output of the relationship inference pass.
-type InferenceResult struct {
-	Relationships  []extractor.RawRelationship
-	Reclassifications []llm.Reclassification
-}
-
-// CrossPageResult holds the output of the cross-page reasoning pass.
-type CrossPageResult struct {
-	Entities       []extractor.Entity
-	Relationships  []extractor.RawRelationship
-	Insights       []llm.Insight
-	Contradictions []llm.Contradiction
 }
 
 // CalibrationResult holds the output of the confidence calibration pass.

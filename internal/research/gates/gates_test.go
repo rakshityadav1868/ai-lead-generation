@@ -11,8 +11,8 @@ func fixtureRules() *icprules.RuleSet {
 	return &icprules.RuleSet{
 		EmployeeRanges: []icprules.IntRange{{Min: 11, Max: 500}},
 		Geographies:    icprules.AllowBlock{Allow: []string{"united states", "canada"}},
-		Industries:     icprules.AllowBlock{Block: []string{"education"}},
-		BusinessModels: icprules.AllowBlock{Block: []string{"agency", "consultancy"}},
+		Industries:     icprules.AllowBlock{Allow: []string{"software"}, Block: []string{"education"}},
+		BusinessModels: icprules.AllowBlock{Allow: []string{"saas"}, Block: []string{"agency", "consultancy"}},
 		NegativeKeywords:   []string{"staffing firm"},
 		RequiredDimensions: []string{"identity", "scale", "business_model", "technology"},
 	}
