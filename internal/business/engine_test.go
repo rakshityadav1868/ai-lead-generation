@@ -11,7 +11,7 @@ import (
 func TestEngine_FullPipelineIntegration(t *testing.T) {
 	mock := llm.NewMockProvider()
 
-	// Configure mock responses for merged extractors.
+	// Configure mock responses for split extractors.
 	mock.Responses["business model"] = `{
 		"entities": [
 			{"type": "company", "value": "Stripe", "confidence": 95, "evidence": [{"page_url": "https://stripe.com", "page_type": "homepage", "snippet": "Stripe is...", "confidence": 95}]},
@@ -21,17 +21,23 @@ func TestEngine_FullPipelineIntegration(t *testing.T) {
 			{"source_value": "Stripe", "source_type": "company", "target_value": "SaaS", "target_type": "business_model", "rel_type": "USES", "confidence": 75}
 		]
 	}`
-	mock.Responses["products, features, and use cases"] = `{
+	mock.Responses["product"] = `{
 		"entities": [
-			{"type": "product", "value": "Stripe Payments", "confidence": 90, "evidence": [{"page_url": "https://stripe.com/payments", "page_type": "features", "snippet": "Stripe Payments is...", "confidence": 90}]},
-			{"type": "feature", "value": "Smart Routing", "confidence": 85},
+			{"type": "product", "value": "Stripe Payments", "confidence": 90, "evidence": [{"page_url": "https://stripe.com/payments", "page_type": "features", "snippet": "Stripe Payments is...", "confidence": 90}]}
+		],
+		"relationships": []
+	}`
+	mock.Responses["feature"] = `{
+		"entities": [
+			{"type": "feature", "value": "Smart Routing", "confidence": 85}
+		],
+		"relationships": []
+	}`
+	mock.Responses["use_case"] = `{
+		"entities": [
 			{"type": "use_case", "value": "Global Expansion", "confidence": 80}
 		],
-		"relationships": [
-			{"source_value": "Stripe", "source_type": "company", "target_value": "Stripe Payments", "target_type": "product", "rel_type": "OFFERS", "confidence": 90},
-			{"source_value": "Stripe Payments", "source_type": "product", "target_value": "Smart Routing", "target_type": "feature", "rel_type": "CONTAINS", "confidence": 85},
-			{"source_value": "Smart Routing", "source_type": "feature", "target_value": "Global Expansion", "target_type": "use_case", "rel_type": "SUPPORTS", "confidence": 75}
-		]
+		"relationships": []
 	}`
 	mock.Responses["target customers, industries served, and buyer personas"] = `{
 		"entities": [

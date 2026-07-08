@@ -100,28 +100,7 @@ func (rp *retryProvider) shouldRetry(err error) bool {
 	if err == nil {
 		return false
 	}
-	errMsg := err.Error()
-
-	// Timeout errors.
-	if rp.cfg.RetryOnTimeout {
-		if ctx_err_match(errMsg, "deadline exceeded") || ctx_err_match(errMsg, "timeout") {
-			return true
-		}
-	}
-
-	// Malformed output errors (from the parser layer).
-	if rp.cfg.RetryOnMalformed {
-		if ctx_err_match(errMsg, "malformed") || ctx_err_match(errMsg, "invalid JSON") || ctx_err_match(errMsg, "unmarshal") {
-			return true
-		}
-	}
-
-	// Rate limit / Quota exceeded errors — always retried with longer backoff.
-	if isRateLimitError(err) {
-		return true
-	}
-
-	return false
+	return rp.inner.IsRetryable(err)
 }
 
 // isRateLimitError reports whether the error is a rate-limit or quota error.
@@ -144,4 +123,8 @@ func ctx_err_match(errMsg, substr string) bool {
 		}
 	}
 	return false
+}
+
+func (rp *retryProvider) IsRetryable(err error) bool {
+	return rp.inner.IsRetryable(err)
 }

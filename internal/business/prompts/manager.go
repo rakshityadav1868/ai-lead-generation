@@ -9,7 +9,7 @@ import "fmt"
 const (
 	// Version is the current prompt template version. It is recorded in
 	// TraceInfo on every extracted entity for reproducibility.
-	Version = "2.0.0"
+	Version = "3.0.0"
 )
 
 // Manager provides access to prompt templates by name and tracks their version.
@@ -25,6 +25,9 @@ func NewManager() *Manager {
 		templates: make(map[string]string),
 	}
 	m.templates["business_core"] = BusinessCorePrompt
+	m.templates["product"] = ProductPrompt
+	m.templates["feature"] = FeaturePrompt
+	m.templates["use_case"] = UseCasePrompt
 	m.templates["product_understanding"] = ProductUnderstandingPrompt
 	m.templates["customer_understanding"] = CustomerUnderstandingPrompt
 	m.templates["pricing"] = PricingPrompt

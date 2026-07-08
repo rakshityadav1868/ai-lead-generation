@@ -96,13 +96,17 @@ func (ct *CostTracker) PerExtractor() map[string]TokenUsage {
 
 // ExtractorPerf records performance metrics for a single extractor execution.
 type ExtractorPerf struct {
-	Name             string        `json:"name"`
-	Duration         time.Duration `json:"duration"`
-	PageCount        int           `json:"page_count"`
-	PromptTokens     int           `json:"prompt_tokens"`
-	CompletionTokens int           `json:"completion_tokens"`
-	TotalTokens      int           `json:"total_tokens"`
-	InputChars       int           `json:"input_chars"`
+	Name               string        `json:"name"`
+	Duration           time.Duration `json:"duration"`
+	PageCount          int           `json:"page_count"`
+	PromptTokens       int           `json:"prompt_tokens"`
+	CompletionTokens   int           `json:"completion_tokens"`
+	TotalTokens        int           `json:"total_tokens"`
+	InputChars         int           `json:"input_chars"`
+	OriginalInputChars int           `json:"original_input_chars"`
+	FilteredInputChars int           `json:"filtered_input_chars"`
+	SectionCount       int           `json:"section_count"`
+	CompressionRatio   float64       `json:"compression_ratio"`
 }
 
 // PipelineMetrics tracks observable metrics across the pipeline.

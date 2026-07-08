@@ -39,7 +39,9 @@ func NewEngine(cfg Config) Engine {
 	// BusinessProfile — no market inference, competitive, or technology analysis.
 	extractors := []extractor.Extractor{
 		extractor.NewBusinessCoreExtractor(providerWithRetry, pm),
-		extractor.NewProductUnderstandingExtractor(providerWithRetry, pm),
+		extractor.NewProductExtractor(providerWithRetry, pm),
+		extractor.NewFeatureExtractor(providerWithRetry, pm),
+		extractor.NewUseCaseExtractor(providerWithRetry, pm),
 		extractor.NewCustomerUnderstandingExtractor(providerWithRetry, pm),
 		extractor.NewPricingExtractor(providerWithRetry, pm),
 	}
@@ -75,7 +77,9 @@ func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSes
 	}
 
 	// 3. Run extractors.
+	extractorStart := time.Now()
 	extractorResults, err := e.runExtractors(ctx, rankedPages, bContext)
+	extractorDuration := time.Since(extractorStart)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +108,7 @@ func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSes
 	)
 
 	// Print performance profiling summary sorted from slowest stage to fastest.
-	printPerformanceSummary(session.Stats.Duration, bContext.Metrics)
+	printPerformanceSummary(session.Stats.Duration, extractorDuration, bContext.Metrics)
 
 	return profile, nil
 }
@@ -213,13 +217,17 @@ func (e *engineImpl) runExtractors(ctx context.Context, rankedPages []loader.Ran
 
 			// Record detailed performance profiling metrics.
 			perf := bctx.ExtractorPerf{
-				Name:             ext.Name(),
-				Duration:         extractorDuration,
-				PageCount:        res.TokenUsage.PageCount,
-				PromptTokens:     res.TokenUsage.InputTokens,
-				CompletionTokens: res.TokenUsage.OutputTokens,
-				TotalTokens:      res.TokenUsage.InputTokens + res.TokenUsage.OutputTokens,
-				InputChars:       res.TokenUsage.InputChars,
+				Name:               ext.Name(),
+				Duration:           extractorDuration,
+				PageCount:          res.TokenUsage.PageCount,
+				PromptTokens:       res.TokenUsage.InputTokens,
+				CompletionTokens:   res.TokenUsage.OutputTokens,
+				TotalTokens:        res.TokenUsage.InputTokens + res.TokenUsage.OutputTokens,
+				InputChars:         res.TokenUsage.InputChars,
+				OriginalInputChars: res.TokenUsage.OriginalInputChars,
+				FilteredInputChars: res.TokenUsage.FilteredInputChars,
+				SectionCount:       res.TokenUsage.SectionCount,
+				CompressionRatio:   res.TokenUsage.CompressionRatio,
 			}
 			bContext.Metrics.RecordExtractorPerf(perf)
 
@@ -258,63 +266,35 @@ func hasTargetPage(pages []loader.RankedPage, targets []crawlertypes.PageType) b
 	return false
 }
 
-type StagePerf struct {
-	Name     string
-	Duration time.Duration
-	Details  string
-}
-
-func printPerformanceSummary(crawlerDur time.Duration, m *bctx.PipelineMetrics) {
-	var stages []StagePerf
-
-	// 1. Crawler
-	stages = append(stages, StagePerf{
-		Name:     "Crawler",
-		Duration: crawlerDur,
-	})
-
-	// 2. Loader
-	stages = append(stages, StagePerf{
-		Name:     "Loader",
-		Duration: m.LoaderDuration,
-	})
-
-	// 3. Extractors
-	for _, p := range m.GetExtractorPerfs() {
-		stages = append(stages, StagePerf{
-			Name:     fmt.Sprintf("Extractor (%s)", p.Name),
-			Duration: p.Duration,
-			Details:  fmt.Sprintf("[%d pages, %d prompt tokens, %d completion tokens, %d total tokens, %d input chars]", p.PageCount, p.PromptTokens, p.CompletionTokens, p.TotalTokens, p.InputChars),
-		})
-	}
-
-	// 4. Reasoning
-	stages = append(stages, StagePerf{
-		Name:     "Reasoning",
-		Duration: m.ReasoningDuration,
-	})
-
-	// 5. Projection
-	stages = append(stages, StagePerf{
-		Name:     "Projection",
-		Duration: m.ProjectionDuration,
-	})
-
-	// Sort from slowest to fastest
-	sort.Slice(stages, func(i, j int) bool {
-		return stages[i].Duration > stages[j].Duration
+func printPerformanceSummary(crawlerDur time.Duration, extractionDur time.Duration, m *bctx.PipelineMetrics) {
+	// Sort extractors from slowest to fastest.
+	extractorPerfs := m.GetExtractorPerfs()
+	sort.Slice(extractorPerfs, func(i, j int) bool {
+		return extractorPerfs[i].Duration > extractorPerfs[j].Duration
 	})
 
 	div := "──────────────────────────────────────────────────────"
 	fmt.Printf("\n%s\n", div)
-	fmt.Printf("  Performance Profiling Summary (Slowest to Fastest)\n")
+	fmt.Printf("  Performance Diagnostics per Extractor (Slowest to Fastest)\n")
 	fmt.Printf("%s\n", div)
-	for i, s := range stages {
-		detailsStr := ""
-		if s.Details != "" {
-			detailsStr = " " + s.Details
-		}
-		fmt.Printf("  %d. %s: %.3fs%s\n", i+1, s.Name, s.Duration.Seconds(), detailsStr)
+	for i, p := range extractorPerfs {
+		fmt.Printf("  %d. Extractor (%s): %.3fs\n", i+1, p.Name, p.Duration.Seconds())
+		fmt.Printf("     - Prompt Tokens: %d | Completion Tokens: %d | Compression Ratio: %.1f%%\n",
+			p.PromptTokens, p.CompletionTokens, p.CompressionRatio)
+		fmt.Printf("     - Original Input Chars: %d | Filtered Input Chars: %d | Section Count: %d\n",
+			p.OriginalInputChars, p.FilteredInputChars, p.SectionCount)
 	}
+
+	overallRuntime := crawlerDur + m.LoaderDuration + extractionDur + m.ReasoningDuration + m.ProjectionDuration
+
+	fmt.Printf("%s\n", div)
+	fmt.Printf("  Overall Pipeline Runtime Summary\n")
+	fmt.Printf("%s\n", div)
+	fmt.Printf("  Total Crawler Time:    %.3fs\n", crawlerDur.Seconds())
+	fmt.Printf("  Total Loader Time:     %.3fs\n", m.LoaderDuration.Seconds())
+	fmt.Printf("  Total Extraction Time: %.3fs\n", extractionDur.Seconds())
+	fmt.Printf("  Total Reasoning Time:  %.3fs\n", m.ReasoningDuration.Seconds())
+	fmt.Printf("  Projection Time:       %.3fs\n", m.ProjectionDuration.Seconds())
+	fmt.Printf("  Overall Runtime:       %.3fs\n", overallRuntime.Seconds())
 	fmt.Printf("%s\n\n", div)
 }

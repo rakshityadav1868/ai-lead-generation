@@ -29,6 +29,12 @@ type Extractor interface {
 
 	// SkipIfNoTargets dictates if we skip the extractor when no targets exist.
 	SkipIfNoTargets() bool
+
+	// MaxPromptTokens returns the budget limit for this extractor's prompt.
+	MaxPromptTokens() int
+
+	// SelectionRules returns the generic selector rules for this extractor.
+	SelectionRules() loader.SectionSelector
 }
 
 // ExtractionResult holds all entities and relationships extracted by a single

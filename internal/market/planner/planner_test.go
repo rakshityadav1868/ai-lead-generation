@@ -22,6 +22,10 @@ func (m *mockProvider) Complete(_ context.Context, _ llm.CompletionRequest) (*ll
 	return &llm.CompletionResponse{Content: m.response}, nil
 }
 
+func (m *mockProvider) IsRetryable(err error) bool {
+	return false
+}
+
 func TestPlanner_ValidResearchTasks(t *testing.T) {
 	mock := &mockProvider{
 		response: `{

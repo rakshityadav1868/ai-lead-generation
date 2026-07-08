@@ -81,7 +81,104 @@ Rules:
 - Set confidence 0-100 based on evidence strength. If unclear, set below 50.
 - "unknown" is acceptable; hallucination is forbidden.`
 
-// ProductUnderstandingPrompt extracts products, features, and use cases.
+// ProductPrompt extracts products only.
+const ProductPrompt = `Objective: Extract product entities and their details from website content.
+
+Schema:
+{
+  "entities": [
+    {
+      "type": "product",
+      "value": "Product Name",
+      "properties": {
+        "description": "What this product does",
+        "category": "API|Platform|Tool|Service"
+      },
+      "confidence": 85,
+      "evidence": [
+        {
+          "page_url": "URL where found",
+          "page_type": "page type",
+          "snippet": "Exact supporting text",
+          "confidence": 85
+        }
+      ]
+    }
+  ],
+  "relationships": []
+}
+
+Rules:
+- A product is independently marketable. Do not extract capabilities/features as products.
+- Never invent information not explicitly supported.
+- "unknown" is acceptable; hallucination is forbidden.`
+
+// FeaturePrompt extracts features only.
+const FeaturePrompt = `Objective: Extract feature capabilities from website content.
+
+Schema:
+{
+  "entities": [
+    {
+      "type": "feature",
+      "value": "Feature Name",
+      "properties": {
+        "description": "What this feature does",
+        "category": "Feature category"
+      },
+      "confidence": 80,
+      "evidence": [
+        {
+          "page_url": "URL where found",
+          "page_type": "page type",
+          "snippet": "Exact supporting text",
+          "confidence": 80
+        }
+      ]
+    }
+  ],
+  "relationships": []
+}
+
+Rules:
+- Extract capability features belonging to products.
+- Never invent information.
+- "unknown" is acceptable; hallucination is forbidden.`
+
+// UseCasePrompt extracts use cases only.
+const UseCasePrompt = `Objective: Extract business use cases from website content.
+
+Schema:
+{
+  "entities": [
+    {
+      "type": "use_case",
+      "value": "Use Case Name",
+      "properties": {
+        "description": "What this use case involves",
+        "problem_solved": "The specific problem this addresses",
+        "workflow": "Brief description of the workflow"
+      },
+      "confidence": 80,
+      "evidence": [
+        {
+          "page_url": "URL where found",
+          "page_type": "page type",
+          "snippet": "Exact supporting text",
+          "confidence": 80
+        }
+      ]
+    }
+  ],
+  "relationships": []
+}
+
+Rules:
+- A use case describes why or in what scenario someone uses the company's services/products.
+- Never invent information.
+- "unknown" is acceptable; hallucination is forbidden.`
+
+// ProductUnderstandingPrompt extracts products, features, and use cases together (Option B fallback).
 const ProductUnderstandingPrompt = `Objective: Extract products, features, and use cases from website content.
 
 Schema:

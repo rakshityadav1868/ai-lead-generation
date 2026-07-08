@@ -27,6 +27,11 @@ func NewPricingExtractor(provider llm.Provider, pm *prompts.Manager) *PricingExt
 			},
 			entityType:      graph.NodeTypePricing,
 			skipIfNoTargets: true,
+			maxPromptTokens: 500,
+			rules: loader.SectionSelector{
+				IncludeHeadings:   []string{"pricing", "plan", "tier", "cost", "price", "subscription"},
+				PreferredKeywords: []string{"free trial", "contact sales"},
+			},
 		},
 	}
 }
@@ -36,6 +41,10 @@ func (e *PricingExtractor) Name() string { return e.base.name }
 func (e *PricingExtractor) TargetPageTypes() []types.PageType { return e.base.targetTypes }
 
 func (e *PricingExtractor) SkipIfNoTargets() bool { return e.base.skipIfNoTargets }
+
+func (e *PricingExtractor) MaxPromptTokens() int { return e.base.maxPromptTokens }
+
+func (e *PricingExtractor) SelectionRules() loader.SectionSelector { return e.base.rules }
 
 func (e *PricingExtractor) Extract(ctx context.Context, pages []loader.RankedPage) (*ExtractionResult, error) {
 	return e.base.run(ctx, pages)
