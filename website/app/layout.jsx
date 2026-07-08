@@ -14,7 +14,7 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: "#FBFAF8",
+  themeColor: "#F4F1EA",
   width: "device-width",
   initialScale: 1,
 };
@@ -33,9 +33,6 @@ export default function RootLayout({ children }) {
       <body>
         <div className="ambient" aria-hidden="true">
           <div className="grid-fade" />
-          <div className="blob blob-1" />
-          <div className="blob blob-2" />
-          <div className="blob blob-3" />
         </div>
         {children}
       </body>

@@ -176,6 +176,18 @@ func ComputeCoverage(rules *icprules.RuleSet, findings []research.Finding, ev []
 	for _, dim := range rules.RequiredDimensions {
 		coverage[research.Dimension(dim)] = 0
 	}
+
+	// Unrestricted dimensions are implicitly covered (Not Applicable constraints)
+	if len(rules.Geographies.Allow) == 0 {
+		coverage[research.DimGeography] = 1.0
+	}
+	if len(rules.Industries.Allow) == 0 {
+		coverage[research.DimIndustry] = 1.0
+	}
+	if len(rules.BusinessModels.Allow) == 0 {
+		coverage[research.DimBusinessModel] = 1.0
+	}
+
 	for _, f := range findings {
 		if f.Polarity == research.PolarityRefutes {
 			continue // refutations do not cover a dimension, they attack it

@@ -18,12 +18,16 @@ export default function HowItWorks() {
           <Reveal delay={0.12}><p className="sub">Five quiet steps run in the background. You only show up for the last one.</p></Reveal>
         </div>
 
-        <div className="steps">
+        <div className="timeline">
+          <div className="tl-spine" aria-hidden="true" />
           {STEPS.map((s, i) => (
-            <Reveal key={s.n} delay={i * 0.08} className="step">
-              <span className="n">{s.n}</span>
-              <h4>{s.h}</h4>
-              <p>{s.p}</p>
+            <Reveal key={s.n} delay={i * 0.06} className="tl-item">
+              <div className="tl-node">{s.n}</div>
+              <div className="tl-card">
+                <div className="tl-step">Step {String(s.n).padStart(2, "0")}</div>
+                <h4>{s.h}</h4>
+                <p>{s.p}</p>
+              </div>
             </Reveal>
           ))}
         </div>
