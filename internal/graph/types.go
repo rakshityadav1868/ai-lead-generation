@@ -62,6 +62,11 @@ const (
 	NodeTypeOpportunity NodeType = "opportunity"
 	NodeTypeContact     NodeType = "contact"
 	NodeTypeOutreach    NodeType = "outreach"
+
+	// People Graph Nodes (People stage — first-class decision-maker graph).
+	NodeTypePerson NodeType = "person"
+	NodeTypeRole   NodeType = "role"
+	NodeTypeSignal NodeType = "signal"
 )
 
 // validNodeTypes contains the full set of allowed node types.
@@ -119,6 +124,11 @@ var validNodeTypes = map[NodeType]bool{
 	NodeTypeOpportunity: true,
 	NodeTypeContact:     true,
 	NodeTypeOutreach:    true,
+
+	// People Graph Node Types
+	NodeTypePerson: true,
+	NodeTypeRole:   true,
+	NodeTypeSignal: true,
 }
 
 // IsValidNodeType reports whether the given string is a recognized node type.
@@ -198,6 +208,12 @@ const (
 	RelTypeContactFor        RelationType = "CONTACT_FOR"
 	RelTypeGeneratedOutreach RelationType = "GENERATED_OUTREACH"
 	RelTypeAddressedTo       RelationType = "ADDRESSED_TO"
+
+	// People Graph Relation Types.
+	RelTypeHasContact RelationType = "HAS_CONTACT" // Company → Person
+	RelTypeHasRole    RelationType = "HAS_ROLE"    // Person → Role
+	// WORKS_AT (Person → Company), HAS_EVIDENCE (Person → Evidence) and
+	// HAS_SIGNAL (Person → Signal) reuse the constants declared above.
 
 	// Research Engine Relation Types.
 	RelTypeHasVerdict        RelationType = "HAS_VERDICT"
@@ -283,6 +299,10 @@ var validRelationTypes = map[RelationType]bool{
 	RelTypeContactFor:        true,
 	RelTypeGeneratedOutreach: true,
 	RelTypeAddressedTo:       true,
+
+	// People Graph Relation Types
+	RelTypeHasContact: true,
+	RelTypeHasRole:    true,
 }
 
 // IsValidRelationType reports whether the given string is a recognized relationship type.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
@@ -47,6 +48,7 @@ func (s *httpSource) Find(ctx context.Context, c CompanyInput, roles []string) (
 		return nil, nil
 	}
 	pages := s.gather(ctx, c.Website)
+	now := time.Now().UTC()
 	var out []Person
 	seen := make(map[string]bool)
 	for _, page := range pages {
@@ -56,16 +58,50 @@ func (s *httpSource) Find(ctx context.Context, c CompanyInput, roles []string) (
 				continue
 			}
 			seen[key] = true
-			out = append(out, Person{
+
+			p := Person{
 				CompanyID: c.CompanyID,
 				Name:      sp.Name,
 				Title:     sp.Title,
 				Website:   page.URL,
 				Sources:   []string{s.name},
-			})
+				CreatedAt: now,
+				UpdatedAt: now,
+			}
+			// §2: never create a person without evidence. Every scraped person
+			// carries the exact page + matched line + parser version.
+			p.Evidence = []PersonEvidence{{
+				Source:        s.name,
+				Type:          evidenceTypeLabel(s.name),
+				URL:           page.URL,
+				MatchedText:   truncateText(sp.Matched, 300),
+				Confidence:    baseConfidence(s.name),
+				ParserVersion: ParserVersion,
+				ExtractedAt:   now,
+			}}
+			// §3: harvest contact methods for this person from the same page
+			// (verified) and infer an email from the company domain (inferred).
+			p.Contacts = discoverContacts(sp.Name, page, c.Website, s.name, now)
+			// Promote a discovered LinkedIn/personal-site into the identity fields
+			// so dedup + downstream views see them.
+			for _, cm := range p.Contacts {
+				if cm.Type == ContactLinkedIn && p.LinkedIn == "" {
+					p.LinkedIn = cm.Value
+				}
+			}
+			out = append(out, p)
 		}
 	}
 	return out, nil
+}
+
+// truncateText trims raw matched text to a sane evidence length.
+func truncateText(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if len(s) > max {
+		return strings.TrimSpace(s[:max])
+	}
+	return s
 }
 
 // gather fetches the candidate pages for this source: the source's well-known

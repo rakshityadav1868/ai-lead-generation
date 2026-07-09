@@ -85,6 +85,10 @@ type Engine struct {
 	retryQueue          map[string]RetryItem
 	rlEventsCount       int64
 
+	// activeWorkers is an atomic counter incremented when a worker goroutine starts
+	// and decremented when it exits. Used by the live monitor.
+	activeWorkers int32
+
 	// Compatibility stubs
 	jobsQueue        chan workerJob
 	parseQueue       chan parseJob
@@ -509,6 +513,12 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 
 	e.activeGraphMu.Lock()
 	valReport := quality.ValidateGraphBeforeExport(outputGraph)
+
+	// Prune placeholder company nodes (zero evidence) before final export.
+	prunedCount := PruneEmptyCompanyNodes(outputGraph)
+	if prunedCount > 0 {
+		e.logger.Info("[DISCOVERY] Pruned empty company nodes", "count", prunedCount)
+	}
 	e.activeGraphMu.Unlock()
 
 	if !valReport.Passed {
@@ -560,14 +570,24 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 	reportPath := filepath.Join(".discovery", "quality_report.json")
 	_ = os.WriteFile(reportPath, reportData, 0644)
 
+	// Confidence statistics
+	highConf, medConf, lowConf, avgConf := e.computeConfidenceStats(outputGraph)
+
 	// Print end of run summary
 	fmt.Printf("\n[DISCOVERY] [FINISHED] Resilient Discovery Completed\n")
-	fmt.Printf("[DISCOVERY]   Discovered URL count: %d\n", len(e.targetCompanyURLs))
+	fmt.Printf("[DISCOVERY]   Discovered URL count:   %d\n", len(e.targetCompanyURLs))
 	fmt.Printf("[DISCOVERY]   Successfully processed: %d\n", processedCount)
-	fmt.Printf("[DISCOVERY]   Skipped duplicates:     %d\n", skippedCount)
-	fmt.Printf("[DISCOVERY]   Permanently failed:     %d\n", failedCount)
-	fmt.Printf("[DISCOVERY]   Rate limit events:      %d\n", e.rlEventsCount)
-	fmt.Printf("[DISCOVERY]   Total duration:         %s\n", elapsed)
+	fmt.Printf("[DISCOVERY]   Skipped:               %d\n", skippedCount)
+	fmt.Printf("[DISCOVERY]   Permanent Failures:     %d\n", failedCount)
+	fmt.Printf("[DISCOVERY]   Pending Retries:        %d\n", len(e.retryQueue))
+	fmt.Printf("[DISCOVERY]   Pruned (empty):         %d\n", prunedCount)
+	fmt.Printf("[DISCOVERY]   Rate Limit Events:      %d\n", e.rlEventsCount)
+	fmt.Printf("[DISCOVERY]   Total Duration:         %s\n", elapsed)
+	fmt.Printf("[DISCOVERY]   Avg Collection Time:    %s\n", avgTime)
+	fmt.Printf("[DISCOVERY]   Confidence (avg):       %.1f%%\n", avgConf)
+	fmt.Printf("[DISCOVERY]   Confidence High (≥80):  %d\n", highConf)
+	fmt.Printf("[DISCOVERY]   Confidence Med (50-79): %d\n", medConf)
+	fmt.Printf("[DISCOVERY]   Confidence Low (<50):   %d\n", lowConf)
 	fmt.Printf("[DISCOVERY]   Output Graph:           %s\n\n", outPath)
 
 	if err := e.VerifyAccountingInvariant(); err != nil {
@@ -804,6 +824,8 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 
 				urls, err := e.searchWithBackoff(searchCtx, func() ([]types.DiscoveredURL, error) {
 					return searchEng.Search(searchCtx, q.Query, searchType, maxPages, func(pageNum int, pageResults []types.DiscoveredURL) bool {
+						// Track pages crawled
+						e.metricsTracker.IncrementPagesCrawled()
 						// Save page-level checkpoint
 						e.SaveCheckpointDetailed(startQueryIdx, q.Query, pageNum, 0, len(queries), maxPages)
 						e.printLiveMonitor(fmt.Sprintf("Search: %s", q.Query), fmt.Sprintf("Page %d complete", pageNum))
@@ -817,6 +839,8 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 
 				qs.Duration = time.Since(start)
 				qs.CompaniesFound = len(urls)
+				// Record search query duration in metrics
+				e.metricsTracker.AddSearch(qs.Duration)
 
 				if err != nil {
 					e.logger.Error("Search Query failed", "query", q.Query, "error", err)
@@ -999,22 +1023,22 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 		}
 		e.globalSeenMu.Unlock()
 
-		// 3. Gather items from retry queue that are ready
-		e.globalSeenMu.Lock()
+		// 3. Gather items from retry queue that are ready — only when system can actually run them.
 		var readyRetries []types.DiscoveredURL
-		now := time.Now()
-		for _, item := range e.retryQueue {
-			// If we are currently rate-limited, handleRateLimit has already run the cooldown,
-			// so the retry items are ready to go. For normal backoffs, honor NextRetry.
-			if now.After(item.NextRetry) {
-				readyRetries = append(readyRetries, types.DiscoveredURL{
-					URL:         item.URL,
-					SourceQuery: item.Query,
-					Type:        "company",
-				})
+		if e.canDispatchRetries() {
+			e.globalSeenMu.Lock()
+			now := time.Now()
+			for _, item := range e.retryQueue {
+				if now.After(item.NextRetry) {
+					readyRetries = append(readyRetries, types.DiscoveredURL{
+						URL:         item.URL,
+						SourceQuery: item.Query,
+						Type:        "company",
+					})
+				}
 			}
+			e.globalSeenMu.Unlock()
 		}
-		e.globalSeenMu.Unlock()
 
 		// Combine pending and ready retry items for the next batch
 		batchURLs := append(pendingURLs, readyRetries...)
@@ -1065,6 +1089,7 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 		// Create worker-specific cancellable context
 		workerCtx, cancelWorkers := context.WithCancel(ctx)
 		var rateLimitDetected int32
+		var budgetExhausted int32
 		var wg sync.WaitGroup
 
 		resultsChan := make(chan types.RawPage, len(batchURLs))
@@ -1072,7 +1097,11 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 		for w := 0; w < concurrency; w++ {
 			wg.Add(1)
 			go func(workerID int) {
-				defer wg.Done()
+				atomic.AddInt32(&e.activeWorkers, 1)
+				defer func() {
+					atomic.AddInt32(&e.activeWorkers, -1)
+					wg.Done()
+				}()
 
 				for u := range urlChan {
 					norm := normalizer.NormalizeURL(u.URL)
@@ -1108,7 +1137,6 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 						continue
 					}
 					e.globalSeenMu.Unlock()
-
 					e.printLiveMonitor("Company Profile Collection", norm)
 
 					// Get or refresh tab
@@ -1123,6 +1151,30 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 						defer tab.Close()
 					}
 
+					// Pre-navigation: check if the scheduler budget is exhausted before attempting.
+					// This prevents wasting navigation attempts and immediately queues for recovery.
+					if e.safetyScheduler.IsBudgetExhausted() {
+						atomic.StoreInt32(&budgetExhausted, 1)
+						cancelWorkers()
+						e.globalSeenMu.Lock()
+						if !e.processedCompanyIDs[norm] && !e.failedCompanyIDs[norm] && !e.skippedCompanyIDs[norm] {
+							attempts := 0
+							if item, exists := e.retryQueue[norm]; exists {
+								attempts = item.Attempts
+							}
+							e.retryQueue[norm] = RetryItem{
+								URL:       u.URL,
+								Query:     u.SourceQuery,
+								Attempts:  attempts,
+								NextRetry: time.Now(),
+								LastErr:   "Budget exhausted before navigation",
+							}
+						}
+						e.globalSeenMu.Unlock()
+						continue
+					}
+
+					// Navigate and collect.
 					nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 					compCollector := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
 
@@ -1135,53 +1187,20 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 						_ = e.rlLimiter.Wait(workerCtx, u.URL)
 					}
 
-					// Navigate and collect
 					page, err := compCollector.Collect(workerCtx, u.URL, u.SourceQuery)
 					if err != nil {
 						e.logger.Error("[DISCOVERY] Failed to collect profile", "url", u.URL, "error", err)
 
-						// 1. Detect LinkedIn Rate Limit
+						errClass := classifyError(err, "")
 						isRL, _ := detectRateLimit(err, "")
+
 						if isRL {
 							atomic.StoreInt32(&rateLimitDetected, 1)
-							cancelWorkers() // Broadcast cancellation signal to all workers
-
-							e.globalSeenMu.Lock()
-							attempts := 1
-							if item, exists := e.retryQueue[norm]; exists {
-								attempts = item.Attempts + 1
-							}
-							e.retryQueue[norm] = RetryItem{
-								URL:       u.URL,
-								Query:     u.SourceQuery,
-								Attempts:  attempts,
-								NextRetry: time.Now().Add(30 * time.Second),
-								LastErr:   "LinkedIn Rate Limit Detected",
-							}
-							e.globalSeenMu.Unlock()
-							continue
-						}
-
-						// 2. Detect Context Cancellation
-						if workerCtx.Err() != nil || err == context.Canceled {
-							e.globalSeenMu.Lock()
-							attempts := 0
-							if item, exists := e.retryQueue[norm]; exists {
-								attempts = item.Attempts
-							}
-							e.retryQueue[norm] = RetryItem{
-								URL:       u.URL,
-								Query:     u.SourceQuery,
-								Attempts:  attempts,
-								NextRetry: time.Now(), // Ready immediately
-								LastErr:   "Context Canceled during collection",
-							}
-							e.globalSeenMu.Unlock()
-							continue
-						}
-
-						// 3. Browser Crash
-						if e.isBrowserCrash(err) && workerCtx.Err() == nil {
+							cancelWorkers()
+						} else if isBudgetExhaustion(err) {
+							atomic.StoreInt32(&budgetExhausted, 1)
+							cancelWorkers()
+						} else if e.isBrowserCrash(err) && workerCtx.Err() == nil {
 							e.handleBrowserCrash(workerCtx)
 							time.Sleep(1 * time.Second)
 							tab = e.tabPool.GetTab(workerID - 1)
@@ -1189,42 +1208,55 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 								nav = navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 								compCollector = collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
 								page, err = compCollector.Collect(workerCtx, u.URL, u.SourceQuery)
+								if err == nil {
+									goto collectionSuccess
+								}
+								errClass = classifyError(err, "")
 							}
 						}
 
-						// If still failing after crash recovery:
-						if err != nil && workerCtx.Err() == nil {
+						// INVARIANT: only Permanent errors touch failedCompanyIDs.
+						// Recoverable errors always go to retryQueue, never to failedCompanyIDs.
+						switch errClass {
+						case Permanent:
+							e.globalSeenMu.Lock()
+							e.failedCompanyIDs[norm] = true
+							delete(e.retryQueue, norm)
+							e.globalSeenMu.Unlock()
+							stats.mu.Lock()
+							stats.failed++
+							stats.mu.Unlock()
+							e.logger.Warn("[DISCOVERY] Company permanently failed (non-retryable)", "url", u.URL, "error", err)
+
+						case Recoverable:
 							e.globalSeenMu.Lock()
 							attempts := 1
 							if item, exists := e.retryQueue[norm]; exists {
 								attempts = item.Attempts + 1
 							}
-
-							if attempts > e.cfg.MaxRetries {
-								e.failedCompanyIDs[norm] = true
-								delete(e.retryQueue, norm)
-								stats.mu.Lock()
-								stats.failed++
-								stats.mu.Unlock()
-								e.logger.Warn("[DISCOVERY] Company permanently failed", "url", u.URL)
-							} else {
-								backoffDur := time.Duration(attempts*attempts) * 10 * time.Second
-								e.retryQueue[norm] = RetryItem{
-									URL:       u.URL,
-									Query:     u.SourceQuery,
-									Attempts:  attempts,
-									NextRetry: time.Now().Add(backoffDur),
-									LastErr:   err.Error(),
-								}
-								e.logger.Info("[DISCOVERY] Scheduled retry for company", "url", u.URL, "backoff", backoffDur)
+							backoffDur := time.Duration(attempts*attempts) * 10 * time.Second
+							if isRL {
+								backoffDur = 30 * time.Second
+							} else if workerCtx.Err() != nil {
+								backoffDur = 0
+							}
+							e.retryQueue[norm] = RetryItem{
+								URL:       u.URL,
+								Query:     u.SourceQuery,
+								Attempts:  attempts,
+								NextRetry: time.Now().Add(backoffDur),
+								LastErr:   err.Error(),
 							}
 							e.globalSeenMu.Unlock()
-							e.SaveCheckpointDetailed(0, "Company Profile Collection", 0, 0, 0, 0)
-							continue
+							e.logger.Info("[DISCOVERY] Recoverable error — queued for retry",
+								"url", u.URL, "attempts", attempts, "backoff", backoffDur)
 						}
+
+						e.SaveCheckpointDetailed(0, "Company Profile Collection", 0, 0, 0, 0)
+						continue
 					}
 
-					// Success!
+				collectionSuccess:
 					if page != nil && workerCtx.Err() == nil {
 						page.ParentQuery = u.ParentQuery
 						page.ExpansionType = u.ExpansionType
@@ -1275,9 +1307,11 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 			e.logger.Error("[DISCOVERY] Invariant check failed after collection batch completed", "error", err)
 		}
 
-		// 6. If rate limit detected, trigger cooldown after all workers have exited
+		// 6. Post-batch: trigger recovery after all workers have exited
 		if atomic.LoadInt32(&rateLimitDetected) == 1 {
 			e.handleRateLimit(ctx, 0, "Company Profile Collection", 0)
+		} else if atomic.LoadInt32(&budgetExhausted) == 1 {
+			e.handleBudgetExhaustion(ctx, 0, "Company Profile Collection", 0)
 		}
 	}
 
@@ -1374,6 +1408,37 @@ func (e *Engine) runParserWorkers(companyPages []types.RawPage, pendingEvidences
 					var ent parser.CompanyEntity
 					if err := json.Unmarshal([]byte(page.Structured), &ent); err == nil && ent.Name != "" {
 						entity = &ent
+						if len(entity.FieldProvenance) == 0 {
+							entity.FieldProvenance = make(map[string]parser.FieldProvenance)
+							setProv := func(field string, val string) {
+								if val != "" {
+									entity.FieldProvenance[field] = parser.FieldProvenance{
+										SourceURL:    page.URL,
+										SourceDomain: cleanDomain(page.URL),
+										Extractor:    "Structured DOM Extraction",
+										Confidence:   100,
+									}
+								}
+							}
+							setProv("name", entity.Name)
+							setProv("website", entity.Website)
+							setProv("about", entity.About)
+							setProv("description", entity.Description)
+							setProv("industry", entity.Industry)
+							setProv("followers", entity.Followers)
+							setProv("employees", entity.Employees)
+							setProv("headquarters", entity.Headquarters)
+							setProv("founded", entity.Founded)
+							setProv("company_type", entity.CompanyType)
+							if len(entity.Specialties) > 0 {
+								entity.FieldProvenance["specialties"] = parser.FieldProvenance{
+									SourceURL:    page.URL,
+									SourceDomain: cleanDomain(page.URL),
+									Extractor:    "Structured DOM Extraction",
+									Confidence:   100,
+								}
+							}
+						}
 					}
 				}
 				if entity == nil {

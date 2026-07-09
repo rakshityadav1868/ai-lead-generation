@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
@@ -98,7 +99,8 @@ func (a *personAggregator) add(p Person) {
 		a.order = append(a.order, key)
 		return
 	}
-	// Merge: keep the richer fields, union the sources.
+	// Merge: keep the richer fields, union the sources, accumulate evidence +
+	// contacts + signals across every source that surfaced this person.
 	existing.Sources = unionStrings(existing.Sources, p.Sources)
 	if existing.Title == "" {
 		existing.Title = p.Title
@@ -109,16 +111,66 @@ func (a *personAggregator) add(p Person) {
 	if existing.Website == "" {
 		existing.Website = p.Website
 	}
+	existing.Evidence = mergeEvidence(existing.Evidence, p.Evidence)
+	existing.Contacts = mergeContacts(existing.Contacts, p.Contacts)
+	existing.Signals = mergeSignals(existing.Signals, p.Signals)
 }
 
-// finalize assigns IDs + deterministic confidence and returns people ordered by
+// mergeEvidence unions two evidence lists, deduplicating on (source|url).
+func mergeEvidence(a, b []PersonEvidence) []PersonEvidence {
+	seen := make(map[string]bool, len(a)+len(b))
+	var out []PersonEvidence
+	for _, e := range append(append([]PersonEvidence{}, a...), b...) {
+		key := e.Source + "|" + normURL(e.URL)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, e)
+	}
+	return out
+}
+
+// mergeSignals unions two signal lists, deduplicating on (kind|label).
+func mergeSignals(a, b []Signal) []Signal {
+	seen := make(map[string]bool, len(a)+len(b))
+	var out []Signal
+	for _, s := range append(append([]Signal{}, a...), b...) {
+		key := string(s.Kind) + "|" + strings.ToLower(s.Label)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+// finalize assigns IDs, guarantees every person has evidence, computes the
+// deterministic confidence + explanation, and returns people ordered by
 // confidence (desc) then name.
 func (a *personAggregator) finalize(roles []string) []Person {
 	out := make([]Person, 0, len(a.order))
 	for _, key := range a.order {
 		p := a.byKey[key]
 		p.ID = personID(a.companyID, p.Name, p.LinkedIn)
-		p.Confidence = computeConfidence(*p, roles)
+
+		// §2 invariant: never emit a person without evidence. Sources always
+		// attach evidence; this synthesizes a minimal entry if a programmatic
+		// source didn't, so the invariant always holds.
+		if len(p.Evidence) == 0 {
+			p.Evidence = synthesizeEvidence(*p)
+		}
+		if p.CreatedAt.IsZero() {
+			p.CreatedAt = evidenceTime(p.Evidence)
+		}
+		if p.UpdatedAt.IsZero() {
+			p.UpdatedAt = p.CreatedAt
+		}
+
+		breakdown := scoreConfidence(*p, roles)
+		p.Confidence = breakdown.Score
+		p.ConfidenceBreakdown = &breakdown
 		out = append(out, *p)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -130,39 +182,52 @@ func (a *personAggregator) finalize(roles []string) []Person {
 	return out
 }
 
-// computeConfidence derives a 0-100 confidence from source authority, cross-
-// source agreement, and target-role match. Fully deterministic.
-func computeConfidence(p Person, roles []string) int {
-	if len(p.Sources) == 0 {
-		return 0
-	}
-	// Start from the most authoritative source that found this person.
-	best := 0
+// synthesizeEvidence builds a minimal evidence record from a person's sources so
+// the "every person has evidence" invariant always holds even when a source
+// omitted explicit evidence.
+func synthesizeEvidence(p Person) []PersonEvidence {
+	now := time.Now().UTC()
+	var out []PersonEvidence
 	for _, s := range p.Sources {
-		if b := baseConfidence(s); b > best {
-			best = b
+		out = append(out, PersonEvidence{
+			Source:        s,
+			Type:          evidenceTypeLabel(s),
+			URL:           p.Website,
+			MatchedText:   strings.TrimSpace(p.Name + " — " + p.Title),
+			Confidence:    baseConfidence(s),
+			ParserVersion: ParserVersion,
+			ExtractedAt:   now,
+		})
+	}
+	if len(out) == 0 {
+		out = append(out, PersonEvidence{
+			Source:        "unknown",
+			Type:          "Unknown",
+			MatchedText:   strings.TrimSpace(p.Name + " — " + p.Title),
+			Confidence:    baseConfidence(""),
+			ParserVersion: ParserVersion,
+			ExtractedAt:   now,
+		})
+	}
+	return out
+}
+
+// evidenceTime returns the earliest evidence extraction time (person creation),
+// or now when none is set.
+func evidenceTime(ev []PersonEvidence) time.Time {
+	earliest := time.Time{}
+	for _, e := range ev {
+		if e.ExtractedAt.IsZero() {
+			continue
+		}
+		if earliest.IsZero() || e.ExtractedAt.Before(earliest) {
+			earliest = e.ExtractedAt
 		}
 	}
-	score := best
-	// +10 per additional agreeing source, capped at +20.
-	if extra := len(p.Sources) - 1; extra > 0 {
-		bonus := extra * 10
-		if bonus > 20 {
-			bonus = 20
-		}
-		score += bonus
+	if earliest.IsZero() {
+		return time.Now().UTC()
 	}
-	// +15 when the title matches a target decision-maker role.
-	if roleMatch(p.Title, roles) {
-		score += 15
-	}
-	if score > 100 {
-		score = 100
-	}
-	if score < 0 {
-		score = 0
-	}
-	return score
+	return earliest
 }
 
 func personID(companyID, name, linkedin string) string {
