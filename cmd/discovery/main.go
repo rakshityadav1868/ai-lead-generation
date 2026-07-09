@@ -27,7 +27,7 @@ func main() {
 
 	// --- Flags ---
 	var (
-		inputFlag          = flag.String("graph", "market-graph.json", "Path to input Market Knowledge Graph")
+		inputFlag          = flag.String("graph", "market-graph.json", "Path to input Knowledge Graph")
 		planFlag           = flag.String("plan", "lead-search-plan.json", "Path to input LeadSearchPlan JSON")
 		providerFlag       = flag.String("provider", "gemini", "LLM provider: gemini | deepseek")
 		modelFlag          = flag.String("model", "gemini-2.5-flash", "LLM model name")
@@ -245,6 +245,11 @@ func main() {
 	cfg.ModelName = resolvedModel
 	cfg.DebugBrowser = *debugBrowserFlag
 	cfg.WorkerCount = *workersFlag
+
+	cfg.BrowserEngine = *browserFlag
+	cfg.Headless = *headlessFlag
+	cfg.ChromeProfile = *profileFlag
+	cfg.FirefoxProfile = *firefoxProfileFlag
 
 	cfg.Safety.Profile = safety.SafetyProfile(*safetyProfileFlag)
 	cfg.Safety.MaxSearches = *safetyMaxSearchesFlag

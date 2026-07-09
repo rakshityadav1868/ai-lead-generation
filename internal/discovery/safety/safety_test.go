@@ -97,7 +97,7 @@ func TestCheckpointManager(t *testing.T) {
 		CurrentQueryText:    "test query",
 		CurrentPage:         1,
 		DiscoveredCompanies: []string{"http://co1.com"},
-		VisitedCompanies:    []string{"http://visited.com"},
+		ProcessedCompanyIDs: []string{"http://visited.com"},
 		RemainingRiskBudget: 80,
 	}
 

@@ -31,6 +31,7 @@ import (
 	ltypes "github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/people"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/pipeline"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
@@ -100,6 +101,10 @@ func main() {
 	discoCfg.ModelName = resolvedModel
 	discoCfg.DebugBrowser = *debugBrowser
 	discoCfg.OutputGraphPath = *outputFlag
+	discoCfg.BrowserEngine = *browserFlag
+	discoCfg.Headless = *headlessFlag
+	discoCfg.ChromeProfile = *profileFlag
+	discoCfg.FirefoxProfile = *firefoxProf
 	engine := discovery.NewEngine(discoCfg, b, logger, false)
 	defer engine.Close()
 
@@ -113,9 +118,20 @@ func main() {
 		os.Exit(1)
 	}
 
+	// People stage (deterministic, no LLM; HTTP sources immune to the LinkedIn
+	// cooldown). Target roles come from the planner ICP (nil-safe).
+	peopleCfg := people.DefaultConfig()
+	peopleCfg.Roles = people.CompileRoles(strategy)
+	peopleEngine, err := people.NewEngine(peopleCfg, logger)
+	if err != nil {
+		logger.Error("failed to init people engine", "error", err)
+		os.Exit(1)
+	}
+
 	businessDesc, icp := businessContext(strategy, leadPlan)
 	pl := pipeline.New(pipeline.Config{
 		Enrichment:          enrichment.NewEnrichmentEngine(provider, 30*time.Second),
+		People:              peopleEngine,
 		Qualification:       qualification.New(provider),
 		Contacts:            contactsEngine,
 		BusinessDescription: businessDesc,
@@ -129,8 +145,13 @@ func main() {
 	var leadCount int64
 	emit := func(lead pipeline.QualifiedLead) {
 		n := atomic.AddInt64(&leadCount, 1)
-		fmt.Printf("[%d leads ready] %-40s  decision=%s  contacts=%d  query=%q\n",
-			n, truncate(lead.Company.Name, 40), lead.Qualification.Decision, len(lead.Contacts), lead.PlannerQuery)
+		best := "-"
+		if lead.BestContact != nil {
+			best = lead.BestContact.Name
+		}
+		fmt.Printf("[%d leads ready] %-32s  overall=%3d (co=%d/ppl=%d)  people=%d  best=%q  decision=%s\n",
+			n, truncate(lead.Company.Name, 32), lead.OverallScore, lead.CompanyScore, lead.PeopleScore,
+			len(lead.People), truncate(best, 24), lead.Qualification.Decision)
 	}
 
 	// --- Run producer + consumer concurrently ---
