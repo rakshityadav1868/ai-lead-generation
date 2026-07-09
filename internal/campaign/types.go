@@ -1,0 +1,144 @@
+package campaign
+
+import "time"
+
+// Goal represents the campaign goal ID.
+type Goal string
+
+const (
+	GoalFindNewCustomers Goal = "find_new_customers"
+	GoalBookDemos        Goal = "book_demos"
+	GoalSellProduct      Goal = "sell_product"
+	GoalFindAgencies     Goal = "find_agencies"
+	GoalFindPartners     Goal = "find_partners"
+	GoalOther            Goal = "other"
+)
+
+// GoalLabels maps Goal IDs to their display labels.
+var GoalLabels = map[Goal]string{
+	GoalFindNewCustomers: "Find new customers",
+	GoalBookDemos:        "Book demos",
+	GoalSellProduct:      "Sell a product",
+	GoalFindAgencies:     "Find agencies",
+	GoalFindPartners:     "Find partners",
+	GoalOther:            "Other",
+}
+
+// CompanySize represents target business sizes.
+type CompanySize string
+
+const (
+	CompanySizeStartup    CompanySize = "Startup"
+	CompanySizeSMB        CompanySize = "SMB"
+	CompanySizeMidMarket  CompanySize = "Mid Market"
+	CompanySizeEnterprise CompanySize = "Enterprise"
+)
+
+// IdealCustomer represents target customer demographics.
+type IdealCustomer struct {
+	Industries   []string      `json:"industries"`
+	Countries    []string      `json:"countries"`
+	CompanySizes []CompanySize `json:"company_sizes"`
+}
+
+// SearchFilters represents search-specific parameters.
+type SearchFilters struct {
+	RevenueRange  string `json:"revenue_range,omitempty"`
+	FundingStage  string `json:"funding_stage,omitempty"`
+	EmployeeCount string `json:"employee_count,omitempty"`
+}
+
+// BuyingSignal represents prioritize-able hiring or funding signal IDs.
+type BuyingSignal string
+
+const (
+	SignalRecentlyRaisedFunding BuyingSignal = "recent_funding"
+	SignalHiring                BuyingSignal = "hiring"
+	SignalProductLaunch         BuyingSignal = "product_launch"
+	SignalGrowingEngTeam        BuyingSignal = "growing_eng_team"
+	SignalGrowingSalesTeam      BuyingSignal = "growing_sales_team"
+	SignalHiringSDRs            BuyingSignal = "hiring_sdrs"
+	SignalHiringCS              BuyingSignal = "hiring_cs"
+	SignalAIAdoption            BuyingSignal = "ai_adoption"
+	SignalLookingForAutomation  BuyingSignal = "looking_for_automation"
+	SignalActiveOnLinkedIn      BuyingSignal = "active_on_linkedin"
+	SignalNewExecutiveHired     BuyingSignal = "new_executive"
+	SignalRecentExpansion       BuyingSignal = "recent_expansion"
+	SignalTechnologyMigration   BuyingSignal = "tech_migration"
+)
+
+// BuyingSignalLabels maps BuyingSignal IDs to their display labels.
+var BuyingSignalLabels = map[BuyingSignal]string{
+	SignalRecentlyRaisedFunding: "Recently raised funding",
+	SignalHiring:                "Hiring",
+	SignalProductLaunch:         "Product launch",
+	SignalGrowingEngTeam:        "Growing engineering team",
+	SignalGrowingSalesTeam:      "Growing sales team",
+	SignalHiringSDRs:            "Hiring SDRs",
+	SignalHiringCS:              "Hiring Customer Success",
+	SignalAIAdoption:            "AI adoption",
+	SignalLookingForAutomation:  "Looking for automation",
+	SignalActiveOnLinkedIn:      "Active on LinkedIn",
+	SignalNewExecutiveHired:     "New executive hired",
+	SignalRecentExpansion:       "Recent expansion",
+	SignalTechnologyMigration:   "Technology migration",
+}
+
+// Exclusions contains targets that should be filtered out.
+type Exclusions struct {
+	Competitors       []string      `json:"competitors,omitempty"`
+	ExistingCustomers []string      `json:"existing_customers,omitempty"`
+	Companies         []string      `json:"companies,omitempty"`
+	Industries        []string      `json:"industries,omitempty"`
+	Countries         []string      `json:"countries,omitempty"`
+	CompanySizes      []CompanySize `json:"company_sizes,omitempty"`
+	Technologies      []string      `json:"technologies,omitempty"`
+	Keywords          []string      `json:"keywords,omitempty"`
+}
+
+// CommunicationStyle defines outreach message tone IDs.
+type CommunicationStyle string
+
+const (
+	StyleProfessional     CommunicationStyle = "professional"
+	StyleFriendly         CommunicationStyle = "friendly"
+	StyleConsultative     CommunicationStyle = "consultative"
+	StylePersonalized     CommunicationStyle = "personalized"
+	StyleDirect           CommunicationStyle = "direct"
+	StyleAggressive       CommunicationStyle = "aggressive"
+	StyleRelationshipFirst CommunicationStyle = "relationship_first"
+)
+
+// CommunicationStyleLabels maps CommunicationStyle IDs to their display labels.
+var CommunicationStyleLabels = map[CommunicationStyle]string{
+	StyleProfessional:     "Professional",
+	StyleFriendly:         "Friendly",
+	StyleConsultative:     "Consultative",
+	StylePersonalized:     "Personalized",
+	StyleDirect:           "Direct",
+	StyleAggressive:       "Aggressive",
+	StyleRelationshipFirst: "Relationship First",
+}
+
+// Metadata describes the campaign configuration provenance and version.
+type Metadata struct {
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Version   string    `json:"version"`
+}
+
+// CampaignConfig represents the complete structured output of the campaign configuration onboarding.
+type CampaignConfig struct {
+	CampaignID         string             `json:"campaign_id"`
+	Metadata           Metadata           `json:"metadata"`
+	Goal               Goal               `json:"goal"`
+	IdealCustomer      IdealCustomer      `json:"ideal_customer"`
+	DecisionMakerRoles []string           `json:"decision_maker_roles"`
+	BuyingSignals      []BuyingSignal     `json:"buying_signals"`
+	SearchFilters      SearchFilters      `json:"search_filters"`
+	Exclusions         Exclusions         `json:"exclusions"`
+	CommunicationStyle CommunicationStyle `json:"communication_style"`
+	ReferenceCompanies []string           `json:"reference_companies,omitempty"`
+	CustomInstructions string             `json:"custom_instructions,omitempty"`
+}
