@@ -153,13 +153,15 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 	}
 
 	// Browser startup diagnostics
-	fmt.Println("Launching Chrome")
-	fmt.Println()
-	fmt.Printf("INFO Using persistent Chrome profile:\n%s\n\n", filepath.Clean(filepath.Join(resolvedUserDataDir, resolvedProfileDir)))
-	fmt.Printf("Executable:\n%s\n\n", execPath)
-	fmt.Printf("User Data Directory:\n%s\n\n", resolvedUserDataDir)
-	fmt.Printf("Browser Profile:\n%s\n\n", resolvedProfileDir)
-	fmt.Printf("Headless:\n%t\n\n", headless)
+	if os.Getenv("DEBUG_BROWSER") == "true" {
+		fmt.Println("Launching Chrome")
+		fmt.Println()
+		fmt.Printf("INFO Using persistent Chrome profile:\n%s\n\n", filepath.Clean(filepath.Join(resolvedUserDataDir, resolvedProfileDir)))
+		fmt.Printf("Executable:\n%s\n\n", execPath)
+		fmt.Printf("User Data Directory:\n%s\n\n", resolvedUserDataDir)
+		fmt.Printf("Browser Profile:\n%s\n\n", resolvedProfileDir)
+		fmt.Printf("Headless:\n%t\n\n", headless)
+	}
 
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	ctx, cancelCtx := chromedp.NewContext(allocCtx)
@@ -202,12 +204,14 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 		actualExecPath = strings.TrimSpace(actualExecPath)
 		actualCmdLine = strings.TrimSpace(actualCmdLine)
 
-		fmt.Println("----------------------------------------")
-		fmt.Println("Chrome Version Diagnostics Info:")
-		fmt.Printf("Profile Path:    %s\n", actualProfilePath)
-		fmt.Printf("Executable Path: %s\n", actualExecPath)
-		fmt.Printf("Command Line:    %s\n", actualCmdLine)
-		fmt.Println("----------------------------------------")
+		if os.Getenv("DEBUG_BROWSER") == "true" {
+			fmt.Println("----------------------------------------")
+			fmt.Println("Chrome Version Diagnostics Info:")
+			fmt.Printf("Profile Path:    %s\n", actualProfilePath)
+			fmt.Printf("Executable Path: %s\n", actualExecPath)
+			fmt.Printf("Command Line:    %s\n", actualCmdLine)
+			fmt.Println("----------------------------------------")
+		}
 
 		// 3. Verify that the reported Profile Path exactly matches the configured path
 		if profilePath != "" {
@@ -228,8 +232,10 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 		cdpCookies, err = network.GetCookies().Do(ctx)
 		return err
 	}))
-	fmt.Printf("Cookie Count:      %d\n", len(cdpCookies))
-	fmt.Println("----------------------------------------")
+	if os.Getenv("DEBUG_BROWSER") == "true" {
+		fmt.Printf("Cookie Count:      %d\n", len(cdpCookies))
+		fmt.Println("----------------------------------------")
+	}
 
 	// 6. Save diagnostic page and screenshot before LinkedIn validation
 	_ = os.MkdirAll(".discovery/debug", 0755)

@@ -83,6 +83,8 @@ type Engine struct {
 	failedCompanyIDs    map[string]bool
 	skippedCompanyIDs   map[string]bool
 	retryQueue          map[string]RetryItem
+	activeEvidences     map[string][]types.PostEvidence
+	activeEvidencesMu   sync.Mutex
 	rlEventsCount       int64
 
 	// activeWorkers is an atomic counter incremented when a worker goroutine starts
@@ -261,6 +263,7 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 		failedCompanyIDs:    make(map[string]bool),
 		skippedCompanyIDs:   make(map[string]bool),
 		retryQueue:          make(map[string]RetryItem),
+		activeEvidences:     make(map[string][]types.PostEvidence),
 	}
 
 	return e
@@ -289,7 +292,7 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 		return nil, fmt.Errorf("discovery engine: input lead search plan is nil")
 	}
 	if marketGraph == nil {
-		return nil, fmt.Errorf("discovery engine: input market graph is nil")
+		marketGraph = graph.NewKnowledgeGraph("")
 	}
 
 	e.metricsTracker.TotalStart = time.Now()
@@ -379,44 +382,52 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 		}
 	}
 
-	// 2. Company & Post Search
-	e.logger.Info("[DISCOVERY] Searching company listings")
+	// 2. Company Search Phase (bulk search)
+	e.logger.Info("[DISCOVERY] Running company search queries in bulk")
 	companyURLs, err := e.runSearchWorkers(ctx, activeCompanyQueries, types.SearchTypeCompany)
 	if err != nil {
-		return nil, fmt.Errorf("company search failed: %w", err)
+		return nil, fmt.Errorf("company search phase failed: %w", err)
 	}
-	e.logger.Info("[DISCOVERY] Company search finished", "found", len(companyURLs))
 	metrics.CompaniesFound = len(companyURLs)
 	e.metricsTracker.CompaniesFound = len(companyURLs)
 
-	e.logger.Info("[DISCOVERY] Searching post listings")
+	// 3. Post Search Phase (bulk search)
+	e.logger.Info("[DISCOVERY] Running post search queries in bulk")
 	postURLs, err := e.runSearchWorkers(ctx, activePostQueries, types.SearchTypePost)
 	if err != nil {
-		return nil, fmt.Errorf("post search failed: %w", err)
+		return nil, fmt.Errorf("post search phase failed: %w", err)
 	}
-	e.logger.Info("[DISCOVERY] Post search finished", "found", len(postURLs))
 	metrics.PostsFound = len(postURLs)
 	e.metricsTracker.PostsFound = len(postURLs)
 
-	// 3. Post URL Collection & Resolution
-	e.logger.Info("[DISCOVERY] Collecting resolved post details")
+	// Filter post URLs
 	var activePostURLs []types.DiscoveredURL
 	for _, u := range postURLs {
 		norm := normalizer.NormalizeURL(u.URL)
-		if norm != "" && !e.processedCompanyIDs[norm] && !e.failedCompanyIDs[norm] && !e.skippedCompanyIDs[norm] {
-			activePostURLs = append(activePostURLs, u)
+		if norm != "" {
+			e.globalSeenMu.Lock()
+			isDone := e.processedCompanyIDs[norm] || e.failedCompanyIDs[norm] || e.skippedCompanyIDs[norm]
+			e.globalSeenMu.Unlock()
+			if !isDone {
+				activePostURLs = append(activePostURLs, u)
+			}
 		}
 	}
-	postPages, err := e.runPostCollectionWorkers(ctx, activePostURLs)
-	if err != nil {
-		e.logger.Error("post collection failed", "error", err)
-	}
-	metrics.PostsCollected = len(postPages)
 
-	e.logger.Info("[DISCOVERY] Resolving posts into companies")
+	// 4. Collect and Resolve Posts (bulk collection)
+	var postPages []types.RawPage
+	if len(activePostURLs) > 0 {
+		e.logger.Info("[DISCOVERY] Collecting post pages in bulk", "count", len(activePostURLs))
+		postPages, err = e.runPostCollectionWorkers(ctx, activePostURLs)
+		if err != nil {
+			e.logger.Error("post collection failed", "error", err)
+		}
+		metrics.PostsCollected = len(postPages)
+	}
+
+	// Resolve post candidate companies into resolvedCompanyURLs
 	var resolvedCompanyURLs []types.DiscoveredURL
 	seenResolved := make(map[string]bool)
-	pendingEvidencesMap := make(map[string][]types.PostEvidence)
 
 	for _, page := range postPages {
 		res := post.Resolve(page.URL, page.HTML)
@@ -428,7 +439,10 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 				normURL := normalizer.NormalizeURL(candidate.LinkedInURL)
 				if normURL != "" {
 					pe := res.BuildPostEvidence(candidate)
-					pendingEvidencesMap[normURL] = append(pendingEvidencesMap[normURL], pe)
+					e.activeEvidencesMu.Lock()
+					e.activeEvidences[normURL] = append(e.activeEvidences[normURL], pe)
+					e.activeEvidencesMu.Unlock()
+
 					if !seenResolved[normURL] {
 						seenResolved[normURL] = true
 						resolvedCompanyURLs = append(resolvedCompanyURLs, types.DiscoveredURL{
@@ -447,7 +461,10 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 				if sErr == nil && len(results) > 0 {
 					resURL := normalizer.NormalizeURL(results[0].URL)
 					if resURL != "" {
-						pendingEvidencesMap[resURL] = append(pendingEvidencesMap[resURL], pe)
+						e.activeEvidencesMu.Lock()
+						e.activeEvidences[resURL] = append(e.activeEvidences[resURL], pe)
+						e.activeEvidencesMu.Unlock()
+
 						if !seenResolved[resURL] {
 							seenResolved[resURL] = true
 							resolvedCompanyURLs = append(resolvedCompanyURLs, types.DiscoveredURL{
@@ -465,37 +482,41 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 		}
 	}
 
-	// 4. Deduplicate company URLs
-	var allTargetURLs []types.DiscoveredURL
-	allTargetURLs = append(allTargetURLs, companyURLs...)
-	allTargetURLs = append(allTargetURLs, resolvedCompanyURLs...)
+	// 5. Combine and filter target company URLs
+	var combinedCompanyURLs []types.DiscoveredURL
+	combinedCompanyURLs = append(combinedCompanyURLs, companyURLs...)
+	combinedCompanyURLs = append(combinedCompanyURLs, resolvedCompanyURLs...)
 
-	e.targetCompanyMu.Lock()
-	seenCompanies := make(map[string]bool)
-	for _, raw := range allTargetURLs {
+	e.targetCompanyURLs = make([]types.DiscoveredURL, 0)
+	seenTarget := make(map[string]bool)
+	for _, raw := range combinedCompanyURLs {
 		norm := normalizer.NormalizeURL(raw.URL)
 		if norm == "" {
 			continue
 		}
-		if e.processedCompanyIDs[norm] || e.failedCompanyIDs[norm] || e.skippedCompanyIDs[norm] {
+		e.globalSeenMu.Lock()
+		isDone := e.processedCompanyIDs[norm] || e.failedCompanyIDs[norm] || e.skippedCompanyIDs[norm]
+		e.globalSeenMu.Unlock()
+		if isDone {
 			continue
 		}
-		if !seenCompanies[norm] {
-			seenCompanies[norm] = true
+		if !seenTarget[norm] {
+			seenTarget[norm] = true
 			raw.URL = norm
 			e.targetCompanyURLs = append(e.targetCompanyURLs, raw)
 		}
 	}
-	e.targetCompanyMu.Unlock()
 
-	// 5. Incremental Company Collection & Graph Insertion
-	colStats := &collectionStats{}
-	e.logger.Info("[DISCOVERY] Resuming incremental collection of company profiles", "count", len(e.targetCompanyURLs))
-	companyPages, collectErr := e.runCollectionWorkers(ctx, e.targetCompanyURLs, colStats)
-	if collectErr != nil {
-		e.logger.Error("collection process encountered error", "error", collectErr)
+	// 5.5 Company Profile Collection Phase (incremental on targetCompanyURLs)
+	if len(e.targetCompanyURLs) > 0 {
+		e.logger.Info("[DISCOVERY] Scraping and parsing company profiles in bulk", "count", len(e.targetCompanyURLs))
+		colStats := &collectionStats{}
+		companyPages, collectErr := e.runCollectionWorkers(ctx, e.targetCompanyURLs, colStats)
+		if collectErr != nil {
+			e.logger.Error("collection process encountered error", "error", collectErr)
+		}
+		metrics.CompaniesCollected = len(companyPages)
 	}
-	metrics.CompaniesCollected = len(companyPages)
 
 	// 6. Enrichment stages - Bypassed (enrichment occurs in downstream Enrichment stage)
 	e.logger.Info("[DISCOVERY] Bypassing candidate enrichment within Discovery Engine")
@@ -541,7 +562,7 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 	metrics.TotalDuration = elapsed
 	metrics.LinkedInCompanyQueries = len(companyQueries)
 	metrics.LinkedInPostQueries = len(postQueries)
-	metrics.PagesCrawled = len(postPages) + processedCount
+	metrics.PagesCrawled = metrics.PostsCollected + processedCount
 	metrics.SearchQueriesExecuted = len(companyQueries) + len(postQueries)
 	metrics.NewCompanies = processedCount
 
@@ -1264,7 +1285,7 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 						resultsChan <- *page
 
 						pStats := &parserStats{}
-						parsed := e.runParserWorkers([]types.RawPage{*page}, nil, pStats)
+						parsed := e.runParserWorkers([]types.RawPage{*page}, e.activeEvidences, pStats)
 						if len(parsed) > 0 {
 							e.activeGraphMu.Lock()
 							for i := range parsed {
@@ -1506,7 +1527,14 @@ func (e *Engine) runParserWorkers(companyPages []types.RawPage, pendingEvidences
 					ParserVersion:    merge.EvidenceParserVersion,
 				})
 
-				if evs, found := pendingEvidencesMap[page.URL]; found {
+				var evs []types.PostEvidence
+				var found bool
+				if pendingEvidencesMap != nil {
+					e.activeEvidencesMu.Lock()
+					evs, found = pendingEvidencesMap[page.URL]
+					e.activeEvidencesMu.Unlock()
+				}
+				if found {
 					c.PostEvidences = append(c.PostEvidences, evs...)
 					for _, pe := range evs {
 						evidenceID := GenerateDeterministicEvidenceID(pe.URL, "post_content", pe.Text)
