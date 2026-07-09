@@ -19,29 +19,36 @@ type Source interface {
 	Find(ctx context.Context, c CompanyInput, roles []string) ([]Person, error)
 }
 
-// Source names. Ordering below (in DefaultSources) encodes the PRD priority:
-// LinkedIn → Team page → Website → GitHub → Blog → Conference → Crunchbase.
+// Source names. Ordering below (in DefaultSources) encodes the Phase 1 priority.
 const (
-	SourceLinkedIn   = "linkedin"
-	SourceTeamPage   = "team_page"
-	SourceWebsite    = "website"
-	SourceGitHub     = "github"
-	SourceBlog       = "blog"
-	SourceConference = "conference"
-	SourceCrunchbase = "crunchbase"
+	SourceTeamPage          = "team_page"
+	SourceLeadershipPage    = "leadership_page"
+	SourceAboutPage         = "about_page"
+	SourceWebsite           = "website"
+	SourceLinkedInEmployees = "linkedin_employees"
+	SourceLinkedInSearch    = "linkedin_search"
+	SourceLinkedInBrowser   = "linkedin_browser"
+	SourceGitHub            = "github"
+	SourceBlog              = "blog"
+	SourcePressReleases     = "press_releases"
+	SourceConference        = "conference"
 )
 
 // sourceBaseConfidence is the starting confidence a person gets from being found
 // by a given source alone, before agreement/role bonuses. More authoritative
 // sources start higher.
 var sourceBaseConfidence = map[string]int{
-	SourceLinkedIn:   70,
-	SourceCrunchbase: 65,
-	SourceTeamPage:   60,
-	SourceGitHub:     55,
-	SourceConference: 50,
-	SourceWebsite:    45,
-	SourceBlog:       40,
+	SourceLinkedInBrowser:   85,
+	SourceLinkedInEmployees: 75,
+	SourceLinkedInSearch:    70,
+	SourceTeamPage:          65,
+	SourceLeadershipPage:    65,
+	SourceAboutPage:         60,
+	SourceGitHub:            55,
+	SourcePressReleases:     50,
+	SourceWebsite:           50,
+	SourceBlog:              45,
+	SourceConference:        45,
 }
 
 func baseConfidence(source string) int {
@@ -51,13 +58,43 @@ func baseConfidence(source string) int {
 	return 40
 }
 
-// DefaultRoles is the fallback target-role list when the ICP supplies none. It
-// mirrors the PRD's decision-maker examples.
+// DefaultRoles is the fallback target-role list when the ICP supplies none.
 var DefaultRoles = []string{
-	"Founder", "Co-Founder", "CEO", "CTO", "Founding Engineer",
-	"VP Engineering", "VP of Engineering", "Head of Engineering",
-	"Head of Payments", "Director of Payments", "Product Payments",
-	"Engineering Manager", "Chief Technology Officer", "Chief Executive Officer",
+	"Founder",
+	"Co-Founder",
+	"CEO",
+	"CTO",
+	"COO",
+	"CPO",
+	"VP Engineering",
+	"VP Product",
+	"VP Technology",
+	"Head of Engineering",
+	"Head of Platform",
+	"Head of Payments",
+	"Engineering Manager",
+	"Founding Engineer",
+	"Principal Engineer",
+	"Staff Engineer",
+	"Payments Lead",
+	"Infrastructure Lead",
+	"Platform Lead",
+	"Developer Relations",
+	"Solutions Engineer",
+	"Sales Engineer",
+	"Product Manager",
+	"Engineering Director",
+	"Technical Lead",
+	"Chief Executive Officer",
+	"Chief Technology Officer",
+	"Chief Operating Officer",
+	"Chief Product Officer",
+	"Vice President of Engineering",
+	"VP of Engineering",
+	"VP of Product",
+	"VP of Technology",
+	"Director of Engineering",
+	"Tech Lead",
 }
 
 // CompileRoles resolves the target decision-maker roles from the onboarding ICP

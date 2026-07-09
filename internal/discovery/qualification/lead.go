@@ -176,6 +176,19 @@ func (l *LeadQualificationEngine) ScoreLead(ctx context.Context, companyResult *
 		return res
 	}
 
+	// No decision makers discovered: the people dimension is UNAVAILABLE, not a
+	// zero signal. Say so explicitly (never a silent 0), and let the overall
+	// score fall back to the company score rather than halving a strong company
+	// because the people scraper found nobody. The absence is surfaced as a risk
+	// factor in buildExplanation.
+	if len(input.People) == 0 {
+		res.PeopleScore = 0
+		res.DecisionMakerQuality = "No decision makers discovered"
+		res.OverallScore = res.CompanyScore
+		res.Explanation = buildExplanation(res, input, peopleScoreResponse{})
+		return res
+	}
+
 	ppl := l.scorePeople(ctx, input)
 	res.PeopleScore = ppl.PeopleScore
 	res.DecisionMakerQuality = ppl.DecisionMakerQuality
@@ -191,7 +204,8 @@ func (l *LeadQualificationEngine) ScoreLead(ctx context.Context, companyResult *
 	}
 	res.BestContact = pickBestContact(input.People, ppl.BestContactName)
 
-	// Overall = deterministic blend: 60% company, 40% people.
+	// Overall = deterministic blend: 60% company, 40% people. Derived from BOTH
+	// dimensions whenever decision makers were discovered.
 	res.OverallScore = (res.CompanyScore*6 + res.PeopleScore*4) / 10
 
 	res.Explanation = buildExplanation(res, input, ppl)

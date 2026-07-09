@@ -36,6 +36,34 @@ type CompanySummary struct {
 	Employees   string   `json:"employees"`
 	Location    string   `json:"location"`
 	Specialties []string `json:"specialties"`
+
+	// Rich company context carried over from Discovery. These give the LLM the
+	// full company picture (never "Business description length: 0") so scores
+	// separate strong companies from sparse ones instead of collapsing to a
+	// single value. All are optional — populated when Discovery resolved them.
+	Founded       string   `json:"founded,omitempty"`
+	Followers     string   `json:"followers,omitempty"`
+	CompanyType   string   `json:"company_type,omitempty"`
+	BusinessModel string   `json:"business_model,omitempty"`
+	Technologies  []string `json:"technologies,omitempty"`
+	BuyingSignals []string `json:"buying_signals,omitempty"`
+	Products      []string `json:"products,omitempty"`
+	Services      []string `json:"services,omitempty"`
+	Signals       []string `json:"signals,omitempty"`
+}
+
+// hasSubstance reports whether the company carries enough Discovery metadata to
+// judge fit. When false — no description/about, no industry, and no evidence —
+// there is nothing for the LLM to reason over, so the qualification stage
+// short-circuits to NEEDS_ENRICHMENT rather than spending an LLM call to guess.
+func (c CompanySummary) hasSubstance(evidence []Evidence) bool {
+	if strings.TrimSpace(c.Description) != "" || strings.TrimSpace(c.About) != "" {
+		return true
+	}
+	if strings.TrimSpace(c.Industry) != "" {
+		return true
+	}
+	return len(evidence) > 0
 }
 
 type Evidence struct {
@@ -207,6 +235,22 @@ type llmResponse struct {
 }
 
 func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input QualificationInput) (*QualificationResult, error) {
+	// Validation gate (spec Phase 6): a company with no description/about, no
+	// industry, and no evidence has nothing to qualify on. If there is a website
+	// to enrich from, return NEEDS_ENRICHMENT deterministically instead of
+	// wasting an LLM request guessing from an empty payload.
+	if !input.Company.hasSubstance(input.Evidence) && strings.TrimSpace(input.Company.Website) != "" {
+		result := &QualificationResult{
+			Decision:           NeedsEnrichment,
+			Confidence:         30,
+			QualificationScore: 45,
+			Reasoning:          "No description, industry, or evidence available from Discovery; enrich from website before evaluating fit.",
+			NeedsHumanReview:   false,
+		}
+		reconcile(result, input)
+		return result, nil
+	}
+
 	currCount := atomic.AddInt64(&debugCounter, 1)
 	shouldLog := currCount <= 3
 
@@ -216,6 +260,8 @@ func (l *LeadQualificationEngine) EvaluateCompany(ctx context.Context, input Qua
 		fmt.Printf("[DEBUG LEAD EVALUATION #%d]\n", currCount)
 		fmt.Printf("Company name: %s\n", input.Company.Name)
 		fmt.Printf("Business description length: %d\n", len(input.BusinessDescription))
+		fmt.Printf("Company description length: %d\n", len(input.Company.Description)+len(input.Company.About))
+		fmt.Printf("Company industry: %q\n", input.Company.Industry)
 		fmt.Printf("ICP length: %d\n", len(icpBytes))
 		fmt.Printf("Evidence count: %d\n", len(input.Evidence))
 	}

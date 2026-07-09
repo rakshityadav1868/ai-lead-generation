@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/search"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
@@ -49,9 +50,13 @@ func NewEngine(cfg Config, logger *slog.Logger) (*Engine, error) {
 	if len(roles) == 0 {
 		roles = DefaultRoles
 	}
+	searcher := cfg.Searcher
+	if searcher == nil {
+		searcher = search.New(5)
+	}
 	sources := cfg.Sources
 	if sources == nil {
-		sources = DefaultSources(fetcher, cfg.MaxPagesPerCompany)
+		sources = DefaultSources(fetcher, searcher, cfg.MaxPagesPerCompany)
 	}
 	return &Engine{
 		cfg:        cfg,

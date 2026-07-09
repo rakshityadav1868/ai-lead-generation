@@ -331,6 +331,17 @@ type SearchBudget struct {
 	EstimatedDiscoveryCoverage int `json:"estimated_discovery_coverage"`
 }
 
+type QualificationRules struct {
+	Competitors           []string `json:"competitors,omitempty"`
+	Partners              []string `json:"partners,omitempty"`
+	ExcludedCompanies     []string `json:"excluded_companies,omitempty"`
+	ExcludedIndustries    []string `json:"excluded_industries,omitempty"`
+	MustHaveSignals       []string `json:"must_have_signals,omitempty"`
+	MustNotHaveSignals    []string `json:"must_not_have_signals,omitempty"`
+	PreferredTechnologies []string `json:"preferred_technologies,omitempty"`
+	Disqualifiers         []string `json:"disqualifiers,omitempty"`
+}
+
 type PlannerStrategy struct {
 	BusinessUnderstanding BusinessUnderstanding `json:"business_understanding"`
 	CustomerUnderstanding CustomerUnderstanding `json:"customer_understanding"`
@@ -345,6 +356,7 @@ type PlannerStrategy struct {
 	PostQueryGroups     []QueryGroup        `json:"post_query_groups"`
 	SearchBudget        SearchBudget        `json:"search_budget"`
 	Reasoning           string              `json:"reasoning"`
+	QualificationRules  QualificationRules  `json:"qualification_rules,omitempty"`
 
 	// Downstream compatibility fields
 	VendorSummary   string          `json:"vendor_summary,omitempty"`

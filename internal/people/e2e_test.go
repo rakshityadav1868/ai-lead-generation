@@ -51,7 +51,7 @@ func TestEndToEnd_PeopleEngine_GraphCacheIncremental(t *testing.T) {
 		cfg.Workers = 1
 		cfg.Force = force
 		cfg.Fetcher = ff
-		cfg.Sources = DefaultSources(ff, 6)
+		cfg.Sources = DefaultSources(ff, nil, 6)
 		eng, err := NewEngine(cfg, logger)
 		if err != nil {
 			t.Fatalf("NewEngine: %v", err)

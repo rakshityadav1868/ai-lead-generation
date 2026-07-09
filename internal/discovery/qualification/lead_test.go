@@ -33,7 +33,12 @@ func leadInput() LeadInput {
 	return LeadInput{
 		BusinessDescription: "We sell payment infra tooling.",
 		ICP:                 types.CustomerUnderstanding{Geographies: "US"},
-		Company:             CompanySummary{Name: "Acme", Website: "acme.com"},
+		Company: CompanySummary{
+			Name:        "Acme",
+			Website:     "acme.com",
+			Description: "Acme builds payment orchestration infrastructure for fintechs.",
+			Industry:    "Payments Infrastructure",
+		},
 		People: []people.PersonView{
 			{Name: "Jane Founder", Title: "CEO", Confidence: 85},
 			{Name: "Bob Eng", Title: "Engineer", Confidence: 50},

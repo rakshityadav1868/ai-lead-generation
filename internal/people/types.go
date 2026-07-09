@@ -18,6 +18,7 @@ package people
 import (
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/search"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
 
@@ -36,10 +37,11 @@ type Person struct {
 	ID        string `json:"id"`
 	CompanyID string `json:"company_id"`
 
-	Name     string `json:"name"`
-	Title    string `json:"title"`
-	LinkedIn string `json:"linkedin,omitempty"`
-	Website  string `json:"website,omitempty"`
+	Name             string `json:"name"`
+	Title            string `json:"title"`
+	LinkedIn         string `json:"linkedin,omitempty"`
+	Website          string `json:"website,omitempty"`
+	ReasonDiscovered string `json:"reason_discovered,omitempty"`
 
 	// Sources lists every source that independently surfaced this person
 	// (deduplicated + merged). More agreeing sources ⇒ higher Confidence.
@@ -89,13 +91,17 @@ type PersonEvidence struct {
 // EvidenceTypeLabels maps a source name to the human-facing evidence type used
 // in PersonEvidence.Type and in the graph.
 var EvidenceTypeLabels = map[string]string{
-	SourceLinkedIn:   "LinkedIn",
-	SourceTeamPage:   "Team Page",
-	SourceWebsite:    "Website",
-	SourceGitHub:     "GitHub",
-	SourceBlog:       "Blog",
-	SourceConference: "Conference",
-	SourceCrunchbase: "Crunchbase",
+	SourceTeamPage:          "Team Page",
+	SourceLeadershipPage:    "Leadership Page",
+	SourceAboutPage:         "About Page",
+	SourceWebsite:           "Website",
+	SourceLinkedInEmployees: "LinkedIn Employees",
+	SourceLinkedInSearch:    "LinkedIn Search",
+	SourceLinkedInBrowser:   "LinkedIn Browser",
+	SourceGitHub:            "GitHub",
+	SourceBlog:              "Blog",
+	SourcePressReleases:     "Press Releases",
+	SourceConference:        "Conference",
 }
 
 // evidenceTypeLabel returns the human label for a source, defaulting to the
@@ -240,14 +246,15 @@ type CompanyInput struct {
 // qualification stage imports this instead of the whole Person so it never
 // depends on people internals.
 type PersonView struct {
-	Name           string `json:"name"`
-	Title          string `json:"title"`
-	LinkedIn       string `json:"linkedin,omitempty"`
-	Location       string `json:"location,omitempty"`
-	Headline       string `json:"headline,omitempty"`
-	Role           string `json:"role,omitempty"`
-	CurrentCompany string `json:"current_company,omitempty"`
-	Confidence     int    `json:"confidence"`
+	Name             string `json:"name"`
+	Title            string `json:"title"`
+	LinkedIn         string `json:"linkedin,omitempty"`
+	Location         string `json:"location,omitempty"`
+	Headline         string `json:"headline,omitempty"`
+	Role             string `json:"role,omitempty"`
+	CurrentCompany   string `json:"current_company,omitempty"`
+	Confidence       int    `json:"confidence"`
+	ReasonDiscovered string `json:"reason_discovered,omitempty"`
 
 	// ConfidenceReasons is the deterministic explanation of Confidence, exposed so
 	// AI Qualification can surface WHY a contact was selected.
@@ -268,10 +275,11 @@ type PersonView struct {
 // View projects a Person (plus its enrichment, if present) into a PersonView.
 func (p Person) View() PersonView {
 	v := PersonView{
-		Name:       p.Name,
-		Title:      p.Title,
-		LinkedIn:   p.LinkedIn,
-		Confidence: p.Confidence,
+		Name:             p.Name,
+		Title:            p.Title,
+		LinkedIn:         p.LinkedIn,
+		Confidence:       p.Confidence,
+		ReasonDiscovered: p.ReasonDiscovered,
 	}
 	if p.ConfidenceBreakdown != nil {
 		v.ConfidenceReasons = p.ConfidenceBreakdown.Reasons
@@ -324,6 +332,10 @@ type Config struct {
 	// Fetcher is the HTTP page fetcher used by the website/team-page sources and
 	// by enrichment. When nil a gather.HTTPFetcher is created.
 	Fetcher gather.Fetcher
+
+	// Searcher is the search client used by search-based discovery sources.
+	// When nil a default searcher is created.
+	Searcher *search.Searcher
 }
 
 // DefaultConfig returns production defaults mirroring the other engines.

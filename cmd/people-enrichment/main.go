@@ -21,24 +21,32 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/session"
 	ltypes "github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/people"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
 
 func main() {
 	loadEnv(".env")
 
 	var (
-		inputFlag    = flag.String("input", "", "Flat discovery-results.json ([]CompanyInput). Mutually exclusive with -graph")
-		graphFlag    = flag.String("graph", "", "Discovery/pipeline knowledge graph JSON (candidate companies read from it)")
-		strategyFlag = flag.String("strategy", "", "Optional PlannerStrategy JSON (supplies target decision-maker roles)")
-		outputFlag   = flag.String("output", "people-results.json", "Path to write people-results.json")
-		stateDir     = flag.String("state-dir", ".people", "State/memory directory")
-		workersFlag  = flag.Int("workers", 3, "Concurrent company workers")
-		maxPagesFlag = flag.Int("max-pages", 6, "Max website pages fetched per company")
-		forceFlag    = flag.Bool("force", false, "Ignore memory freshness and re-discover")
-		logLevel     = flag.String("log-level", "info", "Log level: debug | info | warn | error")
+		inputFlag          = flag.String("input", "", "Flat discovery-results.json ([]CompanyInput). Mutually exclusive with -graph")
+		graphFlag          = flag.String("graph", "", "Discovery/pipeline knowledge graph JSON (candidate companies read from it)")
+		strategyFlag       = flag.String("strategy", "", "Optional PlannerStrategy JSON (supplies target decision-maker roles)")
+		outputFlag         = flag.String("output", "people-results.json", "Path to write people-results.json")
+		stateDir           = flag.String("state-dir", ".people", "State/memory directory")
+		workersFlag        = flag.Int("workers", 3, "Concurrent company workers")
+		maxPagesFlag       = flag.Int("max-pages", 6, "Max website pages fetched per company")
+		forceFlag          = flag.Bool("force", false, "Ignore memory freshness and re-discover")
+		logLevel           = flag.String("log-level", "info", "Log level: debug | info | warn | error")
+		browserFlag        = flag.String("browser", "chrome", "Browser engine: chrome | firefox")
+		chromeProfileFlag  = flag.String("chrome-profile", "", "Chrome profile directory")
+		firefoxProfileFlag = flag.String("firefox-profile", "", "Firefox profile directory")
+		headlessFlag       = flag.Bool("headless", false, "Run browser headless")
+		scrapeLinkedInFlag = flag.Bool("scrape-linkedin", false, "Enable browser-based LinkedIn company people scraping")
 	)
 	flag.Parse()
 
@@ -70,6 +78,43 @@ func main() {
 	cfg.MaxPagesPerCompany = *maxPagesFlag
 	cfg.Force = *forceFlag
 	cfg.Roles = people.CompileRoles(loadStrategy(logger, *strategyFlag))
+
+	// Browser initialization for LinkedIn Company People Scrape
+	var b browser.Browser
+	if *scrapeLinkedInFlag {
+		logger.Info("launching_linkedin_browser_for_scraping", "browser", *browserFlag)
+		var err error
+		b, err = launchBrowser(*browserFlag, *headlessFlag, *chromeProfileFlag, *firefoxProfileFlag)
+		if err != nil {
+			logger.Error("failed to launch browser for scraping", "error", err)
+			os.Exit(1)
+		}
+		defer b.Close()
+
+		sm := session.NewSessionManager(*chromeProfileFlag, false)
+		if strings.ToLower(os.Getenv("MOCK_LINKEDIN")) != "true" {
+			if err := sm.Validate(b); err != nil {
+				logger.Error("linkedin_session_validation_failed", "error", err)
+				os.Exit(1)
+			}
+			logger.Info("linkedin_session_validated_successfully")
+		}
+
+		// Inject browser sources
+		fetcher, err := gather.NewHTTPFetcher(cfg.FetchTimeout)
+		if err != nil {
+			logger.Error("failed to init fetcher", "error", err)
+			os.Exit(1)
+		}
+		cfg.Fetcher = fetcher
+		
+		browserSrc := people.NewLinkedInBrowserSource(b)
+		cfg.Sources = []people.Source{
+			browserSrc,
+		}
+		// Fall back to default sources too (without searcher to avoid rate-limited yahoo searches)
+		cfg.Sources = append(cfg.Sources, people.DefaultSources(cfg.Fetcher, nil, cfg.MaxPagesPerCompany)...)
+	}
 
 	engine, err := people.NewEngine(cfg, logger)
 	if err != nil {
@@ -168,5 +213,22 @@ func loadEnv(path string) {
 		if _, exists := os.LookupEnv(key); !exists {
 			_ = os.Setenv(key, val)
 		}
+	}
+}
+
+// launchBrowser constructs the configured browser engine.
+func launchBrowser(engine string, headless bool, chromeProfile, firefoxProfile string) (browser.Browser, error) {
+	switch strings.ToLower(strings.TrimSpace(engine)) {
+	case "firefox":
+		liAt := os.Getenv("LINKEDIN_LI_AT")
+		if liAt == "" && strings.ToLower(os.Getenv("MOCK_LINKEDIN")) != "true" {
+			fmt.Println("NOTE: LINKEDIN_LI_AT is not set in .env. Firefox will reuse its persistent profile;")
+			fmt.Println("      if that profile is not already logged into LinkedIn, add the li_at cookie to .env.")
+		}
+		return browser.NewFirefoxBrowser(headless, liAt, firefoxProfile)
+	case "chrome", "google-chrome", "google chrome", "":
+		return browser.NewChromedpBrowser(headless, chromeProfile)
+	default:
+		return nil, fmt.Errorf("unsupported browser engine %q (use chrome | firefox)", engine)
 	}
 }

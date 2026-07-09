@@ -54,7 +54,15 @@ func TestReconcileKeepsDisqualifiedReject(t *testing.T) {
 
 	engine := New(mock)
 	result, err := engine.EvaluateCompany(context.Background(), QualificationInput{
-		Company: CompanySummary{Name: "Rival", Website: "https://rival.com"},
+		// Has substance (a description the LLM can actually judge), so it reaches
+		// the LLM rather than the empty-company NEEDS_ENRICHMENT gate. The LLM
+		// flags real disqualifiers, so reconcile keeps the REJECT.
+		Company: CompanySummary{
+			Name:        "Rival",
+			Website:     "https://rival.com",
+			Description: "Rival sells a directly competing payments product.",
+			Industry:    "Payments",
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

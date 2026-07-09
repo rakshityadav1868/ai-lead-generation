@@ -202,36 +202,63 @@ func Save(path string, result *Result) error {
 
 // ─── Phase 3 Graph Qualification Engine ──────────────────────────────────────
 
-const qualificationSystemPrompt = `You are a Lead Qualification Engine.
-Your job is to determine whether an enriched company profile matches the Ideal Customer Profile (ICP).
+const qualificationSystemPrompt = `You are an AI Lead Qualification Engine.
 
-You must NOT do any web crawling or searching. Only use the provided company profile details.
+Your job is to determine whether an enriched company matches the campaign's Ideal Customer Profile (ICP).
 
-You will receive:
-1. Ideal Customer Profile (ICP)
-2. Enriched Company Profile
+You must NOT browse the web.
+Only use the provided campaign strategy and company profile.
 
-Compare the company against the ICP:
-- Employee size
-- Geography
-- Industry
-- Business Model
-- Technology fit
-- Buying Signals
-- Competitor Detection
-- Website Liveness
-- ICP Match
+The campaign strategy contains:
+- Target industries
+- Target company sizes
+- Target geographies
+- Business model fit
+- Target technologies
+- Buying signals
+- Qualification hints
+- Prioritization rules
+- Decision maker roles
+- Excluded company types
+- Competitor definitions
+- Disqualifiers
 
-Your output MUST be a single, valid JSON object with this exact schema:
+Evaluate the company across:
+
+1. ICP Match
+2. Industry Fit
+3. Company Size Fit
+4. Geography Fit
+5. Business Model Fit
+6. Technology Fit
+7. Buying Signals
+8. Growth Signals
+9. Decision Maker Availability
+10. Competitor Detection
+11. Disqualifiers
+12. Website / Company Validity
+
+Important:
+
+- Never infer competitors. Only use the provided competitors list inside qualification_rules.
+- Never invent exclusions. Only use the provided excluded_companies or excluded_industries list inside qualification_rules.
+- If a rule is absent (e.g. competitors, excluded_companies, or disqualifiers list is empty or missing), ignore that dimension completely instead of guessing.
+- Do not hardcode product categories such as payment gateway, CRM, HR software, cybersecurity, etc.
+- Every decision must be based only on the supplied campaign strategy.
+
+Return exactly:
+
 {
   "decision": "HOT_LEAD | QUALIFIED | LOW_PRIORITY | REJECT",
   "confidence": 0-100,
-  "reason": "Detailed reasoning for your decision",
-  "positive_signals": ["list of positive signals found"],
-  "negative_signals": ["list of negative signals/disqualifiers found"]
+  "reason": "...",
+  "positive_signals": [],
+  "negative_signals": [],
+  "missing_information": [],
+  "risk_factors": []
 }
 
-Only return raw JSON. Do NOT wrap output in markdown code blocks.`
+Return ONLY valid JSON.`
 
 type QualificationEngine struct {
 	provider llm.Provider
@@ -279,35 +306,94 @@ func (qe *QualificationEngine) RunQualification(ctx context.Context, g *graph.Kn
 			"extraction_confidence": n.Properties["extraction_confidence"],
 		}
 
-		payload := struct {
-			ICP     *ltypes.PlannerStrategy `json:"icp"`
-			Company map[string]interface{}  `json:"company"`
-		}{
-			ICP:     planner,
-			Company: compProfile,
+		// Deterministic checks before calling LLM
+		isRejected := false
+		rejectReason := ""
+
+		if planner != nil {
+			rules := planner.QualificationRules
+
+			// 1. ExcludedCompanies check
+			if matchesAny(n.CanonicalName, rules.ExcludedCompanies) {
+				isRejected = true
+				rejectReason = fmt.Sprintf("Company matches excluded company in campaign rules (%s)", n.CanonicalName)
+			}
+
+			// 2. Competitors check
+			if !isRejected && matchesAny(n.CanonicalName, rules.Competitors) {
+				isRejected = true
+				rejectReason = fmt.Sprintf("Company matches classified competitor in campaign rules (%s)", n.CanonicalName)
+			}
+
+			// 3. ExcludedIndustries check
+			industryVal := fmt.Sprintf("%v", n.Properties["industry"])
+			if !isRejected && industryVal != "" && matchesAny(industryVal, rules.ExcludedIndustries) {
+				isRejected = true
+				rejectReason = fmt.Sprintf("Company industry %q matches excluded industry in campaign rules", industryVal)
+			}
+
+			// 4. MustHaveSignals check
+			if !isRejected {
+				for _, reqSig := range rules.MustHaveSignals {
+					if reqSig != "" && !matchesSignal(compProfile, reqSig) {
+						isRejected = true
+						rejectReason = fmt.Sprintf("Required buying signal %q is missing from the company profile", reqSig)
+						break
+					}
+				}
+			}
+
+			// 5. MustNotHaveSignals check
+			if !isRejected {
+				for _, forbiddenSig := range rules.MustNotHaveSignals {
+					if forbiddenSig != "" && matchesSignal(compProfile, forbiddenSig) {
+						isRejected = true
+						rejectReason = fmt.Sprintf("Forbidden buying signal %q was detected on the company profile", forbiddenSig)
+						break
+					}
+				}
+			}
 		}
-
-		payloadBytes, _ := json.Marshal(payload)
-
-		resp, err := qe.provider.Complete(ctx, llm.CompletionRequest{
-			SystemPrompt: qualificationSystemPrompt,
-			UserPrompt:   string(payloadBytes),
-			MaxTokens:    1500,
-			Temperature:  0.1,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed LLM qualification for company %s: %w", n.CanonicalName, err)
-		}
-
-		content := strings.TrimSpace(resp.Content)
-		content = strings.TrimPrefix(content, "```json")
-		content = strings.TrimPrefix(content, "```")
-		content = strings.TrimSuffix(content, "```")
-		content = strings.TrimSpace(content)
 
 		var decision LLMDecision
-		if err := json.Unmarshal([]byte(content), &decision); err != nil {
-			return nil, fmt.Errorf("failed parsing qualification JSON for company %s: %w, content: %q", n.CanonicalName, err, content)
+		if isRejected {
+			decision = LLMDecision{
+				Decision:        "REJECT",
+				Confidence:      100,
+				Reason:          rejectReason,
+				PositiveSignals: []string{},
+				NegativeSignals: []string{rejectReason},
+			}
+		} else {
+			payload := struct {
+				ICP     *ltypes.PlannerStrategy `json:"icp"`
+				Company map[string]interface{}  `json:"company"`
+			}{
+				ICP:     planner,
+				Company: compProfile,
+			}
+
+			payloadBytes, _ := json.Marshal(payload)
+
+			resp, err := qe.provider.Complete(ctx, llm.CompletionRequest{
+				SystemPrompt: qualificationSystemPrompt,
+				UserPrompt:   string(payloadBytes),
+				MaxTokens:    1500,
+				Temperature:  0.1,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("failed LLM qualification for company %s: %w", n.CanonicalName, err)
+			}
+
+			content := strings.TrimSpace(resp.Content)
+			content = strings.TrimPrefix(content, "```json")
+			content = strings.TrimPrefix(content, "```")
+			content = strings.TrimSuffix(content, "```")
+			content = strings.TrimSpace(content)
+
+			if err := json.Unmarshal([]byte(content), &decision); err != nil {
+				return nil, fmt.Errorf("failed parsing qualification JSON for company %s: %w, content: %q", n.CanonicalName, err, content)
+			}
 		}
 
 		// Calculate deterministic priority score and tier in Go
@@ -425,4 +511,45 @@ func calculatePriorityScore(decision string, posCount, negCount int) int {
 		score = 100
 	}
 	return score
+}
+
+func matchesAny(val string, list []string) bool {
+	valLower := strings.ToLower(strings.TrimSpace(val))
+	if valLower == "" {
+		return false
+	}
+	for _, item := range list {
+		itemLower := strings.ToLower(strings.TrimSpace(item))
+		if itemLower == "" {
+			continue
+		}
+		if valLower == itemLower || strings.Contains(valLower, itemLower) || strings.Contains(itemLower, valLower) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesSignal(cProfile map[string]interface{}, signal string) bool {
+	sigLower := strings.ToLower(strings.TrimSpace(signal))
+	if sigLower == "" {
+		return false
+	}
+	
+	if bs, ok := cProfile["buying_signals"].(string); ok && bs != "" {
+		if strings.Contains(strings.ToLower(bs), sigLower) {
+			return true
+		}
+	}
+	if ab, ok := cProfile["about"].(string); ok && ab != "" {
+		if strings.Contains(strings.ToLower(ab), sigLower) {
+			return true
+		}
+	}
+	if desc, ok := cProfile["description"].(string); ok && desc != "" {
+		if strings.Contains(strings.ToLower(desc), sigLower) {
+			return true
+		}
+	}
+	return false
 }

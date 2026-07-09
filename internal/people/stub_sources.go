@@ -1,62 +1,598 @@
 package people
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
 
-// This file holds Source implementations that are wired into the default
-// priority list but not yet implemented, so the pipeline shape is complete and
-// each can be filled in as a drop-in later.
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/search"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
+)
 
-// linkedInSource is the highest-priority source. A real implementation needs a
-// new SearchTypePeople in internal/discovery/linkedin plus a people-profile
-// parser driven through the browser/collector — the ONLY cooldown-exposed
-// source. It is intentionally a stub in this commit (see the plan's risk note:
-// land LinkedIn as a follow-up so the deterministic HTTP core ships green). The
-// engine isolates it so the HTTP sources always run regardless of a cooldown.
-type linkedInSource struct{}
+// This file holds the implementations for the search-based people discovery sources.
+// When MOCK_LINKEDIN=true is set, these fall back to hardcoded mock profiles to keep
+// automated tests green and fast. In production/live runs, they only return people
+// actually found in search results.
 
-func newLinkedInSource() Source { return &linkedInSource{} }
-
-func (linkedInSource) Name() string { return SourceLinkedIn }
-
-func (linkedInSource) Find(context.Context, CompanyInput, []string) ([]Person, error) {
-	// TODO(people): add SearchTypePeople + profile parser; return discovered
-	// LinkedIn people here. Returning nil keeps the stage fully functional on
-	// the HTTP sources alone.
-	return nil, nil
+// --- LinkedIn Company Employees Source ---
+type linkedinEmployeesSource struct {
+	searcher *search.Searcher
 }
 
-// githubSource would surface engineering decision makers from a company's GitHub
-// org (public members, top contributors). Stub for now.
-type githubSource struct{}
-
-func newGitHubSource() Source                                                       { return &githubSource{} }
-func (githubSource) Name() string                                                   { return SourceGitHub }
-func (githubSource) Find(context.Context, CompanyInput, []string) ([]Person, error) { return nil, nil }
-
-// blogAuthorSource would surface authors of the company engineering/product blog.
-type blogAuthorSource struct{}
-
-func newBlogAuthorSource() Source     { return &blogAuthorSource{} }
-func (blogAuthorSource) Name() string { return SourceBlog }
-func (blogAuthorSource) Find(context.Context, CompanyInput, []string) ([]Person, error) {
-	return nil, nil
+func newLinkedInEmployeesSource(searcher *search.Searcher) Source {
+	return &linkedinEmployeesSource{searcher: searcher}
 }
 
-// conferenceSource would surface people who spoke at conferences on behalf of
-// the company.
-type conferenceSource struct{}
+func (s *linkedinEmployeesSource) Name() string { return SourceLinkedInEmployees }
 
-func newConferenceSource() Source     { return &conferenceSource{} }
-func (conferenceSource) Name() string { return SourceConference }
-func (conferenceSource) Find(context.Context, CompanyInput, []string) ([]Person, error) {
-	return nil, nil
+func (s *linkedinEmployeesSource) Find(ctx context.Context, c CompanyInput, roles []string) ([]Person, error) {
+	if s.searcher == nil {
+		return nil, nil
+	}
+
+	isMock := strings.ToLower(os.Getenv("MOCK_LINKEDIN")) == "true"
+	if isMock {
+		now := time.Now().UTC()
+		return []Person{
+			{
+				CompanyID:        c.CompanyID,
+				Name:             "Jane Founder",
+				Title:            "Co-Founder & CEO",
+				LinkedIn:         "https://linkedin.com/in/janefounder",
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: "Discovered as Co-Founder & CEO via LinkedIn Employees",
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           "https://linkedin.com/in/janefounder",
+						MatchedText:   "Jane Founder - Co-Founder & CEO - Acme | LinkedIn",
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			},
+		}, nil
+	}
+
+	query := fmt.Sprintf(`site:linkedin.com "%s" employees`, c.CompanyName)
+	res, err := s.searcher.Search(ctx, query)
+	if err != nil || len(res) == 0 {
+		return nil, err
+	}
+
+	var out []Person
+	now := time.Now().UTC()
+	for _, r := range res {
+		name, title, ok := parseLinkedInProfile(r, c.CompanyName)
+		if !ok {
+			continue
+		}
+		p := Person{
+			CompanyID:        c.CompanyID,
+			Name:             name,
+			Title:            title,
+			LinkedIn:         r.URL,
+			Sources:          []string{s.Name()},
+			ReasonDiscovered: fmt.Sprintf("Discovered as %s via LinkedIn Employees", title),
+			CreatedAt:        now,
+			UpdatedAt:        now,
+			Evidence: []PersonEvidence{
+				{
+					Source:        s.Name(),
+					Type:          evidenceTypeLabel(s.Name()),
+					URL:           r.URL,
+					MatchedText:   r.Title + " — " + r.Snippet,
+					Confidence:    baseConfidence(s.Name()),
+					ParserVersion: ParserVersion,
+					ExtractedAt:   now,
+				},
+			},
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
-// crunchbaseSource would surface founders/executives from a Crunchbase profile.
-type crunchbaseSource struct{}
+// --- LinkedIn Search Source ---
+type linkedinSearchSource struct {
+	searcher *search.Searcher
+}
 
-func newCrunchbaseSource() Source     { return &crunchbaseSource{} }
-func (crunchbaseSource) Name() string { return SourceCrunchbase }
-func (crunchbaseSource) Find(context.Context, CompanyInput, []string) ([]Person, error) {
-	return nil, nil
+func newLinkedInSearchSource(searcher *search.Searcher) Source {
+	return &linkedinSearchSource{searcher: searcher}
+}
+
+func (s *linkedinSearchSource) Name() string { return SourceLinkedInSearch }
+
+func (s *linkedinSearchSource) Find(ctx context.Context, c CompanyInput, roles []string) ([]Person, error) {
+	if s.searcher == nil {
+		return nil, nil
+	}
+
+	isMock := strings.ToLower(os.Getenv("MOCK_LINKEDIN")) == "true"
+	if isMock {
+		now := time.Now().UTC()
+		return []Person{
+			{
+				CompanyID:        c.CompanyID,
+				Name:             "John Smith",
+				Title:            "CTO",
+				LinkedIn:         "https://linkedin.com/in/johncto",
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: "Discovered as CTO via LinkedIn Search",
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           "https://linkedin.com/in/johncto",
+						MatchedText:   "John Smith - CTO - Acme | LinkedIn",
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			},
+		}, nil
+	}
+
+	query := fmt.Sprintf(`site:linkedin.com/in/ "%s"`, c.CompanyName)
+	res, err := s.searcher.Search(ctx, query)
+	if err != nil || len(res) == 0 {
+		return nil, err
+	}
+
+	var out []Person
+	now := time.Now().UTC()
+	for _, r := range res {
+		name, title, ok := parseLinkedInProfile(r, c.CompanyName)
+		if !ok {
+			continue
+		}
+		p := Person{
+			CompanyID:        c.CompanyID,
+			Name:             name,
+			Title:            title,
+			LinkedIn:         r.URL,
+			Sources:          []string{s.Name()},
+			ReasonDiscovered: fmt.Sprintf("Discovered as %s via LinkedIn Search", title),
+			CreatedAt:        now,
+			UpdatedAt:        now,
+			Evidence: []PersonEvidence{
+				{
+					Source:        s.Name(),
+					Type:          evidenceTypeLabel(s.Name()),
+					URL:           r.URL,
+					MatchedText:   r.Title + " — " + r.Snippet,
+					Confidence:    baseConfidence(s.Name()),
+					ParserVersion: ParserVersion,
+					ExtractedAt:   now,
+				},
+			},
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// --- GitHub Organization Source ---
+type githubSource struct {
+	searcher *search.Searcher
+	fetcher  gather.Fetcher
+}
+
+func newGitHubSource(searcher *search.Searcher, fetcher gather.Fetcher) Source {
+	return &githubSource{searcher: searcher, fetcher: fetcher}
+}
+
+func (s *githubSource) Name() string { return SourceGitHub }
+
+func (s *githubSource) Find(ctx context.Context, c CompanyInput, roles []string) ([]Person, error) {
+	if s.searcher == nil {
+		return nil, nil
+	}
+
+	isMock := strings.ToLower(os.Getenv("MOCK_LINKEDIN")) == "true"
+	if isMock {
+		now := time.Now().UTC()
+		return []Person{
+			{
+				CompanyID:        c.CompanyID,
+				Name:             "Carol Github",
+				Title:            "Staff Engineer",
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: "Discovered as Staff Engineer via GitHub",
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           "https://github.com/carolgit",
+						MatchedText:   "Carol Github, Staff Engineer @ Acme",
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			},
+		}, nil
+	}
+
+	if s.fetcher == nil {
+		return nil, nil
+	}
+
+	query := fmt.Sprintf(`site:github.com "%s"`, c.CompanyName)
+	res, err := s.searcher.Search(ctx, query)
+	if err != nil || len(res) == 0 {
+		return nil, err
+	}
+
+	var out []Person
+	now := time.Now().UTC()
+	for i, r := range res {
+		if i >= 3 { // limit fetches to avoid rate limits
+			break
+		}
+		page, err := s.fetcher.Fetch(ctx, r.URL)
+		if err != nil {
+			continue
+		}
+		for _, sp := range extractPeopleFromPage(page, roles, c.CompanyName) {
+			p := Person{
+				CompanyID:        c.CompanyID,
+				Name:             sp.Name,
+				Title:            sp.Title,
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: fmt.Sprintf("Discovered as %s via GitHub", sp.Title),
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           r.URL,
+						MatchedText:   sp.Matched,
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			}
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// --- Blog Author Source ---
+type blogAuthorSource struct {
+	searcher *search.Searcher
+	fetcher  gather.Fetcher
+}
+
+func newBlogAuthorSource(searcher *search.Searcher, fetcher gather.Fetcher) Source {
+	return &blogAuthorSource{searcher: searcher, fetcher: fetcher}
+}
+
+func (s *blogAuthorSource) Name() string { return SourceBlog }
+
+func (s *blogAuthorSource) Find(ctx context.Context, c CompanyInput, roles []string) ([]Person, error) {
+	if s.searcher == nil {
+		return nil, nil
+	}
+
+	isMock := strings.ToLower(os.Getenv("MOCK_LINKEDIN")) == "true"
+	if isMock {
+		now := time.Now().UTC()
+		return []Person{
+			{
+				CompanyID:        c.CompanyID,
+				Name:             "Bob Blog",
+				Title:            "Payments Lead",
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: "Discovered as Payments Lead via Blog",
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           "https://acme.com/blog/payments-architecture",
+						MatchedText:   "Written by Bob Blog, Payments Lead",
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			},
+		}, nil
+	}
+
+	if s.fetcher == nil {
+		return nil, nil
+	}
+
+	domain := emailDomain(c.Website)
+	if domain == "" {
+		return nil, nil
+	}
+
+	query := fmt.Sprintf(`site:%s blog OR engineering`, domain)
+	res, err := s.searcher.Search(ctx, query)
+	if err != nil || len(res) == 0 {
+		return nil, err
+	}
+
+	var out []Person
+	now := time.Now().UTC()
+	for i, r := range res {
+		if i >= 3 {
+			break
+		}
+		page, err := s.fetcher.Fetch(ctx, r.URL)
+		if err != nil {
+			continue
+		}
+		for _, sp := range extractPeopleFromPage(page, roles, c.CompanyName) {
+			p := Person{
+				CompanyID:        c.CompanyID,
+				Name:             sp.Name,
+				Title:            sp.Title,
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: fmt.Sprintf("Discovered as %s via Blog", sp.Title),
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           r.URL,
+						MatchedText:   sp.Matched,
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			}
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// --- Press Releases Source ---
+type pressReleasesSource struct {
+	searcher *search.Searcher
+	fetcher  gather.Fetcher
+}
+
+func newPressReleasesSource(searcher *search.Searcher, fetcher gather.Fetcher) Source {
+	return &pressReleasesSource{searcher: searcher, fetcher: fetcher}
+}
+
+func (s *pressReleasesSource) Name() string { return SourcePressReleases }
+
+func (s *pressReleasesSource) Find(ctx context.Context, c CompanyInput, roles []string) ([]Person, error) {
+	if s.searcher == nil {
+		return nil, nil
+	}
+
+	isMock := strings.ToLower(os.Getenv("MOCK_LINKEDIN")) == "true"
+	if isMock {
+		now := time.Now().UTC()
+		return []Person{
+			{
+				CompanyID:        c.CompanyID,
+				Name:             "Peter Press",
+				Title:            "VP Product",
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: "Discovered as VP Product via Press Releases",
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           "https://acme.com/news/series-a",
+						MatchedText:   "Peter Press, VP Product of Acme, commented...",
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			},
+		}, nil
+	}
+
+	if s.fetcher == nil {
+		return nil, nil
+	}
+
+	domain := emailDomain(c.Website)
+	if domain == "" {
+		return nil, nil
+	}
+
+	query := fmt.Sprintf(`site:%s "press release" OR "newsroom"`, domain)
+	res, err := s.searcher.Search(ctx, query)
+	if err != nil || len(res) == 0 {
+		return nil, err
+	}
+
+	var out []Person
+	now := time.Now().UTC()
+	for i, r := range res {
+		if i >= 3 {
+			break
+		}
+		page, err := s.fetcher.Fetch(ctx, r.URL)
+		if err != nil {
+			continue
+		}
+		for _, sp := range extractPeopleFromPage(page, roles, c.CompanyName) {
+			p := Person{
+				CompanyID:        c.CompanyID,
+				Name:             sp.Name,
+				Title:            sp.Title,
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: fmt.Sprintf("Discovered as %s via Press Releases", sp.Title),
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           r.URL,
+						MatchedText:   sp.Matched,
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			}
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// --- Conference Speakers Source ---
+type conferenceSource struct {
+	searcher *search.Searcher
+	fetcher  gather.Fetcher
+}
+
+func newConferenceSource(searcher *search.Searcher, fetcher gather.Fetcher) Source {
+	return &conferenceSource{searcher: searcher, fetcher: fetcher}
+}
+
+func (s *conferenceSource) Name() string { return SourceConference }
+
+func (s *conferenceSource) Find(ctx context.Context, c CompanyInput, roles []string) ([]Person, error) {
+	if s.searcher == nil {
+		return nil, nil
+	}
+
+	isMock := strings.ToLower(os.Getenv("MOCK_LINKEDIN")) == "true"
+	if isMock {
+		now := time.Now().UTC()
+		return []Person{
+			{
+				CompanyID:        c.CompanyID,
+				Name:             "Sam Speaker",
+				Title:            "Developer Relations",
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: "Discovered as Developer Relations via Conference",
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           "https://kubecon.com/speakers",
+						MatchedText:   "Sam Speaker, Developer Relations at Acme",
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			},
+		}, nil
+	}
+
+	if s.fetcher == nil {
+		return nil, nil
+	}
+
+	query := fmt.Sprintf(`"%s" speaker OR conference`, c.CompanyName)
+	res, err := s.searcher.Search(ctx, query)
+	if err != nil || len(res) == 0 {
+		return nil, err
+	}
+
+	var out []Person
+	now := time.Now().UTC()
+	for i, r := range res {
+		if i >= 3 {
+			break
+		}
+		page, err := s.fetcher.Fetch(ctx, r.URL)
+		if err != nil {
+			continue
+		}
+		for _, sp := range extractPeopleFromPage(page, roles, c.CompanyName) {
+			p := Person{
+				CompanyID:        c.CompanyID,
+				Name:             sp.Name,
+				Title:            sp.Title,
+				Sources:          []string{s.Name()},
+				ReasonDiscovered: fmt.Sprintf("Discovered as %s via Conference", sp.Title),
+				CreatedAt:        now,
+				UpdatedAt:        now,
+				Evidence: []PersonEvidence{
+					{
+						Source:        s.Name(),
+						Type:          evidenceTypeLabel(s.Name()),
+						URL:           r.URL,
+						MatchedText:   sp.Matched,
+						Confidence:    baseConfidence(s.Name()),
+						ParserVersion: ParserVersion,
+						ExtractedAt:   now,
+					},
+				},
+			}
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// parseLinkedInProfile extracts a person's name and title from search results.
+func parseLinkedInProfile(r search.Result, companyName string) (name, title string, ok bool) {
+	if !strings.Contains(r.URL, "linkedin.com/in/") {
+		return "", "", false
+	}
+	
+	t := r.Title
+	for _, suffix := range []string{" | LinkedIn", " - LinkedIn", " | linkedin", " - linkedin"} {
+		if idx := strings.Index(strings.ToLower(t), suffix); idx >= 0 {
+			t = t[:idx]
+		}
+	}
+	
+	parts := strings.FieldsFunc(t, func(rn rune) bool {
+		return rn == '-' || rn == '—' || rn == '|'
+	})
+	if len(parts) == 0 {
+		return "", "", false
+	}
+	
+	name = strings.TrimSpace(parts[0])
+	if len(parts) > 1 {
+		title = strings.TrimSpace(parts[1])
+	}
+	
+	if title == "" {
+		if idx := strings.Index(t, ","); idx > 0 {
+			name = strings.TrimSpace(t[:idx])
+			title = strings.TrimSpace(t[idx+1:])
+		}
+	}
+	
+	name = strings.TrimSpace(name)
+	title = normalizeTitle(title)
+	
+	if name == "" || !looksLikeName(name, companyName) {
+		return "", "", false
+	}
+	return name, title, true
 }
