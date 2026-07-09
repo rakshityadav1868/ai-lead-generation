@@ -316,3 +316,59 @@ func hasVerifiedContact(cs []ContactMethod) bool {
 	}
 	return false
 }
+
+// EnsureAllContactTypes guarantees that all 6 contact types exist in the slice.
+// If any is missing, it is appended with status ContactUnavailable.
+// If a type is missing but can be inferred or derived from identity fields
+// (e.g. LinkedIn or CompanyProfile URL), it uses that.
+func EnsureAllContactTypes(contacts []ContactMethod, name, website, linkedin string) []ContactMethod {
+	types := []ContactType{
+		ContactLinkedIn,
+		ContactEmail,
+		ContactGitHub,
+		ContactTwitter,
+		ContactPersonalWebsite,
+		ContactCompanyProfile,
+	}
+	
+	existing := make(map[ContactType]ContactMethod)
+	for _, c := range contacts {
+		existing[c.Type] = c
+	}
+	
+	var out []ContactMethod
+	for _, t := range types {
+		if c, ok := existing[t]; ok {
+			if c.Value != "" {
+				out = append(out, c)
+				continue
+			}
+		}
+		
+		status := ContactUnavailable
+		val := ""
+		conf := 0
+		
+		if t == ContactLinkedIn && linkedin != "" {
+			val = normalizeContact(ContactLinkedIn, linkedin)
+			if val != "" {
+				status = ContactVerified
+				conf = contactConfidence(ContactLinkedIn, ContactVerified)
+			}
+		} else if t == ContactCompanyProfile && website != "" {
+			val = normalizeContact(ContactCompanyProfile, website)
+			if val != "" {
+				status = ContactVerified
+				conf = contactConfidence(ContactCompanyProfile, ContactVerified)
+			}
+		}
+		
+		out = append(out, ContactMethod{
+			Type:       t,
+			Value:      val,
+			Status:     status,
+			Confidence: conf,
+		})
+	}
+	return out
+}

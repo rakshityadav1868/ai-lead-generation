@@ -7,18 +7,18 @@ import (
 	"time"
 )
 
-// This file implements People Confidence Scoring (spec §4): a richer, fully
+// This file implements People Confidence Scoring (Phase 6): a richer, fully
 // deterministic model that combines source authority, cross-source agreement,
 // role match, recency, contact completeness, company-website confirmation,
 // LinkedIn confirmation and title quality into a single PersonConfidence, along
 // with a deterministic, human-readable explanation. The same inputs always
 // produce the same score AND the same ordered reasons.
 
-// recencyWindow is how fresh evidence must be to earn the recency bonus.
+// recencyWindow is how fresh evidence must be to earn/lose points.
 const recencyWindow = 30 * 24 * time.Hour
 
 // scoreConfidence computes a person's 0-100 confidence and the ordered reasons
-// that produced it. Deterministic: identical (person, roles) → identical output.
+// that produced it. Deterministic: identical (person, roles) -> identical output.
 func scoreConfidence(p Person, roles []string) ConfidenceBreakdown {
 	if len(p.Sources) == 0 && len(p.Evidence) == 0 {
 		return ConfidenceBreakdown{Score: 0, Reasons: []string{"No source surfaced this person"}}
@@ -29,9 +29,7 @@ func scoreConfidence(p Person, roles []string) ConfidenceBreakdown {
 	var reasons []string
 	score := 0
 
-	// (a) Source authority — only the strongest source contributes its base; the
-	//     rest contribute via the agreement bonus below. Each source still earns a
-	//     "confirms" line so the explanation shows every corroborating origin.
+	// 1. Base Score from the strongest source
 	strongest := ""
 	best := -1
 	for _, s := range sources {
@@ -54,7 +52,27 @@ func scoreConfidence(p Person, roles []string) ConfidenceBreakdown {
 	}
 	_ = strongest
 
-	// (b) Cross-source agreement — independent corroboration.
+	// 2. Incremental bonuses (Phase 6)
+	
+	// Found on Team Page: +15
+	if containsAny(sources, SourceTeamPage) {
+		score += 15
+		reasons = append(reasons, "+ Found on Team Page (+15)")
+	}
+	
+	// Found on LinkedIn: +20
+	if containsAny(sources, SourceLinkedInEmployees, SourceLinkedInSearch, SourceLinkedInBrowser) || p.LinkedIn != "" {
+		score += 20
+		reasons = append(reasons, "+ Found on LinkedIn (+20)")
+	}
+	
+	// Found on Website: +10
+	if containsAny(sources, SourceWebsite) {
+		score += 10
+		reasons = append(reasons, "+ Found on Company Website (+10)")
+	}
+	
+	// Found on multiple sources: +10 per additional source, up to +20
 	if extra := len(sources) - 1; extra > 0 {
 		bonus := extra * 10
 		if bonus > 20 {
@@ -63,41 +81,45 @@ func scoreConfidence(p Person, roles []string) ConfidenceBreakdown {
 		score += bonus
 		reasons = append(reasons, fmt.Sprintf("+ %s independent sources agree", numberWord(len(sources))))
 	}
-
-	// (c) Role match against the target decision-maker roles.
+	
+	// Role matches target list: +15
 	if roleHit {
 		score += 15
+		reasons = append(reasons, "+ Role matches target list (+15)")
 	}
 
-	// (d) Company-website confirmation (found on the company's own site).
-	if containsAny(sources, SourceTeamPage, SourceWebsite) {
-		score += 5
+	// Company website confirmation:
+	if containsAny(sources, SourceTeamPage, SourceLeadershipPage, SourceAboutPage, SourceWebsite) {
 		reasons = append(reasons, "+ Confirmed on company website")
 	}
 
-	// (e) LinkedIn confirmation — as a source it is already listed; when LinkedIn
-	//     is only a discovered contact, credit it here.
-	if p.LinkedIn != "" && !containsAny(sources, SourceLinkedIn) {
-		score += 6
-		reasons = append(reasons, "+ LinkedIn profile linked")
+	// 3. Incremental deductions (Phase 6)
+	
+	// Only one weak source: -10
+	if len(sources) == 1 {
+		s := sources[0]
+		if baseConfidence(s) < 60 {
+			score -= 10
+			reasons = append(reasons, "- Only one weak source (-10)")
+		}
 	}
-
-	// (f) Contact completeness — at least one directly observed channel.
-	if hasVerifiedContact(p.Contacts) {
-		score += 6
-		reasons = append(reasons, "+ Verified contact method on file")
+	
+	// Old evidence (all evidence is > 30 days old): -10
+	if len(p.Evidence) > 0 && !evidenceIsRecent(p.Evidence, time.Now()) {
+		score -= 10
+		reasons = append(reasons, "- Old evidence (>30 days ago) (-10)")
 	}
-
-	// (g) Title quality (seniority).
-	if pts, tier := titleQuality(p.Title); pts > 0 {
-		score += pts
-		reasons = append(reasons, "+ "+tier)
+	
+	// No company confirmation: -15 (not on team, leadership, about, or website)
+	if !containsAny(sources, SourceTeamPage, SourceLeadershipPage, SourceAboutPage, SourceWebsite) {
+		score -= 15
+		reasons = append(reasons, "- No company confirmation (-15)")
 	}
-
-	// (h) Recency — evidence observed within the recency window.
-	if evidenceIsRecent(p.Evidence, time.Now()) {
-		score += 4
-		reasons = append(reasons, "+ Recently observed")
+	
+	// Anonymous author: -20
+	if isAnonymousName(p.Name) {
+		score -= 20
+		reasons = append(reasons, "- Anonymous or generic name (-20)")
 	}
 
 	if score > 100 {
@@ -124,32 +146,7 @@ func sourcesInPriorityOrder(sources []string) []string {
 	return out
 }
 
-// titleQuality scores the seniority of a title and returns a human tier label.
-func titleQuality(title string) (int, string) {
-	t := strings.ToLower(title)
-	cLevel := []string{"founder", "co-founder", "cofounder", "ceo", "cto", "coo", "cfo", "cpo", "chief", "president", "owner"}
-	for _, kw := range cLevel {
-		if strings.Contains(t, kw) {
-			return 8, "C-level / founder seniority"
-		}
-	}
-	senior := []string{"vp", "vice president", "head of", "director"}
-	for _, kw := range senior {
-		if strings.Contains(t, kw) {
-			return 4, "Senior leadership title"
-		}
-	}
-	mgmt := []string{"lead", "principal", "manager", "partner"}
-	for _, kw := range mgmt {
-		if strings.Contains(t, kw) {
-			return 2, "Management-level title"
-		}
-	}
-	return 0, ""
-}
-
-// evidenceIsRecent reports whether any evidence was extracted within the recency
-// window. Evidence without a timestamp (e.g. programmatic sources) is ignored.
+// evidenceIsRecent reports whether any evidence was extracted within the recency window.
 func evidenceIsRecent(ev []PersonEvidence, now time.Time) bool {
 	for _, e := range ev {
 		if e.ExtractedAt.IsZero() {
@@ -158,6 +155,15 @@ func evidenceIsRecent(ev []PersonEvidence, now time.Time) bool {
 		if now.Sub(e.ExtractedAt) <= recencyWindow {
 			return true
 		}
+	}
+	return false
+}
+
+// isAnonymousName returns true for placeholder or generic author names.
+func isAnonymousName(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n == "" || n == "admin" || n == "administrator" || n == "author" || n == "guest" || n == "anonymous" || n == "editor" || n == "webmaster" || n == "staff" || n == "team" {
+		return true
 	}
 	return false
 }

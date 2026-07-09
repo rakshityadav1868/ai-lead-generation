@@ -2,6 +2,7 @@ package people
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -136,7 +137,19 @@ func TestEnrich_Deterministic_NoAI(t *testing.T) {
 }
 
 func TestStubSources_ReturnEmpty(t *testing.T) {
-	for _, s := range []Source{newLinkedInSource(), newGitHubSource(), newBlogAuthorSource(), newConferenceSource(), newCrunchbaseSource()} {
+	oldMock := os.Getenv("MOCK_LINKEDIN")
+	os.Setenv("MOCK_LINKEDIN", "false")
+	defer os.Setenv("MOCK_LINKEDIN", oldMock)
+
+	sources := []Source{
+		newLinkedInEmployeesSource(nil),
+		newLinkedInSearchSource(nil),
+		newGitHubSource(nil, nil),
+		newBlogAuthorSource(nil, nil),
+		newPressReleasesSource(nil, nil),
+		newConferenceSource(nil, nil),
+	}
+	for _, s := range sources {
 		got, err := s.Find(context.Background(), CompanyInput{CompanyID: "x", Website: "https://x.com"}, DefaultRoles)
 		if err != nil || got != nil {
 			t.Errorf("stub %s: expected (nil,nil), got (%v,%v)", s.Name(), got, err)

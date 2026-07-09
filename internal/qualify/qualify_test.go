@@ -1,12 +1,15 @@
 package qualify
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
+	ltypes "github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research"
 )
@@ -266,5 +269,171 @@ func TestSaveWritesArtifact(t *testing.T) {
 	}
 	if len(loaded.Opportunities) != 1 {
 		t.Errorf("round-trip lost opportunities")
+	}
+}
+
+type mockLLMProvider struct {
+	completeFunc func(ctx context.Context, req llm.CompletionRequest) (*llm.CompletionResponse, error)
+}
+
+func (m *mockLLMProvider) Complete(ctx context.Context, req llm.CompletionRequest) (*llm.CompletionResponse, error) {
+	if m.completeFunc != nil {
+		return m.completeFunc(ctx, req)
+	}
+	return &llm.CompletionResponse{Content: `{}`}, nil
+}
+
+func (m *mockLLMProvider) IsRetryable(err error) bool {
+	return false
+}
+
+func TestRunQualificationGoSideChecks(t *testing.T) {
+	ctx := context.Background()
+	provider := &mockLLMProvider{
+		completeFunc: func(ctx context.Context, req llm.CompletionRequest) (*llm.CompletionResponse, error) {
+			// If it hits LLM, it passes
+			return &llm.CompletionResponse{
+				Content: `{"decision":"QUALIFIED","confidence":80,"reason":"Matches ICP"}`,
+			}, nil
+		},
+	}
+	engine := NewQualificationEngine(provider)
+
+	// Test 1: Excluded company rejection
+	g := graph.NewKnowledgeGraph("test")
+	candidateID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, "excluded-co")
+	g.AddNode(&graph.Node{
+		ID:            candidateID,
+		Type:          graph.NodeTypeCandidateCompany,
+		CanonicalName: "Excluded Inc",
+		Value:         "Excluded Inc",
+		Properties:    map[string]string{},
+	})
+
+	strategy := &ltypes.PlannerStrategy{
+		QualificationRules: ltypes.QualificationRules{
+			ExcludedCompanies: []string{"Excluded Inc"},
+		},
+	}
+
+	res, err := engine.RunQualification(ctx, g, strategy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Opportunities) != 1 {
+		t.Fatalf("expected 1 opportunity, got %d", len(res.Opportunities))
+	}
+	opp := res.Opportunities[0]
+	if opp.Tier != TierP3 || opp.CompanyName != "Excluded Inc" {
+		t.Errorf("expected P3 rejected opportunity, got tier %s", opp.Tier)
+	}
+	if len(opp.Reasoning) == 0 || opp.Priority != 5 {
+		t.Errorf("expected reject priority score 5 and reason, got score %d, reasons: %v", opp.Priority, opp.Reasoning)
+	}
+
+	// Test 2: Competitor rejection
+	g2 := graph.NewKnowledgeGraph("test")
+	candidateID2 := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, "competitor-co")
+	g2.AddNode(&graph.Node{
+		ID:            candidateID2,
+		Type:          graph.NodeTypeCandidateCompany,
+		CanonicalName: "Spreedly",
+		Value:         "Spreedly",
+		Properties:    map[string]string{},
+	})
+
+	strategy2 := &ltypes.PlannerStrategy{
+		QualificationRules: ltypes.QualificationRules{
+			Competitors: []string{"Spreedly", "Gr4vy"},
+		},
+	}
+
+	res2, err := engine.RunQualification(ctx, g2, strategy2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Opportunities[0].Priority != 5 || res2.Opportunities[0].CompanyName != "Spreedly" {
+		t.Errorf("expected competitor Spreedly to be rejected immediately with score 5")
+	}
+
+	// Test 3: MustHaveSignals rejection
+	g3 := graph.NewKnowledgeGraph("test")
+	candidateID3 := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, "signalless-co")
+	g3.AddNode(&graph.Node{
+		ID:            candidateID3,
+		Type:          graph.NodeTypeCandidateCompany,
+		CanonicalName: "Company X",
+		Value:         "Company X",
+		Properties: map[string]string{
+			"description": "Just a standard company with no special signals.",
+		},
+	})
+
+	strategy3 := &ltypes.PlannerStrategy{
+		QualificationRules: ltypes.QualificationRules{
+			MustHaveSignals: []string{"hiring growth"},
+		},
+	}
+
+	res3, err := engine.RunQualification(ctx, g3, strategy3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res3.Opportunities[0].Priority != 5 {
+		t.Errorf("expected company with missing required signal to be rejected, got priority %d", res3.Opportunities[0].Priority)
+	}
+
+	// Test 4: MustNotHaveSignals rejection
+	g4 := graph.NewKnowledgeGraph("test")
+	candidateID4 := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, "forbidden-signal-co")
+	g4.AddNode(&graph.Node{
+		ID:            candidateID4,
+		Type:          graph.NodeTypeCandidateCompany,
+		CanonicalName: "Company Y",
+		Value:         "Company Y",
+		Properties: map[string]string{
+			"description": "We are outsourcing our customer support.",
+		},
+	})
+
+	strategy4 := &ltypes.PlannerStrategy{
+		QualificationRules: ltypes.QualificationRules{
+			MustNotHaveSignals: []string{"outsourcing"},
+		},
+	}
+
+	res4, err := engine.RunQualification(ctx, g4, strategy4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res4.Opportunities[0].Priority != 5 {
+		t.Errorf("expected company with forbidden signal to be rejected immediately, got priority %d", res4.Opportunities[0].Priority)
+	}
+
+	// Test 5: Allow pass
+	g5 := graph.NewKnowledgeGraph("test")
+	candidateID5 := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, "good-co")
+	g5.AddNode(&graph.Node{
+		ID:            candidateID5,
+		Type:          graph.NodeTypeCandidateCompany,
+		CanonicalName: "Company Z",
+		Value:         "Company Z",
+		Properties: map[string]string{
+			"description": "We are hiring a new developer.",
+		},
+	})
+
+	strategy5 := &ltypes.PlannerStrategy{
+		QualificationRules: ltypes.QualificationRules{
+			MustHaveSignals: []string{"hiring"},
+		},
+	}
+
+	res5, err := engine.RunQualification(ctx, g5, strategy5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res5.Opportunities[0].Priority <= 10 {
+		t.Errorf("expected company to pass deterministic check and be evaluated by LLM, got priority %d", res5.Opportunities[0].Priority)
 	}
 }

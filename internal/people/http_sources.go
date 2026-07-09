@@ -12,24 +12,27 @@ import (
 // peoplePathKeywords mark website paths likely to name people.
 var peoplePathKeywords = []string{
 	"team", "about", "leadership", "people", "founders", "management",
-	"company", "who-we-are", "our-team",
+	"company", "who-we-are", "our-team", "executives", "our-people",
 }
 
-// teamPaths are probed first by the team-page source (higher-signal than a
-// generic homepage crawl).
+// teamPaths are probed by the team-page source.
 var teamPaths = []string{
-	"/team", "/our-team", "/leadership", "/about/team", "/company/team",
-	"/people", "/founders", "/management",
+	"/team", "/our-team", "/about/team", "/company/team", "/people", "/our-people",
 }
 
-// aboutPaths back the website source's broader crawl.
+// leadershipPaths are probed by the leadership-page source.
+var leadershipPaths = []string{
+	"/leadership", "/founders", "/management", "/about/leadership", "/company/leadership", "/executive-team", "/executives", "/leadership-team",
+}
+
+// aboutPaths are probed by the about-page source.
 var aboutPaths = []string{
-	"/about", "/about-us", "/company", "/who-we-are",
+	"/about", "/about-us", "/company", "/who-we-are", "/our-story", "/about-our-team",
 }
 
-// httpSource is the shared HTTP page-scraping Source used by both the team-page
-// and website sources. It differs only in name and which paths it prioritises —
-// it never touches a browser, so it is immune to LinkedIn cooldowns.
+// httpSource is the shared HTTP page-scraping Source used by the team-page,
+// leadership-page, about-page, and website sources. It never touches a browser,
+// so it is immune to LinkedIn cooldowns.
 type httpSource struct {
 	name     string
 	fetcher  gather.Fetcher
@@ -37,7 +40,7 @@ type httpSource struct {
 	// paths are the well-known relative paths probed for this source, in order.
 	paths []string
 	// followHomeLinks, when true, also crawls people-looking links found on the
-	// homepage (the website source does this; the team-page source does not).
+	// homepage (the website source does this).
 	followHomeLinks bool
 }
 
@@ -52,7 +55,7 @@ func (s *httpSource) Find(ctx context.Context, c CompanyInput, roles []string) (
 	var out []Person
 	seen := make(map[string]bool)
 	for _, page := range pages {
-		for _, sp := range extractPeopleFromPage(page, roles) {
+		for _, sp := range extractPeopleFromPage(page, roles, c.CompanyName) {
 			key := strings.ToLower(sp.Name)
 			if seen[key] {
 				continue
@@ -169,6 +172,28 @@ func newTeamPageSource(fetcher gather.Fetcher, maxPages int) Source {
 	}
 }
 
+// newLeadershipPageSource probes leadership-specific paths.
+func newLeadershipPageSource(fetcher gather.Fetcher, maxPages int) Source {
+	return &httpSource{
+		name:            SourceLeadershipPage,
+		fetcher:         fetcher,
+		maxPages:        maxPages,
+		paths:           leadershipPaths,
+		followHomeLinks: false,
+	}
+}
+
+// newAboutPageSource probes company about paths.
+func newAboutPageSource(fetcher gather.Fetcher, maxPages int) Source {
+	return &httpSource{
+		name:            SourceAboutPage,
+		fetcher:         fetcher,
+		maxPages:        maxPages,
+		paths:           aboutPaths,
+		followHomeLinks: false,
+	}
+}
+
 // newWebsiteSource crawls the homepage plus about/company pages and any
 // people-looking links it discovers.
 func newWebsiteSource(fetcher gather.Fetcher, maxPages int) Source {
@@ -176,7 +201,7 @@ func newWebsiteSource(fetcher gather.Fetcher, maxPages int) Source {
 		name:            SourceWebsite,
 		fetcher:         fetcher,
 		maxPages:        maxPages,
-		paths:           aboutPaths,
+		paths:           nil,
 		followHomeLinks: true,
 	}
 }

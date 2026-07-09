@@ -1,11 +1,22 @@
 // Command lead-qualification runs the AI Qualification stage (pipeline Phase 5)
-// as an independent tool. It reads people-results.json (from
-// cmd/people-enrichment), optionally enriches each company from a knowledge
-// graph, scores company + people fit with the LLM, picks the best contact, and
-// writes qualified-leads.json.
+// as an independent tool. It MERGES the two upstream datasets — the rich company
+// metadata from Discovery and the decision makers from People Enrichment — into
+// one complete lead per company, then scores company + people fit with the LLM,
+// picks the best contact, and writes qualified-leads.json.
 //
-//	go run ./cmd/lead-qualification -input people-results.json -graph pipeline-graph.json \
-//	    -strategy strategy.json -output qualified-leads.json
+// The AI always receives the FULL lead (rich company context + rich people),
+// never the people dataset in isolation:
+//
+//	Discovery → People Enrichment → Merge → AI Qualification → qualified-leads.json
+//
+//	go run ./cmd/lead-qualification \
+//	    -discovery discovery-results.json \
+//	    -people people-results.json \
+//	    -strategy strategy.json \
+//	    -output qualified-leads.json
+//
+// -graph is an accepted alias for -discovery and -input for -people, so the
+// prior invocation form keeps working.
 package main
 
 import (
@@ -31,15 +42,21 @@ func main() {
 	loadEnv(".env")
 
 	var (
-		inputFlag    = flag.String("input", "people-results.json", "people-results.json produced by cmd/people-enrichment")
-		graphFlag    = flag.String("graph", "", "Optional knowledge graph JSON to enrich company summaries + evidence")
-		strategyFlag = flag.String("strategy", "", "Optional PlannerStrategy JSON (business description + ICP)")
-		outputFlag   = flag.String("output", "qualified-leads.json", "Path to write qualified-leads.json")
-		providerFlag = flag.String("provider", "gemini", "LLM provider: gemini | deepseek | openrouter")
-		modelFlag    = flag.String("model", "gemini-2.5-flash", "LLM model name")
-		logLevel     = flag.String("log-level", "info", "Log level: debug | info | warn | error")
+		discoveryFlag = flag.String("discovery", "", "discovery-results.json (Discovery knowledge graph) with rich company metadata + evidence")
+		peopleFlag    = flag.String("people", "", "people-results.json produced by cmd/people-enrichment")
+		inputFlag     = flag.String("input", "people-results.json", "alias for -people (people-results.json)")
+		graphFlag     = flag.String("graph", "", "alias for -discovery (knowledge graph JSON to enrich company summaries + evidence)")
+		strategyFlag  = flag.String("strategy", "", "Optional PlannerStrategy JSON (business description + ICP)")
+		outputFlag    = flag.String("output", "qualified-leads.json", "Path to write qualified-leads.json")
+		providerFlag  = flag.String("provider", "gemini", "LLM provider: gemini | deepseek | openrouter")
+		modelFlag     = flag.String("model", "gemini-2.5-flash", "LLM model name")
+		logLevel      = flag.String("log-level", "info", "Log level: debug | info | warn | error")
 	)
 	flag.Parse()
+
+	// Resolve the -discovery/-graph and -people/-input aliases (explicit flag wins).
+	discoveryPath := firstNonEmpty(*discoveryFlag, *graphFlag)
+	peoplePath := firstNonEmpty(*peopleFlag, *inputFlag)
 
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(*logLevel)); err != nil {
@@ -48,19 +65,21 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(logger)
 
-	peopleResult, err := people.Load(*inputFlag)
+	peopleResult, err := people.Load(peoplePath)
 	if err != nil {
-		logger.Error("failed to load people-results", "path", *inputFlag, "error", err)
+		logger.Error("failed to load people-results", "path", peoplePath, "error", err)
 		os.Exit(1)
 	}
 
-	var g *graph.KnowledgeGraph
-	if *graphFlag != "" {
-		if loaded, err := loadGraph(*graphFlag); err != nil {
-			logger.Warn("failed to load graph; company summaries will be minimal", "error", err)
+	var discoveryGraph *graph.KnowledgeGraph
+	if discoveryPath != "" {
+		if loaded, err := loadGraph(discoveryPath); err != nil {
+			logger.Warn("failed to load discovery graph; company summaries will be minimal", "path", discoveryPath, "error", err)
 		} else {
-			g = loaded
+			discoveryGraph = loaded
 		}
+	} else {
+		logger.Warn("no discovery graph provided (-discovery); company context will be limited to people-results fields")
 	}
 
 	strategy := loadStrategy(logger, *strategyFlag)
@@ -72,26 +91,27 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
+	// Merge Discovery (rich company + evidence) with People Enrichment (decision
+	// makers) into complete leads before scoring — the AI Qualification stage
+	// evaluates the FULL lead, not the people dataset in isolation.
+	inputs := qualification.MergeLeadInputs(businessDesc, icp, qualification.LeadDataset{
+		Discovery: discoveryGraph,
+		People:    peopleResult,
+	})
+
 	logger.Info("lead_qualification_starting",
-		"companies", len(peopleResult.Companies), "provider", *providerFlag, "model", resolvedModel)
+		"companies", len(inputs), "provider", *providerFlag, "model", resolvedModel)
 	start := time.Now()
 
 	var leads []*qualification.LeadResult
 	var qualifiedCount int
-	for _, cp := range peopleResult.Companies {
+	for _, input := range inputs {
 		if ctx.Err() != nil {
 			break
 		}
-		input := qualification.LeadInput{
-			BusinessDescription: businessDesc,
-			ICP:                 icp,
-			Company:             companySummary(cp, g),
-			Evidence:            companyEvidence(cp, g),
-			People:              peopleViews(cp),
-		}
 		res, err := engine.EvaluateLead(ctx, input)
 		if err != nil {
-			logger.Warn("lead qualification failed", "company", cp.CompanyName, "error", err)
+			logger.Warn("lead qualification failed", "company", input.Company.Name, "error", err)
 			continue
 		}
 		leads = append(leads, res)
@@ -99,10 +119,12 @@ func main() {
 			qualifiedCount++
 		}
 		logger.Info("lead_qualified",
-			"company", cp.CompanyName,
+			"company", input.Company.Name,
 			"company_score", res.CompanyScore,
 			"people_score", res.PeopleScore,
-			"overall", res.OverallScore)
+			"overall", res.OverallScore,
+			"people", len(input.People),
+			"evidence", len(input.Evidence))
 	}
 
 	if err := qualification.SaveLeads(*outputFlag, leads); err != nil {
@@ -111,55 +133,10 @@ func main() {
 	}
 
 	fmt.Printf("\n%s\nAI Qualification complete\n%s\n", strings.Repeat("─", 54), strings.Repeat("─", 54))
-	fmt.Printf("  Companies evaluated: %d\n", len(peopleResult.Companies))
+	fmt.Printf("  Companies evaluated: %d\n", len(inputs))
 	fmt.Printf("  Leads written:       %d (qualified: %d)\n", len(leads), qualifiedCount)
 	fmt.Printf("  Output:              %s\n", *outputFlag)
 	fmt.Printf("  Duration:            %s\n", time.Since(start).Round(time.Millisecond))
-}
-
-// companySummary builds the qualification CompanySummary from the people record,
-// enriched from the graph's candidate-company node when a graph is available.
-func companySummary(cp people.CompanyPeople, g *graph.KnowledgeGraph) qualification.CompanySummary {
-	s := qualification.CompanySummary{
-		Name:        cp.CompanyName,
-		Website:     cp.Website,
-		LinkedInURL: cp.CompanyID, // CompanyID is the LinkedIn URL (PersistCandidate key)
-	}
-	if g == nil {
-		return s
-	}
-	node := g.GetNode(graph.GenerateNodeID(graph.NodeTypeCandidateCompany, cp.CompanyID))
-	if node == nil {
-		return s
-	}
-	p := node.Properties
-	s.About = p["about"]
-	s.Description = p["description"]
-	s.Industry = p["industry"]
-	s.Employees = p["employee_count"]
-	s.Location = firstNonEmpty(p["headquarters"], p["location"])
-	if v := p["specialities"]; v != "" {
-		s.Specialties = strings.Split(v, ",")
-	}
-	if s.Website == "" {
-		s.Website = p["website"]
-	}
-	return s
-}
-
-// companyEvidence is empty in standalone mode (the discovery evidence lives in
-// the streaming pipeline path). Kept as a seam so a future graph walk can supply
-// it.
-func companyEvidence(_ people.CompanyPeople, _ *graph.KnowledgeGraph) []qualification.Evidence {
-	return nil
-}
-
-func peopleViews(cp people.CompanyPeople) []people.PersonView {
-	views := make([]people.PersonView, 0, len(cp.People))
-	for _, p := range cp.People {
-		views = append(views, p.View())
-	}
-	return views
 }
 
 func businessContext(strategy *ltypes.PlannerStrategy) (string, ltypes.CustomerUnderstanding) {

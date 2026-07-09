@@ -4,26 +4,28 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/search"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
 
-// DefaultSources builds the source set in PRD priority order:
-// LinkedIn → Team page → Website → GitHub → Blog → Conference → Crunchbase.
-// LinkedIn and the GitHub/blog/conference/crunchbase sources are stubs today;
-// the team-page and website sources are fully functional and HTTP-only.
-func DefaultSources(fetcher gather.Fetcher, maxPages int) []Source {
+// DefaultSources builds the source set in priority order.
+func DefaultSources(fetcher gather.Fetcher, searcher *search.Searcher, maxPages int) []Source {
 	return []Source{
-		newLinkedInSource(),
 		newTeamPageSource(fetcher, maxPages),
+		newLeadershipPageSource(fetcher, maxPages),
+		newAboutPageSource(fetcher, maxPages),
 		newWebsiteSource(fetcher, maxPages),
-		newGitHubSource(),
-		newBlogAuthorSource(),
-		newConferenceSource(),
-		newCrunchbaseSource(),
+		newLinkedInEmployeesSource(searcher),
+		newLinkedInSearchSource(searcher),
+		newGitHubSource(searcher, fetcher),
+		newBlogAuthorSource(searcher, fetcher),
+		newPressReleasesSource(searcher, fetcher),
+		newConferenceSource(searcher, fetcher),
 	}
 }
 
@@ -167,6 +169,20 @@ func (a *personAggregator) finalize(roles []string) []Person {
 		if p.UpdatedAt.IsZero() {
 			p.UpdatedAt = p.CreatedAt
 		}
+
+		// Synthesize a descriptive ReasonDiscovered.
+		var srcLabels []string
+		for _, s := range p.Sources {
+			srcLabels = append(srcLabels, evidenceTypeLabel(s))
+		}
+		roleText := p.Title
+		if roleText == "" {
+			roleText = "Contact"
+		}
+		p.ReasonDiscovered = fmt.Sprintf("Discovered as %s via %s", roleText, strings.Join(srcLabels, " & "))
+
+		// Ensure all 6 contact types exist with appropriate status (Phase 5).
+		p.Contacts = EnsureAllContactTypes(p.Contacts, p.Name, p.Website, p.LinkedIn)
 
 		breakdown := scoreConfidence(*p, roles)
 		p.Confidence = breakdown.Score

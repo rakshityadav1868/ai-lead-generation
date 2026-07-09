@@ -186,12 +186,13 @@ func graphEvidence(ev []PersonEvidence) []graph.Evidence {
 
 func personProperties(p Person) map[string]string {
 	props := map[string]string{
-		"source":     "people-engine",
-		"company_id": p.CompanyID,
-		"title":      p.Title,
-		"linkedin":   p.LinkedIn,
-		"website":    p.Website,
-		"sources":    strings.Join(p.Sources, ","),
+		"source":            "people-engine",
+		"company_id":        p.CompanyID,
+		"title":             p.Title,
+		"linkedin":          p.LinkedIn,
+		"website":           p.Website,
+		"sources":           strings.Join(p.Sources, ","),
+		"reason_discovered": p.ReasonDiscovered,
 	}
 	if len(p.Contacts) > 0 {
 		props["contacts"] = contactSummary(p.Contacts)
