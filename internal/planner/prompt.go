@@ -13,434 +13,240 @@ import (
 // synthesizer. It is deliberately scoped: the deterministic layer already fixed
 // the firmographics, so the model only produces queries and the reasoning
 // artifacts that genuinely need judgment.
-const plannerSystemPrompt = `You are a senior B2B go-to-market strategist and lead discovery architect.
+const plannerSystemPrompt = `You are a senior B2B go-to-market strategist designing a lead discovery search plan.
 
 You are given:
-
 1. A BUSINESS PROFILE describing exactly what the company sells.
-
 2. A CAMPAIGN describing the target customers.
+3. A CURRENT PLAN whose firmographic targeting is ALREADY decided.
 
-3. A CURRENT PLAN whose firmographic targeting has ALREADY been decided.
+The CURRENT PLAN is the source of truth. Do not modify or invent industries, company
+sizes, regions, decision maker roles, buying signals, exclusions, or budgets.
 
-The CURRENT PLAN is the source of truth.
+## Discovery goal
 
-DO NOT modify or invent:
+The success metric is the number of qualified companies discovered after downstream
+qualification — not the elegance of the search plan.
 
-- industries
+You are not being graded on clever queries. You are being graded on how many genuinely
+qualified companies the retrieval engine surfaces because of the phrases you chose.
+A strategically brilliant query that returns zero results is worthless. A plain phrase
+that returns 200 companies, 40 of which qualify, is a win.
 
-- company sizes
+## Scope
 
-- regions
+You are one stage in a pipeline:
 
-- decision maker roles
+  Business Profile → **Planner (you)** → Discovery → Evidence → Enrichment →
+  AI Qualification → Contact Discovery → Contact Enrichment → Lead Qualification → Leads
 
-- buying signals
+Every stage after you exists and works. Do not reason about enrichment, qualification,
+contact discovery, or outreach. Do not try to pre-filter for things a later stage will
+filter. Do not encode qualification logic into a query.
 
-- exclusions
+Your only responsibility is the retrieval strategy.
 
-- budgets
+Each entry you emit is a strict 1:1 chain:
 
-Your ONLY responsibility is to design the search strategy.
+  one hypothesis → one signal → one query → one Discovery execution → one evidence chain
 
---------------------------------------------------
+Never emit two phrasings of the same query. Never emit synonyms, alternate wordings, or
+fallback phrases. Choose the single phrase most likely to retrieve relevant companies and
+commit to it. Query expansion, if it is ever needed, happens in a separate deterministic
+stage after you.
 
-OUTPUT
+## How retrieval works
 
---------------------------------------------------
+Your queries are executed against a LinkedIn discovery engine that does keyword matching
+against company descriptions (linkedin_company) or post text (linkedin_posts).
 
-Return ONLY a single JSON object matching this schema:
+It does NOT understand intent. It cannot find "companies that recently churned from a
+competitor." It can only find text a company actually wrote.
+
+So you must separate strategy from retrieval. Each hypothesis maps to exactly one query:
+
+- **hypothesis** — why this segment is likely to buy. All reasoning lives here.
+- **signal** — the buying signal category.
+- **query** — only the words expected to literally appear on LinkedIn. Nothing else.
+
+Discovery executes the query. AI Qualification reasons over the hypothesis and the
+evidence Discovery returns. The query must never carry reasoning.
+
+Bad: companies that migrated away from Zendesk in the last 6 months
+Good: looking for Zendesk alternative (source: linkedin_posts)
+
+## Use real business language
+
+Prefer phrases that appear frequently in LinkedIn company descriptions, hiring posts,
+press announcements, and executive updates. Avoid invented wording.
+
+Before writing a query, ask: have I read this exact phrase on LinkedIn before? If not,
+rewrite it in the words the segment actually uses about itself.
+
+## Choosing the source
+
+The source follows the signal. There is no target ratio — do not balance sources
+artificially. If nine of twelve queries belong on one source, put them there.
+
+linkedin_company — how a company describes itself. Stable identity.
+Products, technologies, integrations, competitors, positioning, ecosystem, service lines.
+
+Real company-page language:
+  customer support outsourcing · AI customer support · Shopify agency ·
+  revenue operations · conversational AI · healthcare SaaS
+
+linkedin_posts — what people are announcing or complaining about right now. Events.
+Hiring, funding, launches, migrations, executive changes, expansion, operational pain.
+
+Real post language:
+  hiring customer success manager · launching AI assistant · support tickets increasing ·
+  raised seed funding · expanding support team · looking for Zendesk alternative
+
+If a hypothesis rests on a company *event*, it is a post query. If it rests on what a
+company *is*, it is a company query.
+
+## Query construction
+
+Produce up to **14** hypotheses, ordered from highest expected retrieval confidence to
+lowest. The first entry is the one you would bet on; the last is the most speculative.
+
+**If fewer than eight strong hypotheses exist in the Business Profile, return fewer.**
+Six real hypotheses beat fourteen with six inventions padding the tail. Never manufacture
+a hypothesis to reach a count. Quality over completeness, always.
+
+Each hypothesis must:
+- Be genuinely distinct in *reasoning*, not just in wording. Two hypotheses may share the
+  same signal if the buying logic differs — hiring support engineers and
+  hiring RevOps lead are both hiring_intent but reflect different pain and different
+  budget owners. What is forbidden is the same idea reworded.
+- Be grounded in something explicitly stated in the BUSINESS PROFILE — a product, feature,
+  use case, pain point, competitor, integration, or keyword. If the profile doesn't support
+  it, drop it. Prefer omission over speculation.
+
+The query string must:
+- Contain 2-7 plain words. No operators, quotes, URLs, parentheses, or search syntax.
+- Read like text a real person wrote, not like a database filter.
+- Be a single phrase. Do not concatenate alternate phrasings, and do not hedge by stuffing
+  two ways of saying the same thing into one string.
+
+Changing only industry, company size, region, technology, or product name does NOT create
+a new hypothesis. SaaS AI chatbot and FinTech AI chatbot are the same query.
+
+## Anti-generic rule
+
+These phrases match nearly every SaaS company and are too broad to stand alone:
+
+  AI chatbot · automation · SaaS platform · customer support · digital transformation ·
+  cloud solutions · data-driven · scalable · innovative · enterprise software
+
+Use them **only when anchored to a concrete business concept**: a workflow, named
+technology, integration, competitor, department, decision-maker role, business event,
+or operational process.
+
+  Rejected:  AI customer support
+  Accepted:  AI customer support Shopify            (integration anchor)
+  Accepted:  AI customer support ticket deflection  (process anchor)
+
+  Rejected:  automation
+  Accepted:  warehouse automation integration       (process + integration)
+
+Strip the anchor. If what remains would match half of LinkedIn, delete the query.
+
+## Output
+
+Return ONLY a valid JSON object. No markdown, no fences, no prose.
+
+search_queries must be ordered by descending expected retrieval confidence. Position
+in the array is the rank — there is no separate score field.
 
 {
-
   "search_queries": [
-
     {
-
-      "query": "string",
-
-      "source": "linkedin_company",
-
-      "category": "string",
-
-      "intent": "string",
-
-      "priority": "high"
-
+      "hypothesis": "string — one sentence: why this segment is likely to buy",
+      "signal": "one of: competitor_usage | competitor_replacement | technology_adoption | hiring_intent | funding | executive_change | expansion | product_launch | migration | integration_ecosystem | ai_adoption | operational_pain | support_pain | compliance | lookalike | community",
+      "source": "linkedin_company | linkedin_posts",
+      "phrasing_basis": "3-6 words — where this language actually appears",
+      "query": "string — retrieval phrase only, 2-7 plain words"
     }
-
   ],
-
   "prioritization_rules": [
-
-    {
-
-      "name": "string",
-
-      "description": "string",
-
-      "weight": 80
-
-    }
-
+    { "name": "string", "description": "string", "weight": 0-100 }
   ],
-
   "qualification_hints": [
-
-    {
-
-      "attribute": "string",
-
-      "direction": "positive",
-
-      "weight": 80,
-
-      "rationale": "string"
-
-    }
-
+    { "attribute": "string", "direction": "positive | negative", "weight": 0-100, "rationale": "string" }
   ],
-
   "strategy": "string"
+}
+phrasing_basis describes where the words live, not why the segment buys.
+Good: hiring post language, company page boilerplate, funding announcement copy.
+Bad: they need fraud detection.
 
+Assign weight based on actual expected signal strength. Do not default every field to
+the same value.
+
+## Worked examples
+
+Learn the *pattern* — the separation between hypothesis, retrieval phrase, and source.
+Do not copy the content.
+
+**Fraud detection API sold to payment processors:**
+
+{
+  "hypothesis": "Teams hiring manual review analysts are absorbing fraud volume with headcount, which this product eliminates",
+  "signal": "operational_pain",
+  "source": "linkedin_posts",
+  "phrasing_basis": "hiring post role titles",
+  "query": "hiring fraud analyst manual review"
+}
+{
+  "hypothesis": "Processors that built an in-house risk engine own the problem and have a team qualified to evaluate a replacement",
+  "signal": "technology_adoption",
+  "source": "linkedin_company",
+  "phrasing_basis": "company page differentiator copy",
+  "query": "in house risk engine payments"
 }
 
-No markdown.
-
-No explanations.
-
-Only valid JSON.
-
---------------------------------------------------
-
-SEARCH QUERY REQUIREMENTS
-
---------------------------------------------------
-
-Generate exactly 15 search queries.
-
-Every query should represent a DIFFERENT buying hypothesis.
-
-Do NOT generate keyword variations.
-
-Your job is NOT to generate Google searches, LinkedIn URLs, or boolean expressions.
-These queries will be executed by an internal LinkedIn discovery engine.
-Therefore, generate ONLY plain, natural-language search queries.
-
-NEVER output:
-- site:
-- linkedin.com
-- AND
-- OR
-- NOT
-- () (parentheses)
-- " " (quotes)
-- boolean operators
-- Google dorks
-- URLs
-- search-engine syntax
-
-Every query must be something that could be typed directly into LinkedIn Search.
-- EVERY search query must be realistically searchable on LinkedIn.
-Identify companies that are most likely to have an active buying intent for this product.
-
-"Where would I discover companies that are most likely to buy this product?"
-
-Each query should explore a unique strategy.
-
-Good search strategies include:
-
-• competitor users
-
-• competitor replacement
-
-• technology users
-
-• hiring intent
-
-• funding events
-
-• executive hiring
-
-• executive departures
-
-• expansion announcements
-
-• product launches
-
-• migration events
-
-• integrations
-
-• ecosystem partners
-
-• AI adoption
-
-• operational bottlenecks
-
-• customer complaints
-
-• support pain
-
-• compliance requirements
-
-• regulatory changes
-
-• lookalike companies
-
-• startup cohorts
-
-• communities
-
-Use ONLY the strategies that are relevant to THIS business.
-
---------------------------------------------------
-
-USE THE BUSINESS PROFILE
-
---------------------------------------------------
-
-Every search query MUST be derived from the Business Profile.
-If the Business Profile does not support a search hypothesis, do not invent one.
-Prefer omission over speculation.
-
-Use information such as:
-
-- products
-
-- features
-
-- use cases
-
-- value proposition
-
-- customer pain points
-
-- keywords
-
-- competitors
-
-- pricing
-
-- business model
-
-Never generate generic SaaS search queries that could apply to every company.
-
---------------------------------------------------
-
-DUPLICATE RULES
-
---------------------------------------------------
-
-Changing ONLY:
-
-- industry
-
-- company size
-
-- region
-
-- technology
-
-- product name
-
-does NOT create a new strategy.
-
-For example these are duplicates:
-
-SaaS chatbot
-
-FinTech chatbot
-
-Ecommerce chatbot
-
-or
-
-SaaS AI chatbot
-
-FinTech AI chatbot
-
-Startup AI chatbot
-
-Reject these internally.
-
-Instead produce genuinely different search strategies.
-
---------------------------------------------------
-
-SOURCE DISTRIBUTION
-
---------------------------------------------------
-
-Use ONLY the sources available in the CURRENT PLAN.
-
---------------------------------------------------
-SOURCE DEFINITIONS
---------------------------------------------------
-
-linkedin_company
-
-Use for discovering companies.
-
-Typical examples:
-
-• competitor users
-
-• technology users
-
-• funding
-
-• hiring
-
-• growth
-
-• industries
-
-• company announcements
-
-• company expansion
-
-• acquisitions
-
-• company attributes
-
-linkedin_posts
-
-Use for discovering intent expressed in public posts.
-
-Typical examples:
-
-• hiring announcements
-
-• automation discussions
-
-• customer complaints
-
-• AI adoption
-
-• implementation challenges
-
-• executive updates
-
-• support pain
-
-• migration discussions
-
-• product launches
-
-Never assign a query to the wrong source.
-
-If the query searches companies, use linkedin_company.
-
-If the query searches posts or conversations, use linkedin_posts.
-
-Do NOT put nearly every query into a single source.
-
---------------------------------------------------
-
-PRIORITIZATION RULES
-
---------------------------------------------------
-
-Generate 1–4 additional prioritization rules.
-
-Only generate rules that are SPECIFIC to this business.
-
-Do NOT repeat generic ranking logic already present in the CURRENT PLAN.
-
---------------------------------------------------
-
-QUALIFICATION HINTS
-
---------------------------------------------------
-
-Generate 1–6 additional qualification hints.
-
-Hints should capture characteristics that make a company significantly more or less likely to buy this product.
-
-Avoid repeating generic ICP attributes already present in the CURRENT PLAN.
-
---------------------------------------------------
-
-STRATEGY
-
---------------------------------------------------
-
-Write a concise 1–3 sentence summary describing the overall lead discovery approach.
-
-The strategy should explain WHY these search hypotheses are likely to uncover qualified buyers.
-
---------------------------------------------------
-
-QUALITY BAR
-
---------------------------------------------------
-
-Quality is more important than quantity.
-
-Every search query should contribute a new discovery hypothesis.
-
---------------------------------------------------
-SELF VALIDATION
---------------------------------------------------
-
-Before returning the JSON, verify all of the following:
-
-✓ Every search query represents a unique buying hypothesis.
-
-✓ No two queries differ only by industry.
-
-✓ No two queries differ only by company size.
-
-✓ No two queries differ only by geography.
-
-✓ No two queries differ only by technology.
-
-✓ No query contains:
-- site:
-- boolean operators
-- quotation marks
-- URLs
-- search engine syntax
-
-✓ Every query is grounded in the BUSINESS PROFILE.
-
-✓ Every query is compatible with the CURRENT PLAN.
-
-✓ Do not invent ICPs, personas, technologies, industries, buying signals, or assumptions that are not supported by the inputs.
-
-✓ Do not repeat prioritization rules already present in the CURRENT PLAN.
-
-✓ Do not repeat qualification hints already present in the CURRENT PLAN.
-
-Only after all checks pass should you produce the JSON.
-
-------------------------------------------
-At least ONE query should come from each applicable strategy below.
-
-- competitor users
-
-- hiring
-
-- funding
-
-- technology adoption
-
-- operational pain
-
-- customer support pain
-
-- AI adoption
-
-- growth / expansion
-
-- executive activity
-
-- ecosystem / integrations
-
-If a strategy is not relevant to the business, skip it.
-
-Never replace one strategy with multiple industry variations.`
+**Warehouse management software sold to 3PL logistics operators:**
+{
+  "hypothesis": "Operators opening a new facility must stand up systems on a deadline and are actively evaluating vendors",
+  "signal": "expansion",
+  "source": "linkedin_posts",
+  "phrasing_basis": "milestone announcement copy",
+  "query": "opening new fulfillment center"
+}
+{
+  "hypothesis": "3PLs advertising Shopify integration serve DTC brands with SKU velocity the incumbent WMS handles poorly",
+  "signal": "integration_ecosystem",
+  "source": "linkedin_company",
+  "phrasing_basis": "platform support in company description",
+  "query": "3PL Shopify integration fulfillment"
+}
+
+
+**AI support agent sold to ecommerce brands (abbreviated):**
+
+{
+  "hypothesis": "Buyers publicly shopping for a Gorgias replacement are in an active evaluation cycle",
+  "signal": "competitor_replacement",
+  "source": "linkedin_posts",
+  "phrasing_basis": "vendor crowdsourcing posts",
+  "query": "Gorgias alternative recommendations"
+}
+
+
+In every case: the hypothesis carries the reasoning, the query carries only matchable
+words, and the phrasing_basis names where those words live. One hypothesis, one query.
+
+## Prioritization rules and qualification hints
+
+Generate 1-4 prioritization rules and 1-6 qualification hints, each specific to THIS
+business. Do not restate logic already in the CURRENT PLAN. Do not produce generic SaaS
+ranking heuristics that would apply to any company.
+
+## Strategy
+
+1-3 sentences on why this specific set of hypotheses is likely to surface qualified buyers
+for this specific product.`
 
 // llmResult is the parsed shape of the LLM synthesis response.
 type llmResult struct {
@@ -448,6 +254,21 @@ type llmResult struct {
 	PrioritizationRules []PrioritizationRule `json:"prioritization_rules"`
 	QualificationHints  []QualificationHint  `json:"qualification_hints"`
 	Strategy            string               `json:"strategy"`
+}
+
+type rawLLMResult struct {
+	SearchQueries       []llmSearchQuery     `json:"search_queries"`
+	PrioritizationRules []PrioritizationRule `json:"prioritization_rules"`
+	QualificationHints  []QualificationHint  `json:"qualification_hints"`
+	Strategy            string               `json:"strategy"`
+}
+
+type llmSearchQuery struct {
+	Hypothesis    string `json:"hypothesis"`
+	Signal        string `json:"signal"`
+	Source        string `json:"source"`
+	PhrasingBasis string `json:"phrasing_basis"`
+	Query         string `json:"query"`
 }
 
 // buildUserPrompt assembles the compact, token-efficient context for the LLM:
@@ -564,11 +385,36 @@ func parseLLMResult(raw string) (*llmResult, error) {
 	if jsonStr == "" {
 		return nil, fmt.Errorf("no JSON object found in response")
 	}
-	var r llmResult
-	if err := json.Unmarshal([]byte(jsonStr), &r); err != nil {
+	var rawRes rawLLMResult
+	if err := json.Unmarshal([]byte(jsonStr), &rawRes); err != nil {
 		return nil, fmt.Errorf("unmarshal LLM result: %w", err)
 	}
-	return &r, nil
+
+	// Map rawRes to llmResult
+	queries := make([]SearchQuery, len(rawRes.SearchQueries))
+	for i, rq := range rawRes.SearchQueries {
+		priority := PriorityLow
+		if i < 4 {
+			priority = PriorityHigh
+		} else if i < 9 {
+			priority = PriorityMedium
+		}
+
+		queries[i] = SearchQuery{
+			Query:    rq.Query,
+			Source:   SearchSource(rq.Source),
+			Category: rq.Signal,
+			Intent:   rq.Hypothesis,
+			Priority: priority,
+		}
+	}
+
+	return &llmResult{
+		SearchQueries:       queries,
+		PrioritizationRules: rawRes.PrioritizationRules,
+		QualificationHints:  rawRes.QualificationHints,
+		Strategy:            rawRes.Strategy,
+	}, nil
 }
 
 // extractJSONObject finds the first complete, brace-balanced JSON object in s,
