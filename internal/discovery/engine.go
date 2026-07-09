@@ -17,7 +17,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/expansion"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/extractor"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/classifier"
@@ -29,23 +28,22 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/normalizer"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/planner"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/enrichment"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/quality"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/ratelimit"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/safety"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/market/evidence"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
 
 type Engine struct {
 	cfg                 Config
-	planner             *planner.Planner
 	navigator           *navigator.Navigator
+	safetyScheduler     *safety.SafetyScheduler
 	searchEngine        *lsearch.LinkedInSearchEngine
 	companyCollector    *collector.CompanyCollector
 	postCollector       *collector.PostCollector
 	signalExtractor     *extractor.SignalExtractor
-	enrichEngine        *enrichment.EnrichmentEngine
 	logger              *slog.Logger
 	resume              bool
 	tabPool             *TabPool
@@ -133,7 +131,8 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 	if logger == nil {
 		logger = slog.Default()
 	}
-	nav := navigator.New(b, cfg.Search)
+	safetyScheduler := safety.NewSafetyScheduler(cfg.Safety, cfg.ResumeQueueDir)
+	nav := navigator.New(b, cfg.Search, safetyScheduler)
 
 	// Use configured tab count; default to 5 if not set
 	tabCount := cfg.MaxBrowserTabs
@@ -209,13 +208,12 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 
 	e := &Engine{
 		cfg:                 cfg,
-		planner:             planner.New(cfg.LLMProvider),
 		navigator:           nav,
+		safetyScheduler:     safetyScheduler,
 		searchEngine:        lsearch.New(nav, cfg.DebugBrowser),
 		companyCollector:    collector.NewCompanyCollector(nav, cfg.DebugBrowser),
 		postCollector:       collector.NewPostCollector(nav, cfg.DebugBrowser),
 		signalExtractor:     extractor.New(cfg.LLMProvider),
-		enrichEngine:        enrichment.NewEnrichmentEngine(cfg.LLMProvider, 10*time.Second),
 		logger:              logger,
 		resume:              resume,
 		tabPool:             pool,
@@ -240,7 +238,7 @@ func (e *Engine) Close() {
 	e.metricsTracker.PrintReport(0, nil)
 }
 
-func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, businessGraph *graph.KnowledgeGraph) (*Result, error) {
+func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGraph *graph.KnowledgeGraph) (*Result, error) {
 	Diagnostics.mu.Lock()
 	Diagnostics.AttachEvidenceCalls = 0
 	Diagnostics.EvidenceNodesCreated = 0
@@ -257,6 +255,9 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	fmt.Printf("RelTypeHasEvidence (HAS_EVIDENCE) registered: %t\n", graph.IsValidRelationType(graph.RelTypeHasEvidence))
 	fmt.Printf("RelTypeShowsBuyingSignal (SHOWS_BUYING_SIGNAL) registered: %t\n\n", graph.IsValidRelationType(graph.RelTypeShowsBuyingSignal))
 
+	if plan == nil {
+		return nil, fmt.Errorf("discovery engine: input lead search plan is nil")
+	}
 	if marketGraph == nil {
 		return nil, fmt.Errorf("discovery engine: input market graph is nil")
 	}
@@ -265,46 +266,64 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	metrics := &PipelineMetrics{}
 	collector.ResetValidationStats()
 
-	// 1. Planning
-	e.logger.Info("Planner started")
-	plan, err := e.planner.Plan(ctx, marketGraph, businessGraph)
-	if err != nil {
-		return nil, fmt.Errorf("planning failed: %w", err)
-	}
-	e.logger.Info("Planner finished", "company_queries", len(plan.CompanyQueries), "post_queries", len(plan.PostQueries))
-	e.metricsTracker.PlannerQueries = len(plan.CompanyQueries) + len(plan.PostQueries)
+	// Extract company and post queries from plan.SearchQueries
+	var companyQueries []types.QueryStrategy
+	var postQueries []types.QueryStrategy
 
-	// 2. Expansion
-	e.logger.Info("Expansion started")
-	expansionEngine := expansion.NewEngine(
-		e.cfg.LLMProvider,
-		e.cfg.MaxTotalCompanyQueries,
-		e.cfg.MaxTotalPostQueries,
-		e.cfg.MinConfidenceThreshold,
-		e.cfg.MaxDiversityConcentration,
-	)
-	expPlan, expMetrics, err := expansionEngine.Expand(ctx, plan)
-	if err != nil {
-		return nil, fmt.Errorf("expansion failed: %w", err)
+	for _, q := range plan.SearchQueries {
+		qs := types.QueryStrategy{
+			Query:           q.Query,
+			Priority:        string(q.Priority),
+			Category:        q.Category,
+			Reason:          q.Intent,
+			PlannerCategory: q.Category,
+		}
+		if q.Source == planner.SourceLinkedInCompany || string(q.Source) == "linkedin_company" {
+			companyQueries = append(companyQueries, qs)
+		} else if q.Source == planner.SourceLinkedInPosts || string(q.Source) == "linkedin_posts" {
+			postQueries = append(postQueries, qs)
+		}
 	}
-	plan = expPlan
-	e.logger.Info("Expansion finished", "company_queries", len(plan.CompanyQueries), "post_queries", len(plan.PostQueries))
-	if expMetrics != nil {
-		metrics.PlannerQueries = expMetrics.PlannerQueries
-		metrics.ExpandedQueries = expMetrics.ExpandedQueries
-		metrics.RemovedDuplicates = expMetrics.RemovedDuplicates
-		metrics.ExpansionRatio = expMetrics.ExpansionRatio
-		metrics.UniqueDiscoveryCategories = expMetrics.UniqueDiscoveryCategories
-		metrics.CoverageDiversityScore = expMetrics.CoverageDiversityScore
-		metrics.AverageConfidence = expMetrics.AverageConfidence
-	}
-	e.metricsTracker.ExpandedQueries = len(plan.CompanyQueries) + len(plan.PostQueries)
 
-	fmt.Printf("\nPlanner\n\nCompany Queries:\n%d\n\nPost Queries:\n%d\n\n----------------------------------\n", len(plan.CompanyQueries), len(plan.PostQueries))
+	// 1. Resume Checkpoint loading
+	startQueryIdx := 0
+	if e.resume {
+		chk, err := e.safetyScheduler.Checkpoint.Load()
+		if err == nil && chk != nil {
+			e.logger.Info("Resuming from safety session checkpoint", "query_index", chk.CurrentQueryIndex, "remaining_risk_budget", chk.RemainingRiskBudget)
+			startQueryIdx = chk.CurrentQueryIndex
+			e.safetyScheduler.Budget().SetRemaining(chk.RemainingRiskBudget)
+			
+			e.globalSeenMu.Lock()
+			for _, v := range chk.VisitedCompanies {
+				e.globalSeen[v] = true
+			}
+			e.globalSeenMu.Unlock()
+		}
+	}
+
+	metrics.PlannerQueries = len(companyQueries) + len(postQueries)
+	metrics.ExpandedQueries = len(companyQueries) + len(postQueries)
+	e.metricsTracker.PlannerQueries = len(companyQueries) + len(postQueries)
+	e.metricsTracker.ExpandedQueries = len(companyQueries) + len(postQueries)
+
+	// Filter queries based on checkpoint query index
+	if startQueryIdx > 0 {
+		if startQueryIdx < len(companyQueries) {
+			companyQueries = companyQueries[startQueryIdx:]
+		} else {
+			companyQueries = nil
+		}
+		if startQueryIdx < len(postQueries) {
+			postQueries = postQueries[startQueryIdx:]
+		} else {
+			postQueries = nil
+		}
+	}
 
 	// 3. Company & Post Search (2 workers)
 	e.logger.Info("Searching")
-	companyURLs, err := e.runSearchWorkers(ctx, plan.CompanyQueries, types.SearchTypeCompany)
+	companyURLs, err := e.runSearchWorkers(ctx, companyQueries, types.SearchTypeCompany)
 	if err != nil {
 		return nil, fmt.Errorf("company search failed: %w", err)
 	}
@@ -312,7 +331,7 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 	metrics.CompaniesFound = len(companyURLs)
 	e.metricsTracker.CompaniesFound = len(companyURLs)
 
-	postURLs, err := e.runSearchWorkers(ctx, plan.PostQueries, types.SearchTypePost)
+	postURLs, err := e.runSearchWorkers(ctx, postQueries, types.SearchTypePost)
 	if err != nil {
 		return nil, fmt.Errorf("post search failed: %w", err)
 	}
@@ -449,9 +468,8 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 
 	fmt.Printf("\nMerge\n\nMerged Companies:\n%d\n\nDuplicate Companies:\n%d\n\n----------------------------------\n", metrics.MergedCompanies, metrics.DuplicateCompanies)
 
-	// 9. Phase 2: Enrichment — concurrent worker pool
-	e.logger.Info("Enriching Candidates (Phase 2)", "companies", len(mergedCandidates))
-	e.runEnrichmentWorkers(ctx, mergedCandidates)
+	// 9. Phase 2: Enrichment — bypassed (enrichment occurs in the downstream Enrichment Engine)
+	e.logger.Info("Bypassing candidate enrichment within Discovery Engine", "companies", len(mergedCandidates))
 
 	// 10. Graph Validation & Repair
 	e.logger.Info("Graph Validation")
@@ -689,10 +707,10 @@ func (e *Engine) Run(ctx context.Context, marketGraph *graph.KnowledgeGraph, bus
 
 	// Calculate and assign pipeline metrics
 	metrics.TotalDuration = time.Since(e.metricsTracker.TotalStart)
-	metrics.LinkedInCompanyQueries = len(plan.CompanyQueries)
-	metrics.LinkedInPostQueries = len(plan.PostQueries)
+	metrics.LinkedInCompanyQueries = len(companyQueries)
+	metrics.LinkedInPostQueries = len(postQueries)
 	metrics.PagesCrawled = len(postPages) + len(companyPages)
-	metrics.SearchQueriesExecuted = len(plan.CompanyQueries) + len(plan.PostQueries)
+	metrics.SearchQueriesExecuted = len(companyQueries) + len(postQueries)
 	metrics.PagesSkipped = colStats.blocked + parseStats.captcha + parseStats.login + parseStats.notFound + parseStats.unknown
 	metrics.AverageSearchTime = 500 * time.Millisecond
 
@@ -992,7 +1010,7 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 				defer tab.Close()
 			}
 
-			nav := navigator.New(tab, e.cfg.Search)
+			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 			searchEng := lsearch.New(nav, e.cfg.DebugBrowser)
 
 			for q := range queryChan {
@@ -1144,6 +1162,7 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 				}
 
 				resultsChan <- urls
+				e.SaveCheckpointState(0, q.Query, maxPages)
 			}
 		}(w + 1)
 	}
@@ -1200,7 +1219,7 @@ func (e *Engine) runPostCollectionWorkers(ctx context.Context, postURLs []types.
 				defer tab.Close()
 			}
 
-			nav := navigator.New(tab, e.cfg.Search)
+			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 			postCollector := collector.NewPostCollector(nav, e.cfg.DebugBrowser)
 
 			for u := range urlChan {
@@ -1272,7 +1291,7 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 				defer tab.Close()
 			}
 
-			nav := navigator.New(tab, e.cfg.Search)
+			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 			compCollector := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
 
 			for u := range urlChan {
@@ -1354,7 +1373,12 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 
 					stats.mu.Lock()
 					stats.collected++
+					currCollected := stats.collected
 					stats.mu.Unlock()
+
+					if currCollected%5 == 0 {
+						e.SaveCheckpointState(0, "Company Profile Collection", 0)
+					}
 				}
 			}
 		}(w + 1)
@@ -1381,7 +1405,7 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 			if tab == nil {
 				break
 			}
-			nav := navigator.New(tab, e.cfg.Search)
+			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 			comp := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
 			page, err := comp.Collect(ctx, u.URL, u.SourceQuery)
 			if err != nil {
@@ -1597,45 +1621,7 @@ func (e *Engine) runParserWorkers(companyPages []types.RawPage, pendingEvidences
 	return parsed
 }
 
-// runEnrichmentWorkers enriches all candidates concurrently using a worker pool.
-// The default worker count is 5. Each worker takes one company at a time from
-// the job channel, enriches it in-place (by index), and moves on.
-// Thread safety: each goroutine owns its own slice index — no shared mutation.
-func (e *Engine) runEnrichmentWorkers(ctx context.Context, candidates []merge.CandidateCompany) {
-	const defaultWorkers = 5
 
-	total := len(candidates)
-	if total == 0 {
-		return
-	}
-	workers := defaultWorkers
-	if total < workers {
-		workers = total
-	}
-
-	type job struct{ index int }
-	jobChan := make(chan job, total)
-	for i := range candidates {
-		jobChan <- job{index: i}
-	}
-	close(jobChan)
-
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range jobChan {
-				c := &candidates[j.index]
-				e.logger.Info("Enriching company", "name", c.Name, "website", c.Website)
-				if err := e.enrichEngine.Enrich(ctx, c, nil); err != nil {
-					e.logger.Error("Failed to enrich company", "name", c.Name, "error", err)
-				}
-			}
-		}()
-	}
-	wg.Wait()
-}
 
 func (e *Engine) parseAndMerge(ctx context.Context, rawPages []types.RawPage) []merge.CandidateCompany {
 
@@ -1796,7 +1782,33 @@ func (e *Engine) isGlobalDuplicate(rawURL string) bool {
 	e.globalSeen[norm] = true
 	return false
 }
-func (e *Engine) SaveCheckpoint(checkpointDir string) {}
+
+func (e *Engine) SaveCheckpointState(queryIdx int, queryText string, pageNum int) {
+	e.globalSeenMu.Lock()
+	var visited []string
+	for k := range e.globalSeen {
+		visited = append(visited, k)
+	}
+	e.globalSeenMu.Unlock()
+
+	e.discoveredMu.Lock()
+	var discovered []string
+	for _, u := range e.discoveredURLs {
+		discovered = append(discovered, u.URL)
+	}
+	e.discoveredMu.Unlock()
+
+	state := safety.CheckpointState{
+		CurrentQueryIndex:   queryIdx,
+		CurrentQueryText:    queryText,
+		CurrentPage:         pageNum,
+		DiscoveredCompanies: discovered,
+		VisitedCompanies:    visited,
+		RemainingRiskBudget: e.safetyScheduler.Budget().GetRemaining(),
+	}
+	_ = e.safetyScheduler.Checkpoint.Save(state)
+	e.safetyScheduler.Metrics.Save()
+}
 
 func GenerateDeterministicEvidenceID(url, field, normalizedValue string) string {
 	u := strings.TrimSpace(strings.ToLower(url))

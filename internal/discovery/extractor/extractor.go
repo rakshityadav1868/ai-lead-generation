@@ -2,7 +2,6 @@ package extractor
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
@@ -19,45 +18,19 @@ type ExtractedSignals struct {
 	UseCases      []string `json:"use_cases"`
 }
 
-type SignalExtractor struct {
-	provider llm.Provider
-}
+type SignalExtractor struct{}
 
 func New(provider llm.Provider) *SignalExtractor {
-	return &SignalExtractor{
-		provider: provider,
-	}
+	return &SignalExtractor{}
 }
 
 func (se *SignalExtractor) ExtractFromPost(ctx context.Context, post parser.PostEntity) (*ExtractedSignals, error) {
-	// Try deterministic parsing first
-	signals := se.extractDeterministically(post.PostText)
-
-	// If deterministic got some signals & tech, skip LLM
-	if len(signals.BuyingSignals) > 0 && len(signals.Technologies) > 0 {
-		return signals, nil
-	}
-
-	// Fallback to LLM
-	llmSignals, err := se.extractWithLLM(ctx, post.PostText)
-	if err != nil {
-		return signals, nil // fallback
-	}
-	return llmSignals, nil
+	return se.extractDeterministically(post.PostText), nil
 }
 
 func (se *SignalExtractor) ExtractFromCompany(ctx context.Context, comp parser.CompanyEntity) (*ExtractedSignals, error) {
 	text := comp.About + " " + comp.Description
-	signals := se.extractDeterministically(text)
-
-	// Fallback to LLM for rich company descriptions
-	if len(signals.BuyingSignals) == 0 {
-		llmSignals, err := se.extractWithLLM(ctx, text)
-		if err == nil {
-			return llmSignals, nil
-		}
-	}
-	return signals, nil
+	return se.extractDeterministically(text), nil
 }
 
 var techKeywords = []string{
@@ -94,42 +67,4 @@ func (se *SignalExtractor) extractDeterministically(text string) *ExtractedSigna
 	}
 
 	return signals
-}
-
-const extractorSystemPrompt = `You are a sales intelligence signal extractor.
-Analyze the text and extract key indicators.
-Output MUST be raw JSON matching:
-{
-  "buying_signals": ["e.g. Migrating to Figma"],
-  "pain_points": ["e.g. Canva is too slow"],
-  "technologies": ["Figma", "Canva"],
-  "hiring": ["Hiring first product designer"],
-  "growth": ["Scaling team"],
-  "competitors": ["Canva"],
-  "use_cases": ["PR crisis alerts"]
-}
-DO NOT wrap in code blocks.`
-
-func (se *SignalExtractor) extractWithLLM(ctx context.Context, text string) (*ExtractedSignals, error) {
-	resp, err := se.provider.Complete(ctx, llm.CompletionRequest{
-		SystemPrompt: extractorSystemPrompt,
-		UserPrompt:   text,
-		MaxTokens:    1000,
-		Temperature:  0.1,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	content := strings.TrimSpace(resp.Content)
-	content = strings.TrimPrefix(content, "```json")
-	content = strings.TrimPrefix(content, "```")
-	content = strings.TrimSuffix(content, "```")
-	content = strings.TrimSpace(content)
-
-	var signals ExtractedSignals
-	if err := json.Unmarshal([]byte(content), &signals); err != nil {
-		return nil, err
-	}
-	return &signals, nil
 }

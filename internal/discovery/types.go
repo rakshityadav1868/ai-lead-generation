@@ -4,13 +4,57 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
 
 type Result struct {
 	Graph   *graph.KnowledgeGraph
 	Metrics *PipelineMetrics
-	Plan    *types.PlannerStrategy
+	Plan    *planner.LeadSearchPlan
+}
+
+// DiscoveryCandidate is one discovered company together with the provenance that
+// produced it. Keeping provenance per-company (rather than per-batch) means a
+// single batch can safely mix companies originating from different planner
+// queries without losing the query/signals/evidence attribution for any of them.
+type DiscoveryCandidate struct {
+	Company       merge.CandidateCompany   // the discovered + merged company
+	PlannerQuery  string                   // the planner query that surfaced this company
+	BuyingSignals []planner.WeightedSignal // buying signals the plan associated with it
+	Evidence      []types.PostEvidence     // discovery evidence (e.g. resolved post evidence)
+}
+
+// DiscoveryBatch is the unit the streaming Discovery producer emits downstream.
+// It is intentionally minimal: Discovery only produces companies + provenance;
+// enrichment, qualification, contact discovery and persistence all happen in the
+// downstream consumer, never here.
+type DiscoveryBatch struct {
+	BatchID    string
+	Candidates []DiscoveryCandidate
+}
+
+// PipelineConfig carries the shared streaming configuration. It lives in the
+// discovery package (a leaf that internal/pipeline imports) so the streaming
+// Stream API can consume it without creating an import cycle with the
+// orchestrator. The batch size is configuration, never a hardcoded constant.
+type PipelineConfig struct {
+	// DiscoveryBatchSize is how many companies accumulate before a batch is
+	// emitted. Values <= 0 fall back to DefaultDiscoveryBatchSize.
+	DiscoveryBatchSize int
+}
+
+// DefaultDiscoveryBatchSize is the batch size used when PipelineConfig leaves it
+// unset.
+const DefaultDiscoveryBatchSize = 10
+
+// batchSize returns the effective batch size, applying the default.
+func (c PipelineConfig) batchSize() int {
+	if c.DiscoveryBatchSize <= 0 {
+		return DefaultDiscoveryBatchSize
+	}
+	return c.DiscoveryBatchSize
 }
 
 type PipelineMetrics struct {

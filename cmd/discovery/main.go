@@ -17,7 +17,9 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/session"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/safety"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
 
 func main() {
@@ -26,13 +28,17 @@ func main() {
 	// --- Flags ---
 	var (
 		inputFlag          = flag.String("graph", "market-graph.json", "Path to input Market Knowledge Graph")
-		businessFlag       = flag.String("business-graph", "", "Path to Business Knowledge Graph (optional)")
+		planFlag           = flag.String("plan", "lead-search-plan.json", "Path to input LeadSearchPlan JSON")
 		providerFlag       = flag.String("provider", "gemini", "LLM provider: gemini | deepseek")
 		modelFlag          = flag.String("model", "gemini-2.5-flash", "LLM model name")
 		outputFlag         = flag.String("output", "discovery-graph.json", "Path to write Discovery Knowledge Graph")
 		maxCompFlag        = flag.Int("max-companies", 2000, "Max candidate companies to select (recall-first; Research filters for precision)")
 		logLevel           = flag.String("log-level", "info", "Log level: debug | info | warn | error")
 		resumeFlag         = flag.Bool("resume", false, "Resume execution from the latest checkpoint under .discovery/")
+		safetyProfileFlag  = flag.String("safety-profile", "Safe", "Safety profile: Safe | Balanced | Fast")
+		safetyMaxSearchesFlag = flag.Int("safety-max-searches", 30, "Safety budget limit: max searches")
+		safetyMaxProfileVisitsFlag = flag.Int("safety-max-profile-visits", 80, "Safety budget limit: max profile visits")
+		safetyRiskBudgetFlag = flag.Int("safety-risk-budget", 100, "Safety budget limit: risk points budget")
 		profileFlag        = flag.String("chrome-profile", "", "Path to Chrome profile directory (e.g. $HOME/Library/Application Support/Google/Chrome/Profile 2)")
 		browserFlag        = flag.String("browser", "chrome", "Browser engine: chrome | firefox (firefox uses Firefox Developer Edition via geckodriver)")
 		firefoxProfileFlag = flag.String("firefox-profile", "", "Persistent Firefox profile directory (default: ~/.ai-lead-generation/firefox-profile)")
@@ -170,26 +176,22 @@ func main() {
 		"relationships", len(inputGraph.Relationships),
 	)
 
-	// --- Load Business Graph (optional) ---
-	var businessGraph *graph.KnowledgeGraph
-	if *businessFlag != "" {
-		logger.Info("loading_business_graph", "path", *businessFlag)
-		bizBytes, err := os.ReadFile(*businessFlag)
-		if err != nil {
-			logger.Warn("failed to read business graph — continuing without it", "path", *businessFlag, "error", err)
-		} else {
-			var bg graph.KnowledgeGraph
-			if err := json.Unmarshal(bizBytes, &bg); err != nil {
-				logger.Warn("failed to parse business graph — continuing without it", "error", err)
-			} else {
-				businessGraph = &bg
-				logger.Info("business_graph_loaded",
-					"nodes", len(bg.Nodes),
-					"relationships", len(bg.Relationships),
-				)
-			}
-		}
+
+
+	// --- Load LeadSearchPlan ---
+	logger.Info("loading_lead_search_plan", "path", *planFlag)
+	planBytes, err := os.ReadFile(*planFlag)
+	if err != nil {
+		logger.Error("failed to read lead search plan", "path", *planFlag, "error", err)
+		os.Exit(1)
 	}
+
+	var leadPlan planner.LeadSearchPlan
+	if err := json.Unmarshal(planBytes, &leadPlan); err != nil {
+		logger.Error("failed to parse lead search plan", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("lead_search_plan_loaded", "queries", len(leadPlan.SearchQueries))
 
 	// --- Initialize Browser & Validate Session ---
 	logger.Info("initializing_linkedin_browser_session", "browser", *browserFlag)
@@ -244,6 +246,11 @@ func main() {
 	cfg.DebugBrowser = *debugBrowserFlag
 	cfg.WorkerCount = *workersFlag
 
+	cfg.Safety.Profile = safety.SafetyProfile(*safetyProfileFlag)
+	cfg.Safety.MaxSearches = *safetyMaxSearchesFlag
+	cfg.Safety.MaxProfileVisits = *safetyMaxProfileVisitsFlag
+	cfg.Safety.RiskBudget = *safetyRiskBudgetFlag
+
 	cfg.MinBrowserTabs = *minTabsFlag
 	cfg.MaxBrowserTabs = *maxTabsFlag
 	cfg.MaxConcurrentRequests = *maxConcurrentFlag
@@ -275,7 +282,7 @@ func main() {
 	logger.Info("discovery_engine_starting", "provider", *providerFlag, "model", resolvedModel)
 	engine := discovery.NewEngine(cfg, b, logger, *resumeFlag)
 
-	result, err := engine.Run(ctx, &inputGraph, businessGraph)
+	result, err := engine.Run(ctx, &leadPlan, &inputGraph)
 	if err != nil {
 		logger.Error("discovery_engine_failed", "error", err)
 		os.Exit(1)

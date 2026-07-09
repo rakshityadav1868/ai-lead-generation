@@ -3,12 +3,12 @@ package navigator
 import (
 	"context"
 	"fmt"
-	"math/rand"
-	"os"
+	"strings"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/safety"
 )
 
 var (
@@ -28,9 +28,10 @@ func ReportBlocked(targetURL, blockKind, html string) {
 type Navigator struct {
 	browser browser.Browser
 	cfg     types.SearchConfig
+	safety  *safety.SafetyScheduler
 }
 
-func New(b browser.Browser, cfg types.SearchConfig) *Navigator {
+func New(b browser.Browser, cfg types.SearchConfig, s *safety.SafetyScheduler) *Navigator {
 	if cfg.MinDelay <= 0 {
 		cfg.MinDelay = 500
 	}
@@ -43,6 +44,7 @@ func New(b browser.Browser, cfg types.SearchConfig) *Navigator {
 	return &Navigator{
 		browser: b,
 		cfg:     cfg,
+		safety:  s,
 	}
 }
 
@@ -51,28 +53,61 @@ func (n *Navigator) Browser() browser.Browser {
 }
 
 func (n *Navigator) Navigate(ctx context.Context, targetURL string) error {
-	n.Delay(ctx)
+	action := safety.ActionProfileVisit
+	if strings.Contains(targetURL, "/search/") {
+		action = safety.ActionSearch
+	}
+
+	locked, err := n.safety.BeforeAction(ctx, action, targetURL)
+	if err != nil {
+		return err
+	}
 
 	navStart := time.Now()
-	err := n.browser.Navigate(targetURL)
+	err = n.browser.Navigate(targetURL)
 	navDuration := time.Since(navStart)
 
 	if RecordNavigation != nil {
 		RecordNavigation(navDuration)
 	}
 
-	if err == nil {
-		return nil
+	currURL, _ := n.browser.CurrentURL()
+	html, _ := n.browser.HTML()
+
+	statusCode := 200
+	if err != nil {
+		statusCode = 500
+	} else if strings.Contains(currURL, "uas/login") || strings.Contains(currURL, "uas/challenge") || strings.Contains(currURL, "checkpoint") {
+		statusCode = 302
 	}
 
-	// Retry once on failure
-	n.Delay(ctx)
-	err = n.browser.Navigate(targetURL)
-	if err == nil {
-		return nil
+	afterErr := n.safety.AfterAction(ctx, safety.EventType(action), currURL, statusCode, html, err, locked)
+	if afterErr != nil {
+		return afterErr
 	}
 
-	return fmt.Errorf("navigator: failed to navigate after 1 retry: %w", err)
+	if err != nil {
+		// Retry once on failure
+		lockedRetry, retryErr := n.safety.BeforeAction(ctx, action, targetURL)
+		if retryErr != nil {
+			return retryErr
+		}
+		err = n.browser.Navigate(targetURL)
+		currURL, _ = n.browser.CurrentURL()
+		html, _ = n.browser.HTML()
+		if err == nil {
+			statusCode = 200
+		} else {
+			statusCode = 500
+		}
+		_ = n.safety.AfterAction(ctx, safety.EventType(action), currURL, statusCode, html, err, lockedRetry)
+	}
+
+	if err != nil {
+		return fmt.Errorf("navigator: failed to navigate after 1 retry: %w", err)
+	}
+
+	return nil
 }
 
 func (n *Navigator) GetHTML(ctx context.Context) (string, error) {
@@ -93,44 +128,25 @@ func (n *Navigator) CurrentURL(ctx context.Context) (string, error) {
 }
 
 func (n *Navigator) Click(ctx context.Context, selector string) error {
-	n.Delay(ctx)
-	return n.browser.Click(selector)
+	locked, err := n.safety.BeforeAction(ctx, safety.ActionClick, selector)
+	if err != nil {
+		return err
+	}
+	err = n.browser.Click(selector)
+	_ = n.safety.AfterAction(ctx, safety.EventClick, selector, 200, "", err, locked)
+	return err
 }
 
 func (n *Navigator) ScrollToBottom(ctx context.Context, count int) error {
-	if count <= 0 {
-		count = n.cfg.ScrollCount
+	locked, err := n.safety.BeforeAction(ctx, safety.ActionScroll, "")
+	if err != nil {
+		return err
 	}
-	for i := 0; i < count; i++ {
-		n.Delay(ctx)
-		var scrollHeight int
-		// Scroll down
-		err := n.browser.Evaluate("window.scrollTo(0, document.body.scrollHeight)", &scrollHeight)
-		if err != nil {
-			// ignore or log evaluate errors during scroll
-		}
-	}
-	return nil
+	err = n.safety.HumanScroll(ctx, n.browser, count)
+	_ = n.safety.AfterAction(ctx, safety.EventScroll, "", 200, "", err, locked)
+	return err
 }
 
 func (n *Navigator) Delay(ctx context.Context) {
-	if os.Getenv("MOCK_LINKEDIN") == "true" {
-		return
-	}
-
-	delta := n.cfg.MaxDelay - n.cfg.MinDelay
-	var delayMs int
-	if delta <= 0 {
-		delayMs = n.cfg.MinDelay * 1000
-	} else {
-		delayMs = n.cfg.MinDelay*1000 + rand.Intn(delta*1000+1)
-	}
-
-	timer := time.NewTimer(time.Duration(delayMs) * time.Millisecond)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-	case <-timer.C:
-	}
+	// No-op. Delays are now managed adaptively by the safety layer in BeforeAction.
 }
