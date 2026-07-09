@@ -21,8 +21,17 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
 
+// ParserVersion identifies the deterministic name/title/contact parser. It is
+// stamped onto every PersonEvidence so a person's provenance records exactly
+// which extraction logic produced it. Bump it whenever the parser changes.
+const ParserVersion = "people-parser-v1"
+
 // Person is one discovered decision maker (Phase 3 output). Identity fields are
 // filled at discovery time; Enrichment is attached in Phase 4.
+//
+// Invariant: a Person is never emitted without at least one Evidence entry — its
+// confidence is always explainable back to a source/URL/matched-text. The
+// aggregator enforces this in finalize().
 type Person struct {
 	ID        string `json:"id"`
 	CompanyID string `json:"company_id"`
@@ -37,7 +46,125 @@ type Person struct {
 	Sources    []string `json:"sources"`
 	Confidence int      `json:"confidence"` // Go-computed, source/agreement-derived
 
+	// ConfidenceBreakdown explains the Confidence deterministically: the same
+	// person + roles always yields the same reasons. Never nil on a finalized
+	// person.
+	ConfidenceBreakdown *ConfidenceBreakdown `json:"confidence_breakdown,omitempty"`
+
+	// Evidence records, for every source that surfaced this person, the exact
+	// URL + matched text + extraction confidence + parser version. Guaranteed
+	// non-empty on a finalized person ("never create a person without evidence").
+	Evidence []PersonEvidence `json:"evidence"`
+
+	// Contacts are the normalized, deduplicated contact methods discovered for
+	// this person (LinkedIn, email, GitHub, Twitter/X, personal site, company
+	// profile). Each carries a verified/inferred/unavailable status.
+	Contacts []ContactMethod `json:"contacts,omitempty"`
+
+	// Signals are the buying/pain/expansion/technology/hiring signals attributed
+	// to this person, surfaced as first-class graph nodes (HAS_SIGNAL).
+	Signals []Signal `json:"signals,omitempty"`
+
+	// CreatedAt is when this person was first discovered; UpdatedAt is the last
+	// time an incremental pass refreshed them. Stable across incremental updates
+	// so the cache can distinguish confirmed people from newly-inserted deltas.
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+
 	Enrichment *PersonEnrichment `json:"enrichment,omitempty"`
+}
+
+// PersonEvidence ties one claim about a person back to the exact page and text
+// that supports it (spec §2). Every person carries at least one.
+type PersonEvidence struct {
+	Source        string    `json:"source"`         // team_page | website | linkedin | github | ...
+	Type          string    `json:"type"`           // human label: "Team Page", "Website", ...
+	URL           string    `json:"url"`            // page the match came from
+	MatchedText   string    `json:"matched_text"`   // raw line/snippet that matched
+	Confidence    int       `json:"confidence"`     // extraction confidence (0-100)
+	ParserVersion string    `json:"parser_version"` // which parser produced it
+	ExtractedAt   time.Time `json:"extracted_at"`   // extraction timestamp
+}
+
+// EvidenceTypeLabels maps a source name to the human-facing evidence type used
+// in PersonEvidence.Type and in the graph.
+var EvidenceTypeLabels = map[string]string{
+	SourceLinkedIn:   "LinkedIn",
+	SourceTeamPage:   "Team Page",
+	SourceWebsite:    "Website",
+	SourceGitHub:     "GitHub",
+	SourceBlog:       "Blog",
+	SourceConference: "Conference",
+	SourceCrunchbase: "Crunchbase",
+}
+
+// evidenceTypeLabel returns the human label for a source, defaulting to the
+// source name when unknown.
+func evidenceTypeLabel(source string) string {
+	if l, ok := EvidenceTypeLabels[source]; ok {
+		return l
+	}
+	return source
+}
+
+// ContactStatus classifies how a contact method was obtained.
+type ContactStatus string
+
+const (
+	// ContactVerified was directly discovered in a source (published on a page).
+	ContactVerified ContactStatus = "verified"
+	// ContactInferred was pattern-derived (e.g. an email guessed from the name +
+	// company domain), not directly observed. It scores lower.
+	ContactInferred ContactStatus = "inferred"
+	// ContactUnavailable is a channel we looked for but could not find or infer.
+	ContactUnavailable ContactStatus = "unavailable"
+)
+
+// ContactType enumerates the supported contact channels.
+type ContactType string
+
+const (
+	ContactLinkedIn        ContactType = "linkedin"
+	ContactEmail           ContactType = "email"
+	ContactGitHub          ContactType = "github"
+	ContactTwitter         ContactType = "twitter"
+	ContactPersonalWebsite ContactType = "personal_website"
+	ContactCompanyProfile  ContactType = "company_profile"
+)
+
+// ContactMethod is one normalized, deduplicated way to reach a person.
+type ContactMethod struct {
+	Type       ContactType   `json:"type"`
+	Value      string        `json:"value"`  // canonical, normalized form
+	Status     ContactStatus `json:"status"` // verified | inferred | unavailable
+	Confidence int           `json:"confidence"`
+	Sources    []string      `json:"sources"` // which discovery sources produced it
+}
+
+// SignalKind buckets a person/company signal.
+type SignalKind string
+
+const (
+	SignalBuying     SignalKind = "buying"
+	SignalPain       SignalKind = "pain"
+	SignalExpansion  SignalKind = "expansion"
+	SignalTechnology SignalKind = "technology"
+	SignalHiring     SignalKind = "hiring"
+)
+
+// Signal is one deterministic signal attributed to a person (surfaced as a
+// HAS_SIGNAL graph node).
+type Signal struct {
+	Kind  SignalKind `json:"kind"`
+	Label string     `json:"label"`
+	Source string    `json:"source,omitempty"`
+}
+
+// ConfidenceBreakdown is the deterministic explanation of a PersonConfidence
+// (spec §4): the numeric score plus the ordered reasons that produced it.
+type ConfidenceBreakdown struct {
+	Score   int      `json:"score"`
+	Reasons []string `json:"reasons"`
 }
 
 // PersonEnrichment is the deterministic, scraped detail collected in Phase 4.
@@ -122,6 +249,15 @@ type PersonView struct {
 	CurrentCompany string `json:"current_company,omitempty"`
 	Confidence     int    `json:"confidence"`
 
+	// ConfidenceReasons is the deterministic explanation of Confidence, exposed so
+	// AI Qualification can surface WHY a contact was selected.
+	ConfidenceReasons []string `json:"confidence_reasons,omitempty"`
+
+	// Contacts is the compact "type:status" view of the person's contact methods
+	// (e.g. "linkedin:verified", "email:inferred") so qualification can weigh
+	// contact completeness without importing the full struct.
+	Contacts []string `json:"contacts,omitempty"`
+
 	PreviousCompanies  []string `json:"previous_companies,omitempty"`
 	TechnologyMentions []string `json:"technology_mentions,omitempty"`
 	PaymentMentions    []string `json:"payment_mentions,omitempty"`
@@ -136,6 +272,12 @@ func (p Person) View() PersonView {
 		Title:      p.Title,
 		LinkedIn:   p.LinkedIn,
 		Confidence: p.Confidence,
+	}
+	if p.ConfidenceBreakdown != nil {
+		v.ConfidenceReasons = p.ConfidenceBreakdown.Reasons
+	}
+	for _, c := range p.Contacts {
+		v.Contacts = append(v.Contacts, string(c.Type)+":"+string(c.Status))
 	}
 	if e := p.Enrichment; e != nil {
 		v.Location = e.Location
@@ -154,13 +296,20 @@ func (p Person) View() PersonView {
 	return v
 }
 
+// CacheVersion is the schema version of the .people cache. LoadMemory discards
+// any store written under a different version (cache invalidation on upgrade),
+// so a parser/schema change never serves stale-shaped artifacts. Bump it
+// whenever the on-disk CompanyPeople / memoryEntry shape changes.
+const CacheVersion = "2"
+
 // Config configures the People engine.
 type Config struct {
 	StateDir           string        // memory + per-company artifacts (default .people)
 	Workers            int           // concurrent company workers
 	MaxPagesPerCompany int           // fetched website pages per company
 	FetchTimeout       time.Duration // per-page HTTP timeout
-	MemoryTTL          time.Duration // people freshness window
+	MemoryTTL          time.Duration // company freshness window
+	PersonTTL          time.Duration // per-person freshness window (incremental refresh)
 	Force              bool          // ignore memory freshness
 
 	// Roles are the target decision-maker roles from the onboarding ICP. When
@@ -185,5 +334,6 @@ func DefaultConfig() Config {
 		MaxPagesPerCompany: 6,
 		FetchTimeout:       20 * time.Second,
 		MemoryTTL:          30 * 24 * time.Hour,
+		PersonTTL:          14 * 24 * time.Hour,
 	}
 }

@@ -230,6 +230,23 @@ func (s *SafetyScheduler) Budget() *RiskBudget {
 	return s.budget
 }
 
+// Reset restores the risk budget to its initial value and clears session rotation state.
+// Must be called after a cooldown completes so the fresh browser session starts with a full budget.
+func (s *SafetyScheduler) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.budget.SetRemaining(s.budget.InitialBudget)
+	s.sessionStart = time.Now()
+	s.lastRotation = time.Now()
+	s.isPaused = false
+}
+
+// IsBudgetExhausted returns true when the remaining budget cannot cover even the cheapest
+// navigation action (a profile visit costs RiskCompanyVisit points).
+func (s *SafetyScheduler) IsBudgetExhausted() bool {
+	return !s.budget.CanAfford(RiskCompanyVisit)
+}
+
 func (s *SafetyScheduler) HumanScroll(ctx context.Context, browser BrowserEvaluator, count int) error {
 	return HumanScroll(ctx, browser, count)
 }

@@ -3,6 +3,7 @@ package people
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
@@ -60,6 +61,33 @@ func Enrich(ctx context.Context, fetcher gather.Fetcher, p *Person, companyName 
 
 	e.Confidence = enrichmentConfidence(e)
 	p.Enrichment = e
+
+	// Derive first-class signals from the deterministic mention buckets so they
+	// can be overlaid as HAS_SIGNAL graph nodes (§1) and consumed by AI
+	// Qualification. Merged (not replaced) so signals discovered at source time
+	// survive.
+	p.Signals = mergeSignals(p.Signals, buildSignals(e))
+	if p.UpdatedAt.IsZero() {
+		p.UpdatedAt = time.Now().UTC()
+	}
+}
+
+// buildSignals projects the enrichment mention buckets into typed Signals.
+func buildSignals(e *PersonEnrichment) []Signal {
+	if e == nil {
+		return nil
+	}
+	var sigs []Signal
+	appendBucket := func(kind SignalKind, terms []string) {
+		for _, t := range terms {
+			sigs = append(sigs, Signal{Kind: kind, Label: t})
+		}
+	}
+	appendBucket(SignalBuying, e.PaymentMentions)
+	appendBucket(SignalTechnology, e.TechnologyMentions)
+	appendBucket(SignalExpansion, e.ExpansionMentions)
+	appendBucket(SignalHiring, e.HiringSignals)
+	return sigs
 }
 
 // extractLocation looks for a "City, ST" / "City, Country" pattern on a line

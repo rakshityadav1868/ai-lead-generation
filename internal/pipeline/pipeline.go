@@ -172,6 +172,7 @@ func (p *Pipeline) processBatch(ctx context.Context, batch discovery.DiscoveryBa
 			OverallScore:    pl.lead.OverallScore,
 			BestContact:     pl.lead.BestContact,
 			OutreachContext: pl.lead.OutreachContext,
+			Explanation:     pl.lead.Explanation,
 		})
 	}
 }

@@ -40,7 +40,7 @@ func extractPeopleFromPage(page *gather.FetchedPage, roles []string) []scrapedPe
 	var out []scrapedPerson
 	seen := make(map[string]bool)
 
-	emit := func(name, title string) {
+	emit := func(name, title, matched string) {
 		name = strings.TrimSpace(name)
 		title = cleanTitle(title)
 		if name == "" || title == "" {
@@ -57,20 +57,20 @@ func extractPeopleFromPage(page *gather.FetchedPage, roles []string) []scrapedPe
 			return
 		}
 		seen[key] = true
-		out = append(out, scrapedPerson{Name: name, Title: title})
+		out = append(out, scrapedPerson{Name: name, Title: title, Matched: strings.TrimSpace(matched)})
 	}
 
 	for i, line := range lines {
 		// Inline "Name — Title" / "Name, Title" / "Name | Title".
 		if name, title, ok := splitNameTitle(line); ok {
-			emit(name, title)
+			emit(name, title, line)
 			continue
 		}
 		// Name on its own line, title on the following non-empty line.
 		if looksLikeName(line) && i+1 < len(lines) {
 			next := strings.TrimSpace(lines[i+1])
 			if hasRoleKeyword(next) || roleMatch(next, roles) {
-				emit(line, next)
+				emit(line, next, line+" — "+next)
 			}
 		}
 	}
@@ -78,9 +78,12 @@ func extractPeopleFromPage(page *gather.FetchedPage, roles []string) []scrapedPe
 }
 
 // scrapedPerson is a raw name/title pair recovered from a page, pre-dedup.
+// Matched is the verbatim line(s) that produced the match — the raw evidence
+// text attached to the person.
 type scrapedPerson struct {
-	Name  string
-	Title string
+	Name    string
+	Title   string
+	Matched string
 }
 
 var nameTitleSep = regexp.MustCompile(`\s*[—\-–|,:]\s+`)

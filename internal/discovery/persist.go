@@ -184,3 +184,21 @@ func PersistBatch(g *graph.KnowledgeGraph, batch DiscoveryBatch) {
 		PersistCandidate(g, &batch.Candidates[i].Company)
 	}
 }
+
+// PruneEmptyCompanyNodes removes candidate company nodes that have zero evidence IDs.
+// These are placeholder nodes that were created but never enriched with real data.
+// Returns the count of pruned nodes.
+func PruneEmptyCompanyNodes(g *graph.KnowledgeGraph) int {
+	if g == nil {
+		return 0
+	}
+	pruned := 0
+	for id, node := range g.Nodes {
+		if node.Type == graph.NodeTypeCandidateCompany && len(node.EvidenceIDs) == 0 {
+			delete(g.Nodes, id)
+			pruned++
+		}
+	}
+	return pruned
+}
+

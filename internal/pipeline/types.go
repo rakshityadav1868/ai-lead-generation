@@ -45,6 +45,9 @@ type QualifiedLead struct {
 	OverallScore    int
 	BestContact     *people.PersonView
 	OutreachContext string
+
+	// Explanation is the structured AI-qualification reasoning (§5). Always set.
+	Explanation *qualification.LeadExplanation
 }
 
 // EmitFunc receives each qualified lead the moment it is ready. The caller (a

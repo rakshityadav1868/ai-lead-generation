@@ -161,15 +161,27 @@ func (e *Engine) discoverOne(ctx context.Context, in CompanyInput, now time.Time
 
 	found, tried := e.discoverer.Discover(ctx, in)
 	cp.SourcesTried = tried
-	if len(found) == 0 {
-		cp.Status = "no_people"
-		return cp
-	}
 
 	// Enrich each person deterministically, reusing the company pages once.
 	pages := e.gatherCompanyPages(ctx, in.Website)
 	for i := range found {
 		Enrich(ctx, e.fetcher, &found[i], in.CompanyName, pages)
+	}
+
+	// §6 incremental update: merge with the prior cached people (if any) so a
+	// re-discovery preserves confirmed people and only inserts the delta, rather
+	// than rebuilding the company from scratch.
+	if prior, ok := e.memory.LoadArtifact(in.CompanyID); ok && len(prior.People) > 0 {
+		merged, ms := mergeCompanyPeople(in.CompanyID, prior.People, found, now)
+		found = merged
+		e.logger.Info("people_incremental_merge",
+			"company", in.CompanyName,
+			"refreshed", ms.Refreshed, "inserted", ms.Inserted, "carried", ms.Carried)
+	}
+
+	if len(found) == 0 {
+		cp.Status = "no_people"
+		return cp
 	}
 	cp.People = found
 	cp.Status = "ok"

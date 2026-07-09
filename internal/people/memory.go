@@ -14,40 +14,60 @@ import (
 
 // memoryEntry remembers one company's people discovery.
 type memoryEntry struct {
-	CompanyID    string    `json:"company_id"`
-	Fingerprint  string    `json:"fingerprint"`
-	DiscoveredAt time.Time `json:"discovered_at"`
-	PeopleCount  int       `json:"people_count"`
-	ArtifactPath string    `json:"artifact_path"`
+	CompanyID     string    `json:"company_id"`
+	Fingerprint   string    `json:"fingerprint"`
+	DiscoveredAt  time.Time `json:"discovered_at"`
+	PeopleCount   int       `json:"people_count"`
+	ArtifactPath  string    `json:"artifact_path"`
+	ParserVersion string    `json:"parser_version"`
+}
+
+// memoryFile is the on-disk shape: a version tag plus the per-company entries.
+// The version tag is how the cache invalidates itself on a schema/parser bump.
+type memoryFile struct {
+	Version string                 `json:"version"`
+	Entries map[string]memoryEntry `json:"entries"`
 }
 
 // Memory is the persistent people-discovery state: the engine never repeats a
 // company whose fingerprint is unchanged within the TTL. It mirrors the
-// contacts engine's memory so the two stages behave identically.
+// contacts engine's memory so the two stages behave identically, and adds cache
+// versioning + per-person incremental merge.
 type Memory struct {
 	mu       sync.Mutex
 	stateDir string
 	Entries  map[string]memoryEntry `json:"entries"`
 }
 
-// LoadMemory opens (or initializes) the memory store rooted at stateDir.
+// LoadMemory opens (or initializes) the memory store rooted at stateDir. When
+// the on-disk cache was written under a different CacheVersion (or is a legacy
+// unversioned file), it is discarded — cache invalidation on upgrade — so a
+// schema change never serves stale-shaped artifacts.
 func LoadMemory(stateDir string) *Memory {
 	m := &Memory{stateDir: stateDir, Entries: make(map[string]memoryEntry)}
 	data, err := os.ReadFile(filepath.Join(stateDir, "memory.json"))
-	if err == nil {
-		_ = json.Unmarshal(data, &m.Entries)
+	if err != nil {
+		return m
 	}
+	var file memoryFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		return m // unreadable → start clean
+	}
+	if file.Version != CacheVersion || file.Entries == nil {
+		return m // version mismatch / legacy → invalidate
+	}
+	m.Entries = file.Entries
 	return m
 }
 
-// Save persists the memory store.
+// Save persists the memory store under the current CacheVersion.
 func (m *Memory) Save() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := os.MkdirAll(m.stateDir, 0755); err != nil {
 		return fmt.Errorf("people: creating state dir: %w", err)
 	}
-	data, err := json.MarshalIndent(m.Entries, "", "  ")
+	data, err := json.MarshalIndent(memoryFile{Version: CacheVersion, Entries: m.Entries}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -60,7 +80,10 @@ func Fingerprint(in CompanyInput) string {
 	return hex.EncodeToString(h[:])
 }
 
-// Lookup returns the remembered result when it is still fresh.
+// Lookup returns the remembered result when it is still fresh. A result is stale
+// (cache miss) when: the fingerprint changed (inputs differ), the TTL elapsed, or
+// it was produced by a different ParserVersion — so a parser upgrade forces a
+// re-discovery even within the TTL.
 func (m *Memory) Lookup(in CompanyInput, ttl time.Duration, now time.Time) (CompanyPeople, bool) {
 	m.mu.Lock()
 	entry, ok := m.Entries[in.CompanyID]
@@ -68,10 +91,36 @@ func (m *Memory) Lookup(in CompanyInput, ttl time.Duration, now time.Time) (Comp
 	if !ok || entry.Fingerprint != Fingerprint(in) {
 		return CompanyPeople{}, false
 	}
+	if entry.ParserVersion != ParserVersion {
+		return CompanyPeople{}, false // parser changed → stale
+	}
 	if ttl > 0 && now.Sub(entry.DiscoveredAt) > ttl {
 		return CompanyPeople{}, false
 	}
-	data, err := os.ReadFile(entry.ArtifactPath)
+	cp, ok := m.readArtifact(entry.ArtifactPath)
+	if !ok {
+		return CompanyPeople{}, false
+	}
+	cp.FromMemory = true
+	return cp, true
+}
+
+// LoadArtifact returns a company's last persisted people result regardless of
+// freshness or fingerprint — used by the incremental merge so a re-discovery
+// preserves confirmed people (stable IDs + CreatedAt) and only inserts the
+// delta. Returns ok=false when nothing was cached.
+func (m *Memory) LoadArtifact(companyID string) (CompanyPeople, bool) {
+	m.mu.Lock()
+	entry, ok := m.Entries[companyID]
+	m.mu.Unlock()
+	if !ok {
+		return CompanyPeople{}, false
+	}
+	return m.readArtifact(entry.ArtifactPath)
+}
+
+func (m *Memory) readArtifact(path string) (CompanyPeople, bool) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return CompanyPeople{}, false
 	}
@@ -79,7 +128,6 @@ func (m *Memory) Lookup(in CompanyInput, ttl time.Duration, now time.Time) (Comp
 	if err := json.Unmarshal(data, &cp); err != nil {
 		return CompanyPeople{}, false
 	}
-	cp.FromMemory = true
 	return cp, true
 }
 
@@ -100,11 +148,12 @@ func (m *Memory) Record(in CompanyInput, cp CompanyPeople) error {
 
 	m.mu.Lock()
 	m.Entries[in.CompanyID] = memoryEntry{
-		CompanyID:    in.CompanyID,
-		Fingerprint:  Fingerprint(in),
-		DiscoveredAt: cp.DiscoveredAt,
-		PeopleCount:  len(cp.People),
-		ArtifactPath: path,
+		CompanyID:     in.CompanyID,
+		Fingerprint:   Fingerprint(in),
+		DiscoveredAt:  cp.DiscoveredAt,
+		PeopleCount:   len(cp.People),
+		ArtifactPath:  path,
+		ParserVersion: ParserVersion,
 	}
 	m.mu.Unlock()
 	return nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/navigator"
@@ -284,6 +285,89 @@ func (e *Engine) handleRateLimit(ctx context.Context, queryIdx int, queryText st
 	e.discoveryState = StateRunning
 }
 
+// handleBudgetExhaustion is triggered when the safety scheduler has no remaining risk budget.
+// It follows the same graceful lifecycle as handleRateLimit but uses a shorter cooldown (5 min)
+// because budget exhaustion does not imply a LinkedIn block, only session fatigue.
+func (e *Engine) handleBudgetExhaustion(ctx context.Context, queryIdx int, queryText string, pageNum int) {
+	e.relaunchMu.Lock()
+	defer e.relaunchMu.Unlock()
+
+	e.discoveryState = StateRecovering
+	e.logger.Warn("[DISCOVERY] Safety scheduler budget exhausted. Triggering recovery.")
+
+	cooldown := 5 * time.Minute
+	e.nextResumeTime = time.Now().Add(cooldown)
+
+	// Save state before closing browser
+	e.SaveCheckpointDetailed(queryIdx, queryText, pageNum, 0, 0, e.cfg.Search.MaxPages)
+
+	// Close browser
+	_ = e.browserManager.Close()
+
+	fmt.Printf("[DISCOVERY] Budget exhausted! Cooldown for %s. Resuming at %s\n",
+		cooldown, e.nextResumeTime.Format("15:04:05"))
+
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(cooldown):
+	}
+
+	// Reset the scheduler so the fresh session starts with a full budget
+	e.safetyScheduler.Reset()
+	e.logger.Info("[DISCOVERY] Safety scheduler reset after budget cooldown.")
+
+	// Launch fresh browser
+	if err := e.browserManager.Launch(ctx); err != nil {
+		e.logger.Error("[DISCOVERY] Failed to launch browser after budget cooldown", "error", err)
+		return
+	}
+
+	// Re-initialize tab pool
+	tabCount := e.cfg.MaxBrowserTabs
+	if tabCount <= 0 {
+		tabCount = 5
+	}
+	if e.tabPool != nil {
+		_ = e.tabPool.Close()
+	}
+	e.tabPool = NewTabPool(e.browserManager.Browser(), tabCount)
+	if err := e.tabPool.Initialize(ctx); err != nil {
+		e.logger.Error("[DISCOVERY] Failed to initialize new tab pool after budget cooldown", "error", err)
+	}
+
+	// Re-initialize navigators
+	nav := navigator.New(e.browserManager.Browser(), e.cfg.Search, e.safetyScheduler)
+	e.navigator = nav
+	e.searchEngine = lsearch.New(nav, e.cfg.DebugBrowser)
+	e.companyCollector = collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
+	e.postCollector = collector.NewPostCollector(nav, e.cfg.DebugBrowser)
+
+	// Validate/prompt session
+	if err := e.browserManager.ValidateSession(ctx); err != nil {
+		e.discoveryState = StateWaitingForLogin
+		_ = e.browserManager.WaitForManualLogin(ctx)
+	}
+
+	e.discoveryState = StateRunning
+	e.logger.Info("[DISCOVERY] Budget recovery complete — resuming with fresh session.")
+}
+
+// canDispatchRetries returns true only when the system is in a state where retries can
+// actually be executed: budget available, not rate-limited, cooldown elapsed.
+func (e *Engine) canDispatchRetries() bool {
+	if e.safetyScheduler.IsBudgetExhausted() {
+		return false
+	}
+	if e.discoveryState == StateRateLimited {
+		return false
+	}
+	if time.Now().Before(e.nextResumeTime) {
+		return false
+	}
+	return true
+}
+
 func (e *Engine) printLiveMonitor(currentQuery string, currentCompany string) {
 	e.globalSeenMu.Lock()
 	processedCount := len(e.processedCompanyIDs)
@@ -301,11 +385,12 @@ func (e *Engine) printLiveMonitor(currentQuery string, currentCompany string) {
 	totalTargetCount := len(e.targetCompanyURLs)
 	e.targetCompanyMu.Unlock()
 
-	remaining := totalTargetCount - processedCount - failedCount - skippedCount - len(e.retryQueue)
+	retryCount := len(e.retryQueue)
+	remaining := totalTargetCount - processedCount - failedCount - skippedCount - retryCount
 	if remaining < 0 {
 		remaining = 0
 	}
-	eta := avgTime * time.Duration(remaining)
+	eta := avgTime * time.Duration(remaining+retryCount)
 
 	// Calculate companies per minute
 	cpm := 0.0
@@ -313,31 +398,60 @@ func (e *Engine) printLiveMonitor(currentQuery string, currentCompany string) {
 		cpm = float64(processedCount) / elapsed.Minutes()
 	}
 
-	health := "Normal"
-	if e.discoveryState == StateRateLimited {
-		health = "Rate Limited"
-	} else if e.discoveryState == StateRecovering {
-		health = "Recovering"
+	// Browser state
+	browserState := "Healthy"
+	if e.discoveryState == StateRecovering {
+		browserState = "Restarting"
+	} else if e.discoveryState == StateRateLimited {
+		browserState = "Closed (cooldown)"
 	}
+
+	// Scheduler state
+	schedulerState := "Normal"
+	if e.safetyScheduler.IsBudgetExhausted() {
+		schedulerState = "Budget Exhausted"
+	} else if e.discoveryState == StateRateLimited {
+		schedulerState = "Rate Limited"
+	}
+
+	// Risk budget
+	budgetRemaining := e.safetyScheduler.Budget().GetRemaining()
+	budgetInitial := e.safetyScheduler.Budget().InitialBudget
+
+	// Cooldown remaining
+	cooldownStr := "—"
+	if time.Now().Before(e.nextResumeTime) {
+		cooldownStr = time.Until(e.nextResumeTime).Round(time.Second).String()
+	}
+
+	// Workers running (atomic counter updated by workers themselves)
+	workersRunning := int(atomic.LoadInt32(&e.activeWorkers))
 
 	fmt.Println()
 	fmt.Println("──────────────────────────────────────────────────────────")
 	fmt.Printf("[DISCOVERY] LIVE MONITOR (%s)\n", e.discoveryState)
 	fmt.Printf("[DISCOVERY]   Current Query:       %q\n", currentQuery)
 	fmt.Printf("[DISCOVERY]   Current Company:     %s\n", currentCompany)
-	fmt.Printf("[DISCOVERY]   LinkedIn Health:     %s\n", health)
 	fmt.Println("[DISCOVERY]")
-	fmt.Printf("[DISCOVERY]   Discovered URL count: %d\n", totalTargetCount)
+	fmt.Printf("[DISCOVERY]   Browser:             %s\n", browserState)
+	fmt.Printf("[DISCOVERY]   Scheduler:           %s\n", schedulerState)
+	fmt.Printf("[DISCOVERY]   Risk Budget:         %d / %d remaining\n", budgetRemaining, budgetInitial)
+	fmt.Printf("[DISCOVERY]   Workers Running:     %d\n", workersRunning)
+	fmt.Printf("[DISCOVERY]   Cooldown Remaining:  %s\n", cooldownStr)
+	fmt.Println("[DISCOVERY]")
+	fmt.Printf("[DISCOVERY]   Discovered URLs:     %d\n", totalTargetCount)
 	fmt.Printf("[DISCOVERY]   Processed:           %d\n", processedCount)
-	fmt.Printf("[DISCOVERY]   Remaining:           %d\n", remaining)
-	fmt.Printf("[DISCOVERY]   Failed:              %d\n", failedCount)
+	fmt.Printf("[DISCOVERY]   Pending:             %d\n", remaining)
+	fmt.Printf("[DISCOVERY]   Retrying:            %d\n", retryCount)
+	fmt.Printf("[DISCOVERY]   Permanent Failures:  %d\n", failedCount)
 	fmt.Printf("[DISCOVERY]   Skipped:             %d\n", skippedCount)
-	fmt.Printf("[DISCOVERY]   Retry Queue Size:    %d\n", len(e.retryQueue))
-	fmt.Printf("[DISCOVERY]   Speed:               %.2f companies/min\n", cpm)
-	fmt.Printf("[DISCOVERY]   ETA:                 %s (avg %s/company)\n", eta.Round(time.Second), avgTime.Round(time.Millisecond))
+	fmt.Println("[DISCOVERY]")
+	fmt.Printf("[DISCOVERY]   Average Speed:       %.2f companies/min\n", cpm)
+	fmt.Printf("[DISCOVERY]   Estimated Completion: %s (avg %s/company)\n", eta.Round(time.Second), avgTime.Round(time.Millisecond))
 	fmt.Println("──────────────────────────────────────────────────────────")
 	fmt.Println()
 }
+
 
 func (e *Engine) VerifyAccountingInvariant() error {
 	e.globalSeenMu.Lock()

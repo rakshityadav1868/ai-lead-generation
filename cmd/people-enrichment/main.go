@@ -1,11 +1,11 @@
 // Command people-enrichment runs the People Discovery + Enrichment stage
 // (pipeline Phases 3 & 4) as an independent, deterministic (no-LLM) tool. It is
 // decoupled from Discovery internals: it takes either a flat list of companies
-// (discovery-results.json) or a Discovery/pipeline knowledge graph, and writes
+// (company-inputs.json) or a Discovery/pipeline knowledge graph, and writes
 // people-results.json.
 //
-//	go run ./cmd/people-enrichment -input discovery-results.json -output people-results.json
-//	go run ./cmd/people-enrichment -graph  pipeline-graph.json    -output people-results.json
+//	go run ./cmd/people-enrichment -input company-inputs.json -output people-results.json
+//	go run ./cmd/people-enrichment -graph discovery-results.json -output people-results.json
 package main
 
 import (
