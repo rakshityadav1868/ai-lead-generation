@@ -23,6 +23,12 @@ type Config struct {
 	DebugBrowser    bool
 	Safety          safety.Config
 
+	// Browser launch configurations for autonomous relaunching
+	BrowserEngine  string
+	Headless       bool
+	ChromeProfile  string
+	FirefoxProfile string
+
 	// Legacy / Compatibility fields (kept as stubs to prevent compile failures)
 	CacheFilePath             string
 	CacheTTL                  time.Duration
@@ -100,6 +106,8 @@ func DefaultConfig(provider llm.Provider) Config {
 		MaxCompanies:              2000,
 		ResultsPerQuery:           5,
 		ModelName:                 "gemini-2.5-flash",
+		BrowserEngine:             "chrome",
+		Headless:                  false,
 		CacheFilePath:             ".discovery_cache.json",
 		CacheTTL:                  24 * time.Hour,
 		Search: types.SearchConfig{

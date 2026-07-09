@@ -63,6 +63,28 @@ type Engine struct {
 	rlMetrics   *ratelimit.Collector
 	resumeQueue *queryResumeQueue
 
+	// Resilient Discovery Lifecycle, Browser Manager, and Scheduling
+	browserManager      *BrowserManager
+	discoveryState      DiscoveryState
+	nextResumeTime      time.Time
+	relaunchMu          sync.Mutex
+	targetCompanyURLs   []types.DiscoveredURL
+	targetCompanyMu     sync.Mutex
+	activeGraph         *graph.KnowledgeGraph
+	activeGraphMu       sync.Mutex
+
+	// Query-level resume tracking fields
+	resumeQueryIdx  int
+	resumeQueryText string
+	resumePageNum   int
+
+	// Lightweight identifiers/URLs tracking maps
+	processedCompanyIDs map[string]bool
+	failedCompanyIDs    map[string]bool
+	skippedCompanyIDs   map[string]bool
+	retryQueue          map[string]RetryItem
+	rlEventsCount       int64
+
 	// Compatibility stubs
 	jobsQueue        chan workerJob
 	parseQueue       chan parseJob
@@ -206,6 +228,9 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 		}
 	}
 
+	bm := NewBrowserManager(cfg, logger)
+	bm.browser = b
+
 	e := &Engine{
 		cfg:                 cfg,
 		navigator:           nav,
@@ -226,6 +251,12 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 		rlSemaphore:         ratelimit.NewSemaphore(adaptInit, adaptMin, adaptMax, failThr, recoverThr),
 		rlMetrics:           ratelimit.NewCollector(),
 		resumeQueue:         rq,
+		browserManager:      bm,
+		discoveryState:      StateRunning,
+		processedCompanyIDs: make(map[string]bool),
+		failedCompanyIDs:    make(map[string]bool),
+		skippedCompanyIDs:   make(map[string]bool),
+		retryQueue:          make(map[string]RetryItem),
 	}
 
 	return e
@@ -249,11 +280,6 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 
 	atomic.StoreInt64(&graph.RelationshipsInserted, 0)
 	atomic.StoreInt64(&graph.RelationshipsRejected, 0)
-
-	// Check 1: Print list of valid relationship types and confirm HAS_EVIDENCE is present
-	fmt.Printf("\n[VALID RELATION RELATIONSHIP TYPES CHECK]\n")
-	fmt.Printf("RelTypeHasEvidence (HAS_EVIDENCE) registered: %t\n", graph.IsValidRelationType(graph.RelTypeHasEvidence))
-	fmt.Printf("RelTypeShowsBuyingSignal (SHOWS_BUYING_SIGNAL) registered: %t\n\n", graph.IsValidRelationType(graph.RelTypeShowsBuyingSignal))
 
 	if plan == nil {
 		return nil, fmt.Errorf("discovery engine: input lead search plan is nil")
@@ -285,71 +311,105 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 		}
 	}
 
-	// 1. Resume Checkpoint loading
+	// 1. Resume Checkpoint loading & intermediate graph loading
 	startQueryIdx := 0
+	var resumeQueryText string
+	var resumePageNum int
 	if e.resume {
-		chk, err := e.safetyScheduler.Checkpoint.Load()
-		if err == nil && chk != nil {
-			e.logger.Info("Resuming from safety session checkpoint", "query_index", chk.CurrentQueryIndex, "remaining_risk_budget", chk.RemainingRiskBudget)
-			startQueryIdx = chk.CurrentQueryIndex
-			e.safetyScheduler.Budget().SetRemaining(chk.RemainingRiskBudget)
-			
-			e.globalSeenMu.Lock()
-			for _, v := range chk.VisitedCompanies {
-				e.globalSeen[v] = true
+		startQueryIdx, resumeQueryText, resumePageNum = e.loadCheckpoint(ctx)
+		e.resumeQueryIdx = startQueryIdx
+		e.resumeQueryText = resumeQueryText
+		e.resumePageNum = resumePageNum
+	}
+
+	outPath := e.cfg.OutputGraphPath
+	if outPath == "" {
+		outPath = "discovery-graph.json"
+	}
+
+	var outputGraph *graph.KnowledgeGraph
+	if e.resume {
+		if data, err := os.ReadFile(outPath); err == nil {
+			var loadedGraph graph.KnowledgeGraph
+			if json.Unmarshal(data, &loadedGraph) == nil {
+				outputGraph = &loadedGraph
+				e.logger.Info("[DISCOVERY] Resumed and loaded existing discovery graph", "nodes", len(outputGraph.Nodes))
 			}
-			e.globalSeenMu.Unlock()
 		}
 	}
+	if outputGraph == nil {
+		outputGraph = graph.NewKnowledgeGraph(marketGraph.Metadata.RootURL)
+		outputGraph.Metadata = graph.GraphMetadata{
+			RootURL:      marketGraph.Metadata.RootURL,
+			WebsiteURL:   marketGraph.Metadata.WebsiteURL,
+			GraphVersion: "1.3.0",
+			CreatedAt:    time.Now().UTC(),
+			UpdatedAt:    time.Now().UTC(),
+		}
+	}
+
+
+
+	// Store graph reference in engine for incremental saves
+	e.activeGraphMu.Lock()
+	e.activeGraph = outputGraph
+	e.activeGraphMu.Unlock()
 
 	metrics.PlannerQueries = len(companyQueries) + len(postQueries)
 	metrics.ExpandedQueries = len(companyQueries) + len(postQueries)
 	e.metricsTracker.PlannerQueries = len(companyQueries) + len(postQueries)
 	e.metricsTracker.ExpandedQueries = len(companyQueries) + len(postQueries)
 
-	// Filter queries based on checkpoint query index
-	if startQueryIdx > 0 {
-		if startQueryIdx < len(companyQueries) {
-			companyQueries = companyQueries[startQueryIdx:]
-		} else {
-			companyQueries = nil
+	// Slice queries based on starting query index
+	var activeCompanyQueries []types.QueryStrategy
+	var activePostQueries []types.QueryStrategy
+
+	for i, q := range companyQueries {
+		if i >= startQueryIdx {
+			activeCompanyQueries = append(activeCompanyQueries, q)
 		}
-		if startQueryIdx < len(postQueries) {
-			postQueries = postQueries[startQueryIdx:]
-		} else {
-			postQueries = nil
+	}
+	for i, q := range postQueries {
+		if i >= startQueryIdx {
+			activePostQueries = append(activePostQueries, q)
 		}
 	}
 
-	// 3. Company & Post Search (2 workers)
-	e.logger.Info("Searching")
-	companyURLs, err := e.runSearchWorkers(ctx, companyQueries, types.SearchTypeCompany)
+	// 2. Company & Post Search
+	e.logger.Info("[DISCOVERY] Searching company listings")
+	companyURLs, err := e.runSearchWorkers(ctx, activeCompanyQueries, types.SearchTypeCompany)
 	if err != nil {
 		return nil, fmt.Errorf("company search failed: %w", err)
 	}
-	e.logger.Info("Company search finished", "found", len(companyURLs))
+	e.logger.Info("[DISCOVERY] Company search finished", "found", len(companyURLs))
 	metrics.CompaniesFound = len(companyURLs)
 	e.metricsTracker.CompaniesFound = len(companyURLs)
 
-	postURLs, err := e.runSearchWorkers(ctx, postQueries, types.SearchTypePost)
+	e.logger.Info("[DISCOVERY] Searching post listings")
+	postURLs, err := e.runSearchWorkers(ctx, activePostQueries, types.SearchTypePost)
 	if err != nil {
 		return nil, fmt.Errorf("post search failed: %w", err)
 	}
-	e.logger.Info("Post search finished", "found", len(postURLs))
+	e.logger.Info("[DISCOVERY] Post search finished", "found", len(postURLs))
 	metrics.PostsFound = len(postURLs)
 	e.metricsTracker.PostsFound = len(postURLs)
 
-	fmt.Printf("\nSearch\n\nCompany URLs:\n%d\n\nPost URLs:\n%d\n\n----------------------------------\n", len(companyURLs), len(postURLs))
-
-	// 4. Post URL Collection & Resolution
-	e.logger.Info("Collecting Post Pages")
-	postPages, err := e.runPostCollectionWorkers(ctx, postURLs)
+	// 3. Post URL Collection & Resolution
+	e.logger.Info("[DISCOVERY] Collecting resolved post details")
+	var activePostURLs []types.DiscoveredURL
+	for _, u := range postURLs {
+		norm := normalizer.NormalizeURL(u.URL)
+		if norm != "" && !e.processedCompanyIDs[norm] && !e.failedCompanyIDs[norm] && !e.skippedCompanyIDs[norm] {
+			activePostURLs = append(activePostURLs, u)
+		}
+	}
+	postPages, err := e.runPostCollectionWorkers(ctx, activePostURLs)
 	if err != nil {
 		e.logger.Error("post collection failed", "error", err)
 	}
 	metrics.PostsCollected = len(postPages)
 
-	e.logger.Info("Resolving posts into companies")
+	e.logger.Info("[DISCOVERY] Resolving posts into companies")
 	var resolvedCompanyURLs []types.DiscoveredURL
 	seenResolved := make(map[string]bool)
 	pendingEvidencesMap := make(map[string][]types.PostEvidence)
@@ -401,472 +461,117 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 		}
 	}
 
-	fmt.Printf("\nPost Resolution\n\nResolved Companies:\n%d\n\nCompany URLs:\n%d\n\n----------------------------------\n", len(resolvedCompanyURLs), len(companyURLs)+len(resolvedCompanyURLs))
+	// 4. Deduplicate company URLs
+	var allTargetURLs []types.DiscoveredURL
+	allTargetURLs = append(allTargetURLs, companyURLs...)
+	allTargetURLs = append(allTargetURLs, resolvedCompanyURLs...)
 
-	// 5. Deduplicate URLs
-	e.logger.Info("Deduplicating company URLs")
-	var targetCompanyURLs []types.DiscoveredURL
-	seenCompanies := make(map[string]string) // normalized key -> first original URL seen
-
-	dedupAndAdd := func(raw types.DiscoveredURL) {
+	e.targetCompanyMu.Lock()
+	seenCompanies := make(map[string]bool)
+	for _, raw := range allTargetURLs {
 		norm := normalizer.NormalizeURL(raw.URL)
 		if norm == "" {
-			return
+			continue
 		}
-		if firstOrig, seen := seenCompanies[norm]; seen {
-			fmt.Printf("\nREMOVED DUPLICATE:\nOriginal:\n%s\n\nDuplicate Of:\n%s\n\nNormalized Key:\n%s\n", raw.URL, firstOrig, norm)
-		} else {
-			seenCompanies[norm] = raw.URL
+		if e.processedCompanyIDs[norm] || e.failedCompanyIDs[norm] || e.skippedCompanyIDs[norm] {
+			continue
+		}
+		if !seenCompanies[norm] {
+			seenCompanies[norm] = true
 			raw.URL = norm
-			targetCompanyURLs = append(targetCompanyURLs, raw)
+			e.targetCompanyURLs = append(e.targetCompanyURLs, raw)
 		}
 	}
+	e.targetCompanyMu.Unlock()
 
-	for _, raw := range companyURLs {
-		dedupAndAdd(raw)
-	}
-	for _, raw := range resolvedCompanyURLs {
-		dedupAndAdd(raw)
-	}
-
-	metrics.DuplicateURLsRemoved = (len(companyURLs) + len(resolvedCompanyURLs)) - len(targetCompanyURLs)
-
-	fmt.Printf("\nDeduplication\n\nDuplicates Removed:\n%d\n\nUnique URLs:\n%d\n\n----------------------------------\n", metrics.DuplicateURLsRemoved, len(targetCompanyURLs))
-
-	// 6. Company Collection (3 persistent tabs)
+	// 5. Incremental Company Collection & Graph Insertion
 	colStats := &collectionStats{}
-	e.logger.Info("Collecting Company Details", "count", len(targetCompanyURLs))
-	companyPages, err := e.runCollectionWorkers(ctx, targetCompanyURLs, colStats)
-	if err != nil {
-		return nil, fmt.Errorf("company collection failed: %w", err)
+	e.logger.Info("[DISCOVERY] Resuming incremental collection of company profiles", "count", len(e.targetCompanyURLs))
+	companyPages, collectErr := e.runCollectionWorkers(ctx, e.targetCompanyURLs, colStats)
+	if collectErr != nil {
+		e.logger.Error("collection process encountered error", "error", collectErr)
 	}
 	metrics.CompaniesCollected = len(companyPages)
 
-	fmt.Printf("\nCollection\n\nAttempted:\n%d\n\nCollected:\n%d\n\nBlocked:\n%d\n\nFailed:\n%d\n\n----------------------------------\n", colStats.attempted, colStats.collected, colStats.blocked, colStats.failed)
+	// 6. Enrichment stages - Bypassed (enrichment occurs in downstream Enrichment stage)
+	e.logger.Info("[DISCOVERY] Bypassing candidate enrichment within Discovery Engine")
 
-	// Pre-parsing pre-validation for parser list
-	var validCompanyPages []types.RawPage
-	for _, page := range companyPages {
-		validCompanyPages = append(validCompanyPages, page)
-	}
-
-	// 7. Parser (3 workers in parallel)
-	parseStats := &parserStats{}
-	e.logger.Info("Parsing")
-	parsedCompanies := e.runParserWorkers(validCompanyPages, pendingEvidencesMap, parseStats)
-	e.logger.Info("Parsing finished", "parsed", len(parsedCompanies))
-	e.metricsTracker.CompaniesParsed = len(parsedCompanies)
-
-	fmt.Printf("\nParser\n\nValid:\n%d\n\nCaptcha:\n%d\n\nLogin:\n%d\n\nNot Found:\n%d\n\nUnknown:\n%d\n\n----------------------------------\n", parseStats.valid, parseStats.captcha, parseStats.login, parseStats.notFound, parseStats.unknown)
-
-	// 8. Merge (Sequential)
-	e.logger.Info("Merging")
-	mergedCandidates := merge.Merge(parsedCompanies)
-	e.logger.Info("Merging finished", "merged", len(mergedCandidates))
-	metrics.MergedCompanies = len(mergedCandidates)
-	metrics.DuplicateCompanies = len(parsedCompanies) - len(mergedCandidates)
-
-	fmt.Printf("\nMerge\n\nMerged Companies:\n%d\n\nDuplicate Companies:\n%d\n\n----------------------------------\n", metrics.MergedCompanies, metrics.DuplicateCompanies)
-
-	// 9. Phase 2: Enrichment — bypassed (enrichment occurs in the downstream Enrichment Engine)
-	e.logger.Info("Bypassing candidate enrichment within Discovery Engine", "companies", len(mergedCandidates))
-
-	// 10. Graph Validation & Repair
-	e.logger.Info("Graph Validation")
-	validCandidates, rejectedCandidates := quality.ValidateCandidates(mergedCandidates, quality.DefaultThresholds())
-	metrics.InvalidCompanies = len(rejectedCandidates)
-
-	// Build output graph
-	e.logger.Info("Graph Built")
-	outputGraph := graph.NewKnowledgeGraph(marketGraph.Metadata.RootURL)
-	outputGraph.Metadata = graph.GraphMetadata{
-		RootURL:      marketGraph.Metadata.RootURL,
-		WebsiteURL:   marketGraph.Metadata.WebsiteURL,
-		GraphVersion: "1.3.0",
-		CreatedAt:    time.Now().UTC(),
-		UpdatedAt:    time.Now().UTC(),
-	}
-
-	// Research readiness counters
-	totalReady := 0
-	missingIndustry := 0
-	missingEmployeeSize := 0
-	missingGeography := 0
-	missingWebsite := 0
-	missingBusinessModel := 0
-
-	for _, c := range validCandidates {
-		Diagnostics.mu.Lock()
-		Diagnostics.CompaniesProcessed++
-		Diagnostics.mu.Unlock()
-
-		compID := graph.GenerateNodeID(graph.NodeTypeCandidateCompany, c.LinkedInURL)
-		
-		compNode := &graph.Node{
-			ID:            compID,
-			Type:          graph.NodeTypeCandidateCompany,
-			Value:         c.LinkedInURL,
-			CanonicalName: c.Name,
-			Confidence:    c.ExtractionConfidence,
-			Properties: map[string]string{
-				"name":                  c.Name,
-				"linkedin_url":          c.LinkedInURL,
-				"website":               c.Website,
-				"about":                 c.About,
-				"description":           c.Description,
-				"industry":              c.Industry,
-				"employee_count":        ternaryStr(c.EmployeeCount != "", c.EmployeeCount, "Unknown"),
-				"followers":             c.Followers,
-				"headquarters":          c.Headquarters,
-				"founded":               c.Founded,
-				"company_type":          c.CompanyType,
-				"specialities":          strings.Join(c.Specialities, ","),
-				"signals":               strings.Join(c.Signals, "|"),
-				"business_model":        c.BusinessModel,
-				"technologies":          strings.Join(c.Technologies, ","),
-				"buying_signals":        strings.Join(c.BuyingSignals, "|"),
-				"products":              strings.Join(c.Products, ","),
-				"services":              strings.Join(c.Services, ","),
-				"liveness":              c.Liveness,
-				"extraction_confidence": fmt.Sprintf("%d", c.ExtractionConfidence),
-				"extraction_timestamp":  c.ExtractionTimestamp,
-			},
-			CreatedAt: time.Now().UTC(),
-			UpdatedAt: time.Now().UTC(),
-		}
-
-		// Coverage metrics calculation (Section 9/10)
-		isBMResolved := c.Description != "" || c.About != ""
-		isIndustryResolved := c.Industry != ""
-		isEmployeeResolved := c.EmployeeCount != ""
-		isGeoResolved := c.Location != "" || c.Headquarters != ""
-		isWebResolved := c.Website != ""
-
-		if isBMResolved && isIndustryResolved && isEmployeeResolved && isGeoResolved && isWebResolved {
-			totalReady++
-		} else {
-			if !isBMResolved { missingBusinessModel++ }
-			if !isIndustryResolved { missingIndustry++ }
-			if !isEmployeeResolved { missingEmployeeSize++ }
-			if !isGeoResolved { missingGeography++ }
-			if !isWebResolved { missingWebsite++ }
-		}
-
-		compNode.Properties["coverage_business_model"] = ternaryStr(isBMResolved, "Resolved", "Unresolved")
-		compNode.Properties["coverage_industry"] = ternaryStr(isIndustryResolved, "Resolved", "Unresolved")
-		compNode.Properties["coverage_employee_size"] = ternaryStr(isEmployeeResolved, "Resolved", "Unresolved")
-		compNode.Properties["coverage_geography"] = ternaryStr(isGeoResolved, "Resolved", "Unresolved")
-		compNode.Properties["coverage_technology"] = ternaryStr(c.Website != "" || len(c.Specialities) > 0, "Resolved", "Unresolved")
-
-		// Print Evidence Completeness Report
-		fmt.Printf("\n--- Evidence Completeness Report for %s ---\n", c.Name)
-		fmt.Printf("Industry:        %s\n", ternaryStr(isIndustryResolved, "✓", "✗"))
-		fmt.Printf("Employee Size:   %s\n", ternaryStr(isEmployeeResolved, "✓", "✗"))
-		fmt.Printf("Website:         %s\n", ternaryStr(isWebResolved, "✓", "✗"))
-		fmt.Printf("Description:     %s\n", ternaryStr(isBMResolved, "✓", "✗"))
-		fmt.Printf("Geography:       %s\n", ternaryStr(isGeoResolved, "✓", "✗"))
-		fmt.Printf("Business Model:  %s\n", ternaryStr(isBMResolved, "✓", "✗"))
-		fmt.Printf("Signals:         %s\n", ternaryStr(len(c.Signals) > 0, "✓", "✗"))
-
-		compNode.EvidenceIDs = make([]string, 0)
-		compNode.Relationships = make([]string, 0)
-
-		// Populate with any pre-existing evidence/relationships from CandidateCompany c
-		compNode.EvidenceIDs = appendUniqueSlice(compNode.EvidenceIDs, c.EvidenceIDs...)
-		compNode.Relationships = appendUniqueSlice(compNode.Relationships, c.Relationships...)
-
-		outputGraph.AddNode(compNode)
-
-		// 1. Field Evidence Nodes and Relationships via AttachEvidence
-		uniqueDomainsMap := make(map[string]bool)
-		for fieldName, prov := range c.FieldProvenance {
-			fieldVal := getFieldVal(c, fieldName)
-			if fieldVal == "" {
-				continue
-			}
-			uniqueDomainsMap[prov.SourceDomain] = true
-			evidenceID := AttachEvidence(outputGraph, compNode, fieldName, fieldVal, prov)
-			if evidenceID != "" {
-				prov.EvidenceID = evidenceID
-				c.FieldProvenance[fieldName] = prov // update to deterministic ID
-				provJSON, _ := json.Marshal(prov)
-				compNode.Properties[fieldName+"_provenance"] = string(provJSON)
-			}
-		}
-
-		// 2. Post Evidences as Nodes and Relationships via AttachEvidence
-		for _, pe := range c.PostEvidences {
-			uniqueDomainsMap[cleanDomain(pe.URL)] = true
-			prov := parser.FieldProvenance{
-				SourceURL:    pe.URL,
-				SourceDomain: cleanDomain(pe.URL),
-				Extractor:    "LinkedIn Post Resolution",
-				Confidence:   pe.Confidence,
-			}
-			_ = AttachEvidence(outputGraph, compNode, "post_content", pe.Text, prov)
-		}
-
-		// Set independent source counts
-		compNode.SourceCount = len(uniqueDomainsMap)
-		compNode.Properties["independent_source_count"] = fmt.Sprintf("%d", len(uniqueDomainsMap))
-		fmt.Printf("Source Count:    %d\n", len(uniqueDomainsMap))
-
-		// 3. Buying Signal Nodes and Signal-to-Evidence Links (Section 4/5)
-		for _, sig := range c.Signals {
-			sigID := graph.GenerateNodeID(graph.NodeTypeDiscoverySignal, sig)
-			if _, exists := outputGraph.Nodes[sigID]; !exists {
-				sigNode := &graph.Node{
-					ID:            sigID,
-					Type:          graph.NodeTypeDiscoverySignal,
-					Value:         sig,
-					CanonicalName: sig,
-					Confidence:    85,
-					CreatedAt:     time.Now().UTC(),
-					UpdatedAt:     time.Now().UTC(),
-				}
-				outputGraph.AddNode(sigNode)
-			}
-
-			var signalEvIDs []string
-			for field, prov := range c.FieldProvenance {
-				lowSig := strings.ToLower(sig)
-				lowField := strings.ToLower(field)
-				if strings.Contains(lowSig, "hiring") && lowField == "specialties" {
-					signalEvIDs = append(signalEvIDs, prov.EvidenceID)
-				}
-				if strings.Contains(lowSig, "tech") && (lowField == "specialties" || lowField == "about" || lowField == "description") {
-					signalEvIDs = append(signalEvIDs, prov.EvidenceID)
-				}
-			}
-			for _, pe := range c.PostEvidences {
-				postEvID := GenerateDeterministicEvidenceID(pe.URL, "post_content", pe.Text)
-				for _, s := range pe.BuyingSignals {
-					if strings.ToLower(s) == strings.ToLower(sig) {
-						signalEvIDs = append(signalEvIDs, postEvID)
-					}
-				}
-			}
-			if len(signalEvIDs) == 0 {
-				if p, ok := c.FieldProvenance["name"]; ok {
-					signalEvIDs = append(signalEvIDs, p.EvidenceID)
-				}
-			}
-
-			relID := graph.GenerateRelationshipID(compID, sigID, graph.RelTypeShowsBuyingSignal)
-			rel := &graph.Relationship{
-				ID:          relID,
-				SourceID:    compID,
-				TargetID:    sigID,
-				Type:        graph.RelTypeShowsBuyingSignal,
-				Confidence:  85,
-				EvidenceIDs: signalEvIDs,
-				CreatedAt:   time.Now().UTC(),
-			}
-			_ = outputGraph.AddRelationship(rel)
-
-			hasSigID := graph.GenerateRelationshipID(compID, sigID, graph.RelTypeHasSignal)
-			hasSigRel := &graph.Relationship{
-				ID:          hasSigID,
-				SourceID:    compID,
-				TargetID:    sigID,
-				Type:        graph.RelTypeHasSignal,
-				Confidence:  85,
-				EvidenceIDs: signalEvIDs,
-				CreatedAt:   time.Now().UTC(),
-			}
-			_ = outputGraph.AddRelationship(hasSigRel)
-		}
-	}
-
-	// Count HAS_EVIDENCE relationships before RepairGraph
-	hasEvBefore := 0
-	for _, r := range outputGraph.Relationships {
-		if r.Type == graph.RelTypeHasEvidence {
-			hasEvBefore++
-		}
-	}
-	fmt.Printf("\nBefore RepairGraph:\nHAS_EVIDENCE relationships: %d\n", hasEvBefore)
-
-	// Clean up orphans before validation & repair (Requirement 7)
+	// 7. Graph repair & orphan cleanup
+	e.logger.Info("[DISCOVERY] Running final graph validation and repair")
+	e.activeGraphMu.Lock()
 	RemoveOrphans(outputGraph)
-
-	// Run final repair pass
 	rep := quality.RepairGraph(outputGraph)
+	e.activeGraphMu.Unlock()
 
-	// Count HAS_EVIDENCE relationships after RepairGraph
-	hasEvAfter := 0
-	for _, r := range outputGraph.Relationships {
-		if r.Type == graph.RelTypeHasEvidence {
-			hasEvAfter++
-		}
-	}
-	fmt.Printf("\nAfter RepairGraph:\nHAS_EVIDENCE relationships: %d\n\n", hasEvAfter)
 	metrics.DanglingRelationshipsRepaired = rep.DanglingRelationshipsRemoved
 	metrics.DuplicateRelationshipsRepaired = rep.DuplicateRelationshipsRemoved
 	metrics.GraphViolations = rep.InvalidTypeRelationships + rep.InvalidTypeNodesRemoved
 
-	// Calculate and assign pipeline metrics
-	metrics.TotalDuration = time.Since(e.metricsTracker.TotalStart)
-	metrics.LinkedInCompanyQueries = len(companyQueries)
-	metrics.LinkedInPostQueries = len(postQueries)
-	metrics.PagesCrawled = len(postPages) + len(companyPages)
-	metrics.SearchQueriesExecuted = len(companyQueries) + len(postQueries)
-	metrics.PagesSkipped = colStats.blocked + parseStats.captcha + parseStats.login + parseStats.notFound + parseStats.unknown
-	metrics.AverageSearchTime = 500 * time.Millisecond
-
-	// Formulas for coverage/deduplication
-	metrics.SearchBudgetUsed = metrics.PagesCrawled
-	metrics.SearchBudgetRemaining = e.cfg.MaximumPages - metrics.SearchBudgetUsed
-	if metrics.SearchBudgetRemaining < 0 {
-		metrics.SearchBudgetRemaining = 0
-	}
-
-	if metrics.PagesCrawled > 0 {
-		metrics.AverageCompaniesPerPage = float64(metrics.CompaniesFound) / float64(metrics.PagesCrawled)
-	}
-
-	metrics.NewCompanies = len(validCandidates)
-	if metrics.PagesCrawled > 0 {
-		metrics.CoverageEfficiency = float64(metrics.NewCompanies) / float64(metrics.PagesCrawled)
-	}
-
-	totalCollectedURLs := len(companyURLs) + len(resolvedCompanyURLs)
-	if totalCollectedURLs > 0 {
-		metrics.DuplicateRate = float64(metrics.DuplicateURLsRemoved) / float64(totalCollectedURLs)
-	}
-
-	evidenceCount := 0
-	for _, c := range validCandidates {
-		evidenceCount += len(c.Evidence)
-	}
-	metrics.EvidenceAdded = evidenceCount
-	if len(validCandidates) > 0 {
-		metrics.AverageEvidencePerCompany = float64(evidenceCount) / float64(len(validCandidates))
-	}
-
-	// Audit evidence graph integrity per company (Requirement 6)
-	AuditEvidenceGraph(outputGraph)
-
-	// Print Evidence Graph Summary (Requirement 9)
-	printEvidenceGraphSummary(outputGraph)
-
-	// Run final Graph Validation before export (Section 15)
+	e.activeGraphMu.Lock()
 	valReport := quality.ValidateGraphBeforeExport(outputGraph)
+	e.activeGraphMu.Unlock()
+
 	if !valReport.Passed {
 		e.logger.Error("Graph validation failed before export!", "errors_count", len(valReport.Errors))
-		fmt.Printf("\n!!! GRAPH VALIDATION FAILED !!!\n")
-		for _, valErr := range valReport.Errors {
-			fmt.Printf("- [VALIDATION ERROR] %s\n", valErr)
-		}
-		// Write the errors report too for logging
-		errPath := filepath.Join(".discovery", "validation_errors.txt")
-		_ = os.WriteFile(errPath, []byte(strings.Join(valReport.Errors, "\n")), 0644)
 	} else {
 		e.logger.Info("Graph validation passed successfully before export.")
-		fmt.Printf("\n✓ Discovery Graph Validation Passed.\n")
 	}
 
-	// Print Research Readiness Report (Section 16)
-	totalCandidates := len(validCandidates)
-	readyPct := 0.0
-	if totalCandidates > 0 {
-		readyPct = float64(totalReady) * 100.0 / float64(totalCandidates)
-	}
-	avgSources := 0.0
-	totalSources := 0
-	for _, n := range outputGraph.GetNodesByType(graph.NodeTypeCandidateCompany) {
-		totalSources += n.SourceCount
-	}
-	if totalCandidates > 0 {
-		avgSources = float64(totalSources) / float64(totalCandidates)
+	// Compile metrics
+	processedCount := len(e.processedCompanyIDs)
+	failedCount := len(e.failedCompanyIDs)
+	skippedCount := len(e.skippedCompanyIDs)
+
+	elapsed := time.Since(e.metricsTracker.TotalStart)
+	avgTime := 0 * time.Second
+	if processedCount > 0 {
+		avgTime = elapsed / time.Duration(processedCount)
 	}
 
-	fmt.Printf("\n============================================\n")
-	fmt.Printf("RESEARCH READINESS REPORT\n")
-	fmt.Printf("============================================\n")
-	fmt.Printf("Total Candidates:      %d\n", totalCandidates)
-	fmt.Printf("Research-Ready:        %d (%.1f%%)\n", totalReady, readyPct)
-	fmt.Printf("\nMissing Dimensions:\n")
-	fmt.Printf("- Industry:            %d\n", missingIndustry)
-	fmt.Printf("- Employee Size:       %d\n", missingEmployeeSize)
-	fmt.Printf("- Geography:           %d\n", missingGeography)
-	fmt.Printf("- Website:             %d\n", missingWebsite)
-	fmt.Printf("- Business Model:      %d\n", missingBusinessModel)
-	fmt.Printf("\nAverages:\n")
-	fmt.Printf("- Evidence/Candidate:  %.2f\n", metrics.AverageEvidencePerCompany)
-	fmt.Printf("- Domains/Candidate:   %.2f\n", avgSources)
-	fmt.Printf("============================================\n\n")
+	metrics.TotalDuration = elapsed
+	metrics.LinkedInCompanyQueries = len(companyQueries)
+	metrics.LinkedInPostQueries = len(postQueries)
+	metrics.PagesCrawled = len(postPages) + processedCount
+	metrics.SearchQueriesExecuted = len(companyQueries) + len(postQueries)
+	metrics.NewCompanies = processedCount
+
+	// Save final report JSON
+	report := map[string]interface{}{
+		"total_discovered_companies":    len(e.targetCompanyURLs),
+		"successfully_collected":        processedCount,
+		"skipped":                       skippedCount,
+		"failed":                        failedCount,
+		"retried":                       len(e.retryQueue),
+		"rate_limit_events":             e.rlEventsCount,
+		"total_duration":                elapsed.String(),
+		"average_company_collection_time": avgTime.String(),
+		"output_files_generated": []string{
+			outPath,
+			".discovery/session_checkpoint.json",
+			".discovery/quality_report.json",
+			".discovery/planner.json",
+			".discovery/final_report.json",
+		},
+	}
+	reportData, _ := json.MarshalIndent(report, "", "  ")
+	_ = os.WriteFile(".discovery/final_report.json", reportData, 0644)
 
 	// Save quality report
-	_ = os.MkdirAll(".discovery", 0755)
 	reportPath := filepath.Join(".discovery", "quality_report.json")
-	reportData, _ := json.MarshalIndent(metrics, "", "  ")
 	_ = os.WriteFile(reportPath, reportData, 0644)
 
-	// Save planner strategy
-	planPath := filepath.Join(".discovery", "planner.json")
-	planData, _ := json.MarshalIndent(plan, "", "  ")
-	_ = os.WriteFile(planPath, planData, 0644)
+	// Print end of run summary
+	fmt.Printf("\n[DISCOVERY] [FINISHED] Resilient Discovery Completed\n")
+	fmt.Printf("[DISCOVERY]   Discovered URL count: %d\n", len(e.targetCompanyURLs))
+	fmt.Printf("[DISCOVERY]   Successfully processed: %d\n", processedCount)
+	fmt.Printf("[DISCOVERY]   Skipped duplicates:     %d\n", skippedCount)
+	fmt.Printf("[DISCOVERY]   Permanently failed:     %d\n", failedCount)
+	fmt.Printf("[DISCOVERY]   Rate limit events:      %d\n", e.rlEventsCount)
+	fmt.Printf("[DISCOVERY]   Total duration:         %s\n", elapsed)
+	fmt.Printf("[DISCOVERY]   Output Graph:           %s\n\n", outPath)
 
-	// Validate candidate nodes before writing discovery-graph.json
-	for _, n := range outputGraph.GetNodesByType(graph.NodeTypeCandidateCompany) {
-		empCount := n.Properties["employee_count"]
-
-		fmt.Printf("\n[RESEARCH CONTRACT VALIDATION]\n"+
-			"Company: %s\n"+
-			"employee_count: %s\n\n",
-			n.CanonicalName, empCount)
-
-		if empCount == "" {
-			return nil, fmt.Errorf("discovery export failed: company %s (%s) is missing required field employee_count",
-				n.CanonicalName, n.ID)
-		}
-	}
-
-	outPath := e.cfg.OutputGraphPath
-	if outPath == "" {
-		outPath = "discovery-graph.json"
-	}
-	graphData, _ := json.MarshalIndent(outputGraph, "", "  ")
-	_ = os.WriteFile(outPath, graphData, 0644)
-	e.logger.Info("Discovery Complete")
-
-	fmt.Printf("\nDiscovery Complete\n")
-	collector.PrintValidationSummary()
-
-	e.metricsTracker.TotalEnd = time.Now()
-
-	// Print rate-limit & per-query metrics report.
-	if e.rlMetrics != nil && e.rlBreaker != nil && e.rlSemaphore != nil {
-		e.rlMetrics.PrintReport(
-			e.rlBreaker.Activations(),
-			e.rlBreaker.Recoveries(),
-			e.rlBreaker.LongestPause(),
-			e.rlSemaphore.Current(),
-		)
-	}
-	// STEP 9 — End of run summary
-	fmt.Printf("\n[END OF RUN SUMMARY]\n"+
-		"AttachEvidence calls: %d\n"+
-		"Evidence nodes created: %d\n"+
-		"Evidence nodes reused: %d\n"+
-		"Relationships created: %d\n"+
-		"Relationships inserted: %d\n"+
-		"Relationships rejected: %d\n"+
-		"Companies processed: %d\n"+
-		"Validation failures: %d\n\n",
-		Diagnostics.AttachEvidenceCalls,
-		Diagnostics.EvidenceNodesCreated,
-		Diagnostics.EvidenceNodesReused,
-		Diagnostics.RelationshipsCreated,
-		atomic.LoadInt64(&graph.RelationshipsInserted),
-		atomic.LoadInt64(&graph.RelationshipsRejected),
-		Diagnostics.CompaniesProcessed,
-		len(valReport.Errors),
-	)
-
-	if Diagnostics.AttachEvidenceCalls == 0 {
-		fmt.Printf("[CRITICAL ERROR] AttachEvidence was never called during this run!\n")
+	if err := e.VerifyAccountingInvariant(); err != nil {
+		e.logger.Error("[DISCOVERY] Final accounting invariant check failed", "error", err)
 	}
 
 	return &Result{
@@ -945,6 +650,9 @@ func queryPriority(p string) int {
 }
 
 func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStrategy, searchType types.SearchType) ([]types.DiscoveredURL, error) {
+	startQueryIdx := e.resumeQueryIdx
+	resumeQueryText := e.resumeQueryText
+	resumePageNum := e.resumePageNum
 	// ── 1. Prepend any leftover queries from a previous interrupted run ──────
 	if e.resumeQueue != nil {
 		leftovers := e.resumeQueue.Drain(string(searchType))
@@ -1087,8 +795,20 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 				if e.rlMetrics != nil {
 					e.rlMetrics.RecordRequest()
 				}
-				urls, err := e.searchWithBackoff(ctx, func() ([]types.DiscoveredURL, error) {
-					return searchEng.Search(ctx, q.Query, searchType, maxPages, nil)
+
+				startPage := 1
+				if q.Query == resumeQueryText && resumePageNum > 0 {
+					startPage = resumePageNum
+				}
+				searchCtx := context.WithValue(ctx, "startPage", startPage)
+
+				urls, err := e.searchWithBackoff(searchCtx, func() ([]types.DiscoveredURL, error) {
+					return searchEng.Search(searchCtx, q.Query, searchType, maxPages, func(pageNum int, pageResults []types.DiscoveredURL) bool {
+						// Save page-level checkpoint
+						e.SaveCheckpointDetailed(startQueryIdx, q.Query, pageNum, 0, len(queries), maxPages)
+						e.printLiveMonitor(fmt.Sprintf("Search: %s", q.Query), fmt.Sprintf("Page %d complete", pageNum))
+						return true
+					})
 				})
 
 				if e.rlSemaphore != nil {
@@ -1162,7 +882,7 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 				}
 
 				resultsChan <- urls
-				e.SaveCheckpointState(0, q.Query, maxPages)
+				e.SaveCheckpointState(startQueryIdx, q.Query, maxPages)
 			}
 		}(w + 1)
 	}
@@ -1249,188 +969,318 @@ func (e *Engine) runPostCollectionWorkers(ctx context.Context, postURLs []types.
 }
 
 func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.DiscoveredURL, stats *collectionStats) ([]types.RawPage, error) {
-	// Use CollectWorkers from config; fall back to hard default of 6
-	concurrency := e.cfg.CollectWorkers
-	if concurrency <= 0 {
-		concurrency = 6
-	}
-	if len(companyURLs) < concurrency {
-		concurrency = len(companyURLs)
-	}
-	if concurrency <= 0 {
-		return nil, nil
-	}
+	var allPages []types.RawPage
 
-	urlChan := make(chan types.DiscoveredURL, len(companyURLs))
-	for _, u := range companyURLs {
-		uKey := normalizer.NormalizeURL(u.URL)
-		if uKey != "" {
-			urlChan <- u
+	for {
+		if ctx.Err() != nil {
+			return allPages, ctx.Err()
 		}
-	}
-	close(urlChan)
 
-	resultsChan := make(chan types.RawPage, len(companyURLs))
-	// rateLimitedURLs collects URLs that were rate-limited for a single retry pass.
-	var rateLimitedMu sync.Mutex
-	var rateLimitedURLs []types.DiscoveredURL
-	var wg sync.WaitGroup
-
-	for w := 0; w < concurrency; w++ {
-		wg.Add(1)
-		go func(workerID int) {
-			defer wg.Done()
-			tab := e.tabPool.GetTab(workerID - 1)
-			if tab == nil {
-				var err error
-				tab, err = e.tabPool.master.NewTab()
-				if err != nil {
-					e.logger.Error("failed to create company collection fallback tab", "error", err)
-					return
-				}
-				defer tab.Close()
-			}
-
-			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
-			compCollector := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
-
-			for u := range urlChan {
-				stats.mu.Lock()
-				stats.attempted++
-				stats.mu.Unlock()
-
-				// Circuit breaker gate — don't hammer LinkedIn while blocked.
-				if e.rlBreaker != nil {
-					if err := e.rlBreaker.Wait(ctx); err != nil {
-						return
-					}
-				}
-
-				// Domain limiter for LinkedIn profile fetches.
-				if e.rlLimiter != nil {
-					if err := e.rlLimiter.Wait(ctx, u.URL); err != nil {
-						return
-					}
-				}
-
-				if e.rlMetrics != nil {
-					e.rlMetrics.RecordRequest()
-				}
-
-				page, err := compCollector.Collect(ctx, u.URL, u.SourceQuery)
-				if err != nil {
-					e.logger.Error("Failed to collect company profile", "url", u.URL, "error", err)
-
-					errStr := strings.ToLower(err.Error())
-					isRL, _ := detectRateLimit(err, "")
-
-					if isRL {
-						// Rate-limited: defer this company for a retry after the
-						// breaker resets; continue with the rest of the queue.
-						if e.rlMetrics != nil {
-							e.rlMetrics.Record429()
-						}
-						if e.rlBreaker != nil {
-							e.rlBreaker.RecordRateLimit()
-						}
-						if e.rlSemaphore != nil {
-							e.rlSemaphore.RecordFailure()
-						}
-						rateLimitedMu.Lock()
-						rateLimitedURLs = append(rateLimitedURLs, u)
-						rateLimitedMu.Unlock()
-						stats.mu.Lock()
-						stats.blocked++
-						stats.mu.Unlock()
-					} else {
-						stats.mu.Lock()
-						if strings.Contains(errStr, "blocked") ||
-							strings.Contains(errStr, "invalid html") ||
-							strings.Contains(errStr, "login") ||
-							strings.Contains(errStr, "captcha") ||
-							strings.Contains(errStr, "rate limit") {
-							stats.blocked++
-						} else {
-							stats.failed++
-						}
-						stats.mu.Unlock()
-					}
-					continue
-				}
-
-				if e.rlBreaker != nil {
-					e.rlBreaker.RecordSuccess()
-				}
-				if e.rlSemaphore != nil {
-					e.rlSemaphore.RecordSuccess()
-				}
-
-				if page != nil {
-					page.ParentQuery = u.ParentQuery
-					page.ExpansionType = u.ExpansionType
-					page.PlannerCategory = u.PlannerCategory
-					resultsChan <- *page
-
-					stats.mu.Lock()
-					stats.collected++
-					currCollected := stats.collected
-					stats.mu.Unlock()
-
-					if currCollected%5 == 0 {
-						e.SaveCheckpointState(0, "Company Profile Collection", 0)
-					}
-				}
-			}
-		}(w + 1)
-	}
-
-	wg.Wait()
-
-	// ── Single retry pass for rate-limited URLs ───────────────────────────────
-	// After the circuit breaker has had a chance to recover, attempt each
-	// blocked URL once more. If it still fails, skip it (mark for enrichment).
-	if len(rateLimitedURLs) > 0 {
-		e.logger.Info("collection_retry: retrying rate-limited URLs",
-			"count", len(rateLimitedURLs))
-		if e.rlBreaker != nil {
-			_ = e.rlBreaker.Wait(ctx) // honour the breaker before retrying
+		// 1. Invariant check before anything
+		if err := e.VerifyAccountingInvariant(); err != nil {
+			e.logger.Error("[DISCOVERY] Invariant check failed at start of collection iteration", "error", err)
 		}
-		for _, u := range rateLimitedURLs {
-			if e.rlLimiter != nil {
-				if err := e.rlLimiter.Wait(ctx, u.URL); err != nil {
-					break
-				}
-			}
-			tab := e.tabPool.GetTab(0)
-			if tab == nil {
-				break
-			}
-			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
-			comp := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
-			page, err := comp.Collect(ctx, u.URL, u.SourceQuery)
-			if err != nil {
-				e.logger.Warn("collection_retry: still failing, skipping",
-					"url", u.URL, "error", err)
+
+		// 2. Filter pending URLs (in companyURLs but NOT in processed, failed, skipped, or retry queue)
+		var pendingURLs []types.DiscoveredURL
+		e.globalSeenMu.Lock()
+		for _, u := range companyURLs {
+			norm := normalizer.NormalizeURL(u.URL)
+			if norm == "" {
 				continue
 			}
-			if page != nil {
-				page.ParentQuery = u.ParentQuery
-				page.ExpansionType = u.ExpansionType
-				page.PlannerCategory = u.PlannerCategory
-				resultsChan <- *page
-				stats.mu.Lock()
-				stats.collected++
-				stats.mu.Unlock()
+			if e.processedCompanyIDs[norm] || e.failedCompanyIDs[norm] || e.skippedCompanyIDs[norm] {
+				continue
 			}
+			if _, inRetry := e.retryQueue[norm]; inRetry {
+				continue
+			}
+			pendingURLs = append(pendingURLs, u)
+		}
+		e.globalSeenMu.Unlock()
+
+		// 3. Gather items from retry queue that are ready
+		e.globalSeenMu.Lock()
+		var readyRetries []types.DiscoveredURL
+		now := time.Now()
+		for _, item := range e.retryQueue {
+			// If we are currently rate-limited, handleRateLimit has already run the cooldown,
+			// so the retry items are ready to go. For normal backoffs, honor NextRetry.
+			if now.After(item.NextRetry) {
+				readyRetries = append(readyRetries, types.DiscoveredURL{
+					URL:         item.URL,
+					SourceQuery: item.Query,
+					Type:        "company",
+				})
+			}
+		}
+		e.globalSeenMu.Unlock()
+
+		// Combine pending and ready retry items for the next batch
+		batchURLs := append(pendingURLs, readyRetries...)
+
+		// If there is nothing in this batch, check if there are any pending retries not yet ready
+		if len(batchURLs) == 0 {
+			e.globalSeenMu.Lock()
+			retryCount := len(e.retryQueue)
+			e.globalSeenMu.Unlock()
+
+			if retryCount > 0 {
+				// There are items in the retry queue, but none are ready yet.
+				// Wait a moment and check again.
+				e.logger.Info("[DISCOVERY] Waiting for backoff retries to become ready...", "count", retryCount)
+				select {
+				case <-ctx.Done():
+					return allPages, ctx.Err()
+				case <-time.After(1 * time.Second):
+					continue
+				}
+			}
+
+			// Absolutely nothing left to do!
+			break
+		}
+
+		e.logger.Info("[DISCOVERY] Starting collection batch", "pending", len(pendingURLs), "retries", len(readyRetries))
+
+		// 4. Invariant check before workers start
+		if err := e.VerifyAccountingInvariant(); err != nil {
+			e.logger.Error("[DISCOVERY] Invariant check failed before dispatching batch", "error", err)
+		}
+
+		concurrency := e.cfg.CollectWorkers
+		if concurrency <= 0 {
+			concurrency = 6
+		}
+		if len(batchURLs) < concurrency {
+			concurrency = len(batchURLs)
+		}
+
+		urlChan := make(chan types.DiscoveredURL, len(batchURLs))
+		for _, u := range batchURLs {
+			urlChan <- u
+		}
+		close(urlChan)
+
+		// Create worker-specific cancellable context
+		workerCtx, cancelWorkers := context.WithCancel(ctx)
+		var rateLimitDetected int32
+		var wg sync.WaitGroup
+
+		resultsChan := make(chan types.RawPage, len(batchURLs))
+
+		for w := 0; w < concurrency; w++ {
+			wg.Add(1)
+			go func(workerID int) {
+				defer wg.Done()
+
+				for u := range urlChan {
+					norm := normalizer.NormalizeURL(u.URL)
+					if norm == "" {
+						continue
+					}
+
+					// A worker checks if the context has been cancelled.
+					// If the worker context is cancelled, convert the dispatched item to RetryScheduled
+					if workerCtx.Err() != nil {
+						e.globalSeenMu.Lock()
+						if !e.processedCompanyIDs[norm] && !e.failedCompanyIDs[norm] && !e.skippedCompanyIDs[norm] {
+							attempts := 0
+							if item, exists := e.retryQueue[norm]; exists {
+								attempts = item.Attempts
+							}
+							e.retryQueue[norm] = RetryItem{
+								URL:       u.URL,
+								Query:     u.SourceQuery,
+								Attempts:  attempts,
+								NextRetry: time.Now(), // Retry immediately upon recovery
+								LastErr:   "Worker cancelled/Context cancelled before start",
+							}
+						}
+						e.globalSeenMu.Unlock()
+						continue
+					}
+
+					// Double-check lifecycle status
+					e.globalSeenMu.Lock()
+					if e.processedCompanyIDs[norm] || e.failedCompanyIDs[norm] || e.skippedCompanyIDs[norm] {
+						e.globalSeenMu.Unlock()
+						continue
+					}
+					e.globalSeenMu.Unlock()
+
+					e.printLiveMonitor("Company Profile Collection", norm)
+
+					// Get or refresh tab
+					tab := e.tabPool.GetTab(workerID - 1)
+					if tab == nil {
+						var err error
+						tab, err = e.tabPool.master.NewTab()
+						if err != nil {
+							e.logger.Error("[DISCOVERY] Failed to create fallback tab", "error", err)
+							continue
+						}
+						defer tab.Close()
+					}
+
+					nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
+					compCollector := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
+
+					stats.mu.Lock()
+					stats.attempted++
+					stats.mu.Unlock()
+
+					// Wait domain limits
+					if e.rlLimiter != nil {
+						_ = e.rlLimiter.Wait(workerCtx, u.URL)
+					}
+
+					// Navigate and collect
+					page, err := compCollector.Collect(workerCtx, u.URL, u.SourceQuery)
+					if err != nil {
+						e.logger.Error("[DISCOVERY] Failed to collect profile", "url", u.URL, "error", err)
+
+						// 1. Detect LinkedIn Rate Limit
+						isRL, _ := detectRateLimit(err, "")
+						if isRL {
+							atomic.StoreInt32(&rateLimitDetected, 1)
+							cancelWorkers() // Broadcast cancellation signal to all workers
+
+							e.globalSeenMu.Lock()
+							attempts := 1
+							if item, exists := e.retryQueue[norm]; exists {
+								attempts = item.Attempts + 1
+							}
+							e.retryQueue[norm] = RetryItem{
+								URL:       u.URL,
+								Query:     u.SourceQuery,
+								Attempts:  attempts,
+								NextRetry: time.Now().Add(30 * time.Second),
+								LastErr:   "LinkedIn Rate Limit Detected",
+							}
+							e.globalSeenMu.Unlock()
+							continue
+						}
+
+						// 2. Detect Context Cancellation
+						if workerCtx.Err() != nil || err == context.Canceled {
+							e.globalSeenMu.Lock()
+							attempts := 0
+							if item, exists := e.retryQueue[norm]; exists {
+								attempts = item.Attempts
+							}
+							e.retryQueue[norm] = RetryItem{
+								URL:       u.URL,
+								Query:     u.SourceQuery,
+								Attempts:  attempts,
+								NextRetry: time.Now(), // Ready immediately
+								LastErr:   "Context Canceled during collection",
+							}
+							e.globalSeenMu.Unlock()
+							continue
+						}
+
+						// 3. Browser Crash
+						if e.isBrowserCrash(err) && workerCtx.Err() == nil {
+							e.handleBrowserCrash(workerCtx)
+							time.Sleep(1 * time.Second)
+							tab = e.tabPool.GetTab(workerID - 1)
+							if tab != nil {
+								nav = navigator.New(tab, e.cfg.Search, e.safetyScheduler)
+								compCollector = collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
+								page, err = compCollector.Collect(workerCtx, u.URL, u.SourceQuery)
+							}
+						}
+
+						// If still failing after crash recovery:
+						if err != nil && workerCtx.Err() == nil {
+							e.globalSeenMu.Lock()
+							attempts := 1
+							if item, exists := e.retryQueue[norm]; exists {
+								attempts = item.Attempts + 1
+							}
+
+							if attempts > e.cfg.MaxRetries {
+								e.failedCompanyIDs[norm] = true
+								delete(e.retryQueue, norm)
+								stats.mu.Lock()
+								stats.failed++
+								stats.mu.Unlock()
+								e.logger.Warn("[DISCOVERY] Company permanently failed", "url", u.URL)
+							} else {
+								backoffDur := time.Duration(attempts*attempts) * 10 * time.Second
+								e.retryQueue[norm] = RetryItem{
+									URL:       u.URL,
+									Query:     u.SourceQuery,
+									Attempts:  attempts,
+									NextRetry: time.Now().Add(backoffDur),
+									LastErr:   err.Error(),
+								}
+								e.logger.Info("[DISCOVERY] Scheduled retry for company", "url", u.URL, "backoff", backoffDur)
+							}
+							e.globalSeenMu.Unlock()
+							e.SaveCheckpointDetailed(0, "Company Profile Collection", 0, 0, 0, 0)
+							continue
+						}
+					}
+
+					// Success!
+					if page != nil && workerCtx.Err() == nil {
+						page.ParentQuery = u.ParentQuery
+						page.ExpansionType = u.ExpansionType
+						page.PlannerCategory = u.PlannerCategory
+						resultsChan <- *page
+
+						pStats := &parserStats{}
+						parsed := e.runParserWorkers([]types.RawPage{*page}, nil, pStats)
+						if len(parsed) > 0 {
+							e.activeGraphMu.Lock()
+							for i := range parsed {
+								PersistCandidate(e.activeGraph, &parsed[i])
+							}
+							e.activeGraphMu.Unlock()
+
+							e.globalSeenMu.Lock()
+							e.processedCompanyIDs[norm] = true
+							delete(e.retryQueue, norm)
+							e.globalSeenMu.Unlock()
+
+							stats.mu.Lock()
+							stats.collected++
+							stats.mu.Unlock()
+
+							e.SaveCheckpointDetailed(0, "Company Profile Collection", 0, 0, 0, 0)
+						} else {
+							e.globalSeenMu.Lock()
+							e.skippedCompanyIDs[norm] = true
+							delete(e.retryQueue, norm)
+							e.globalSeenMu.Unlock()
+							e.SaveCheckpointDetailed(0, "Company Profile Collection", 0, 0, 0, 0)
+						}
+					}
+				}
+			}(w + 1)
+		}
+
+		wg.Wait()
+		close(resultsChan)
+		cancelWorkers()
+
+		for p := range resultsChan {
+			allPages = append(allPages, p)
+		}
+
+		// 5. Invariant check after workers exit
+		if err := e.VerifyAccountingInvariant(); err != nil {
+			e.logger.Error("[DISCOVERY] Invariant check failed after collection batch completed", "error", err)
+		}
+
+		// 6. If rate limit detected, trigger cooldown after all workers have exited
+		if atomic.LoadInt32(&rateLimitDetected) == 1 {
+			e.handleRateLimit(ctx, 0, "Company Profile Collection", 0)
 		}
 	}
 
-	close(resultsChan)
-
-	var allPages []types.RawPage
-	for p := range resultsChan {
-		allPages = append(allPages, p)
-	}
 	return allPages, nil
 }
 
@@ -1783,32 +1633,6 @@ func (e *Engine) isGlobalDuplicate(rawURL string) bool {
 	return false
 }
 
-func (e *Engine) SaveCheckpointState(queryIdx int, queryText string, pageNum int) {
-	e.globalSeenMu.Lock()
-	var visited []string
-	for k := range e.globalSeen {
-		visited = append(visited, k)
-	}
-	e.globalSeenMu.Unlock()
-
-	e.discoveredMu.Lock()
-	var discovered []string
-	for _, u := range e.discoveredURLs {
-		discovered = append(discovered, u.URL)
-	}
-	e.discoveredMu.Unlock()
-
-	state := safety.CheckpointState{
-		CurrentQueryIndex:   queryIdx,
-		CurrentQueryText:    queryText,
-		CurrentPage:         pageNum,
-		DiscoveredCompanies: discovered,
-		VisitedCompanies:    visited,
-		RemainingRiskBudget: e.safetyScheduler.Budget().GetRemaining(),
-	}
-	_ = e.safetyScheduler.Checkpoint.Save(state)
-	e.safetyScheduler.Metrics.Save()
-}
 
 func GenerateDeterministicEvidenceID(url, field, normalizedValue string) string {
 	u := strings.TrimSpace(strings.ToLower(url))

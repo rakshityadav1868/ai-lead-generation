@@ -8,12 +8,33 @@ import (
 	"time"
 )
 
+type RetryItemState struct {
+	URL       string    `json:"url"`
+	Query     string    `json:"query"`
+	Attempts  int       `json:"attempts"`
+	NextRetry time.Time `json:"next_retry"`
+	LastErr   string    `json:"last_err"`
+}
+
 type CheckpointState struct {
+	// Search progress
 	CurrentQueryIndex   int       `json:"current_query_index"`
 	CurrentQueryText    string    `json:"current_query_text"`
 	CurrentPage         int       `json:"current_page"`
-	DiscoveredCompanies []string  `json:"discovered_companies"`
-	VisitedCompanies    []string  `json:"visited_companies"`
+	CursorOffset        int       `json:"cursor_offset"`
+	TotalQueries        int       `json:"total_queries"`
+	TotalPages          int       `json:"total_pages"`
+
+	// Company progress (lightweight IDs/URLs)
+	DiscoveredCompanies []string                  `json:"discovered_companies"`
+	ProcessedCompanyIDs []string                  `json:"processed_company_ids"`
+	FailedCompanyIDs    []string                  `json:"failed_company_ids"`
+	SkippedCompanyIDs   []string                  `json:"skipped_company_ids"`
+	RetryQueue          map[string]RetryItemState `json:"retry_queue"`
+
+	// Rate-limit scheduling state
+	DiscoveryState      string    `json:"discovery_state"`
+	NextResumeTime      time.Time `json:"next_resume_time"`
 	RemainingRiskBudget int       `json:"remaining_risk_budget"`
 	LastUpdated         time.Time `json:"last_updated"`
 }

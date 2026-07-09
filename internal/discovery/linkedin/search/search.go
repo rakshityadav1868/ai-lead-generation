@@ -50,7 +50,13 @@ func (s *LinkedInSearchEngine) Search(
 		mockResults := s.getMockURLs(query, searchType)
 		var allResults []types.DiscoveredURL
 		pageSize := 2
-		for page := 1; page <= maxPages; page++ {
+		startPage := 1
+		if val := ctx.Value("startPage"); val != nil {
+			if p, ok := val.(int); ok {
+				startPage = p
+			}
+		}
+		for page := startPage; page <= maxPages; page++ {
 			start := (page - 1) * pageSize
 			if start >= len(mockResults) {
 				break
@@ -90,7 +96,13 @@ func (s *LinkedInSearchEngine) Search(
 	pagesCrawled := 0
 	matchedSelector := "[role=\"listitem\"]" // Default semantic selector
 
-	for page := 1; page <= maxPages; page++ {
+	startPage := 1
+	if val := ctx.Value("startPage"); val != nil {
+		if p, ok := val.(int); ok {
+			startPage = p
+		}
+	}
+	for page := startPage; page <= maxPages; page++ {
 		var pageDiscovered []types.DiscoveredURL
 		targetURL := baseURL
 		if page > 1 {

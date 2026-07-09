@@ -108,3 +108,39 @@ type PipelineMetrics struct {
 	AdaptivePostsFound       int
 	PlannerEfficiency        float64
 }
+
+// DiscoveryState represents the explicit operational status of the discovery engine.
+type DiscoveryState string
+
+const (
+	StateRunning         DiscoveryState = "Running"
+	StatePaused          DiscoveryState = "Paused"
+	StateWaitingForLogin DiscoveryState = "WaitingForLogin"
+	StateRateLimited     DiscoveryState = "RateLimited"
+	StateRecovering      DiscoveryState = "Recovering"
+	StateCompleted       DiscoveryState = "Completed"
+	StateFailed          DiscoveryState = "Failed"
+)
+
+// CompanyLifecycle represents the granular processing stage of an individual company URL.
+type CompanyLifecycle string
+
+const (
+	CompanyDiscovered   CompanyLifecycle = "Discovered"
+	CompanyCollecting   CompanyLifecycle = "Collecting"
+	CompanyCollected    CompanyLifecycle = "Collected"
+	CompanyRetryPending CompanyLifecycle = "RetryPending"
+	CompanyRetrying     CompanyLifecycle = "Retrying"
+	CompanyFailed       CompanyLifecycle = "Failed"
+	CompanyCompleted    CompanyLifecycle = "Completed"
+)
+
+// RetryItem tracks retry metadata and exponential backoff timing for a single URL.
+type RetryItem struct {
+	URL       string    `json:"url"`
+	Query     string    `json:"query"`
+	Attempts  int       `json:"attempts"`
+	NextRetry time.Time `json:"next_retry"`
+	LastErr   string    `json:"last_err"`
+}
+

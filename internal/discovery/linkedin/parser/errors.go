@@ -20,6 +20,9 @@ const (
 	ErrCaptcha       ParseErrorCode = "captcha"
 	ErrHumanVerify   ParseErrorCode = "human_verification"
 	ErrEmptyDocument ParseErrorCode = "empty_document"
+	ErrAccountRestriction ParseErrorCode = "account_restricted"
+	ErrEmptyCompanyPage    ParseErrorCode = "empty_company_page"
+	ErrUnexpectedRedirect  ParseErrorCode = "unexpected_redirect"
 
 	// Content present but not a valid company record.
 	ErrEmptyName       ParseErrorCode = "empty_name"

@@ -25,16 +25,26 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/people"
 )
 
 // QualifiedLead is the unit the pipeline hands to the caller once a discovered
-// company has been enriched, qualified, and had its decision-makers discovered.
+// company has been enriched, had its decision-makers discovered + enriched, and
+// been scored by AI Qualification.
 type QualifiedLead struct {
 	Company       merge.CandidateCompany
 	Qualification *qualification.QualificationResult
 	Contacts      []contacts.Contact
 	PlannerQuery  string
 	BuyingSignals []string
+
+	// People stage + AI Qualification outputs.
+	People          []people.Person
+	CompanyScore    int
+	PeopleScore     int
+	OverallScore    int
+	BestContact     *people.PersonView
+	OutreachContext string
 }
 
 // EmitFunc receives each qualified lead the moment it is ready. The caller (a
@@ -49,6 +59,7 @@ type Config struct {
 	// Downstream engines. Any of these may be nil, in which case its stage is
 	// skipped (useful for tests and partial runs).
 	Enrichment    Enricher
+	People        PeopleDiscoverer
 	Qualification Qualifier
 	Contacts      ContactDiscoverer
 

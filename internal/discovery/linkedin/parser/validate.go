@@ -20,6 +20,9 @@ const (
 	AccessDenied     PageClassification = "AccessDenied"
 	NotFound         PageClassification = "NotFound"
 	Unknown          PageClassification = "Unknown"
+	AccountRestricted  PageClassification = "AccountRestricted"
+	EmptyCompanyPage   PageClassification = "EmptyCompanyPage"
+	UnexpectedRedirect PageClassification = "UnexpectedRedirect"
 )
 
 var titleRegexp = regexp.MustCompile(`(?i)<title.*?>(.*?)</title>`)
@@ -338,6 +341,39 @@ func ValidateLinkedInHTML(html string) PageClassification {
 		}
 	}
 
+	// 6.5. Checking Account Restricted
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Account Restricted...\n")
+		restrictedNeedles := []string{
+			"account restricted",
+			"account restriction",
+			"restricted account",
+			"your account has been restricted",
+			"temporarily restricted",
+		}
+		if ok, detail := checkBlock(restrictedNeedles, false); ok {
+			fmt.Printf("YES (%s)\n", detail)
+			blockedScore = 10
+			matchedBlockType = AccountRestricted
+			matchedBlockDetail = detail
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
+	// 6.7. Checking Unexpected Redirect
+	if matchedBlockType == Unknown {
+		fmt.Printf("Checking Unexpected Redirect...\n")
+		if strings.Contains(titleLower, "feed | linkedin") || strings.Contains(titleLower, "linkedin feed") {
+			fmt.Printf("YES (redirected to feed)\n")
+			blockedScore = 10
+			matchedBlockType = UnexpectedRedirect
+			matchedBlockDetail = "redirected to feed page"
+		} else {
+			fmt.Printf("NO\n")
+		}
+	}
+
 	// 7. Checking Valid Page
 	if matchedBlockType == Unknown {
 		fmt.Printf("Checking Valid Page...\n")
@@ -358,6 +394,19 @@ func ValidateLinkedInHTML(html string) PageClassification {
 		} else {
 			finalResult = Unknown
 		}
+	}
+
+	// 8. If classified as valid but has absolutely zero company signals (empty company page), override
+	hasAnyMetadataSignal := strings.Contains(lower, "application/ld+json") ||
+		strings.Contains(lower, "voyager.dash.organization") ||
+		strings.Contains(lower, "voyager.organization") ||
+		strings.Contains(lower, "og:title") ||
+		strings.Contains(lower, "og:description") ||
+		strings.Contains(lower, "org-top-card") ||
+		strings.Contains(lower, "bpr-guid")
+
+	if finalResult == ValidCompanyPage && companyScore == 0 && !hasAnyMetadataSignal {
+		finalResult = EmptyCompanyPage
 	}
 
 	// Print EXACT Rule validation result block
@@ -390,6 +439,12 @@ func detectBlockedPage(rawHTML string) (ParseErrorCode, bool) {
 		return ErrLoginWall, true
 	case NotFound:
 		return ErrPlaceholderName, true
+	case AccountRestricted:
+		return ErrAccountRestriction, true
+	case EmptyCompanyPage:
+		return ErrEmptyCompanyPage, true
+	case UnexpectedRedirect:
+		return ErrUnexpectedRedirect, true
 	case Unknown:
 		return ErrEmptyDocument, true
 	}
