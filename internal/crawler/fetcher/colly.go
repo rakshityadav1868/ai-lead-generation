@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chromedp/chromedp"
 	"github.com/gocolly/colly/v2"
 	"github.com/gocolly/colly/v2/extensions"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/config"
@@ -129,10 +130,21 @@ func (f *CollyFetcher) Crawl(ctx context.Context, seeds []string, onPage PageCal
 			}
 		}
 
+		bodyBytes := r.Body
+		if IsSPATemplate(string(bodyBytes)) {
+			f.logger.Info("detected client-side rendered SPA, launching headless Chrome to render", "url", r.Request.URL.String())
+			rendered, err := RenderURLWithChrome(ctx, r.Request.URL.String())
+			if err != nil {
+				f.logger.Warn("headless Chrome rendering failed, falling back to static HTML", "url", r.Request.URL.String(), "error", err)
+			} else {
+				bodyBytes = []byte(rendered)
+			}
+		}
+
 		page := types.RawPage{
 			URL:        r.Request.URL.String(),
 			StatusCode: r.StatusCode,
-			RawHTML:    r.Body,
+			RawHTML:    bodyBytes,
 			Headers:    headers,
 			Depth:      depth,
 		}
@@ -346,4 +358,42 @@ func getCollectionSegment(rawURL string) string {
 		}
 	}
 	return ""
+}
+
+func IsSPATemplate(html string) bool {
+	lower := strings.ToLower(html)
+	if len(html) > 10000 {
+		return false
+	}
+	hasRoot := strings.Contains(lower, `id="root"`) || strings.Contains(lower, `id="app"`) || strings.Contains(lower, `id="__next"`)
+	hasScript := strings.Contains(lower, `<script`)
+	return hasRoot && hasScript
+}
+
+func RenderURLWithChrome(ctx context.Context, targetURL string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(ctx,
+		chromedp.NoSandbox,
+		chromedp.NoFirstRun,
+		chromedp.NoDefaultBrowserCheck,
+		chromedp.DisableGPU,
+		chromedp.Headless,
+	)
+	defer cancelAlloc()
+
+	chromeCtx, cancelChrome := chromedp.NewContext(allocCtx)
+	defer cancelChrome()
+
+	var html string
+	err := chromedp.Run(chromeCtx,
+		chromedp.Navigate(targetURL),
+		chromedp.Sleep(2*time.Second), // wait for dynamic components to mount
+		chromedp.OuterHTML("html", &html),
+	)
+	if err != nil {
+		return "", err
+	}
+	return html, nil
 }
