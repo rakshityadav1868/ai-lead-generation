@@ -3,6 +3,7 @@ package crawler
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -122,8 +123,20 @@ func (c *Impl) Crawl(ctx context.Context, cfg config.CrawlConfig) (*types.CrawlS
 		}
 		navResp, navErr := homepageClient.Do(navReq)
 		if navErr == nil && navResp.StatusCode == 200 {
-			doc, docErr := goquery.NewDocumentFromReader(navResp.Body)
+			bodyBytes, _ := io.ReadAll(navResp.Body)
 			navResp.Body.Close()
+			htmlStr := string(bodyBytes)
+			if fetcher.IsSPATemplate(htmlStr) {
+				c.logger.Info("detected client-side rendered SPA during navigation extraction, rendering seed URL with Chrome...", "url", cfg.StartURL)
+				rendered, rErr := fetcher.RenderURLWithChrome(ctx, cfg.StartURL)
+				if rErr == nil {
+					htmlStr = rendered
+				} else {
+					c.logger.Warn("seed URL Chrome rendering failed, falling back to static HTML", "url", cfg.StartURL, "error", rErr)
+				}
+			}
+
+			doc, docErr := goquery.NewDocumentFromReader(strings.NewReader(htmlStr))
 			if docErr == nil {
 				baseHost := extractHost(cfg.StartURL)
 				navURLs := parser.ExtractNavigationURLs(doc, cfg.StartURL, baseHost)
