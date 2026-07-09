@@ -17,6 +17,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/session"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/safety"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
@@ -34,6 +35,10 @@ func main() {
 		maxCompFlag        = flag.Int("max-companies", 2000, "Max candidate companies to select (recall-first; Research filters for precision)")
 		logLevel           = flag.String("log-level", "info", "Log level: debug | info | warn | error")
 		resumeFlag         = flag.Bool("resume", false, "Resume execution from the latest checkpoint under .discovery/")
+		safetyProfileFlag  = flag.String("safety-profile", "Safe", "Safety profile: Safe | Balanced | Fast")
+		safetyMaxSearchesFlag = flag.Int("safety-max-searches", 30, "Safety budget limit: max searches")
+		safetyMaxProfileVisitsFlag = flag.Int("safety-max-profile-visits", 80, "Safety budget limit: max profile visits")
+		safetyRiskBudgetFlag = flag.Int("safety-risk-budget", 100, "Safety budget limit: risk points budget")
 		profileFlag        = flag.String("chrome-profile", "", "Path to Chrome profile directory (e.g. $HOME/Library/Application Support/Google/Chrome/Profile 2)")
 		browserFlag        = flag.String("browser", "chrome", "Browser engine: chrome | firefox (firefox uses Firefox Developer Edition via geckodriver)")
 		firefoxProfileFlag = flag.String("firefox-profile", "", "Persistent Firefox profile directory (default: ~/.ai-lead-generation/firefox-profile)")
@@ -240,6 +245,11 @@ func main() {
 	cfg.ModelName = resolvedModel
 	cfg.DebugBrowser = *debugBrowserFlag
 	cfg.WorkerCount = *workersFlag
+
+	cfg.Safety.Profile = safety.SafetyProfile(*safetyProfileFlag)
+	cfg.Safety.MaxSearches = *safetyMaxSearchesFlag
+	cfg.Safety.MaxProfileVisits = *safetyMaxProfileVisitsFlag
+	cfg.Safety.RiskBudget = *safetyRiskBudgetFlag
 
 	cfg.MinBrowserTabs = *minTabsFlag
 	cfg.MaxBrowserTabs = *maxTabsFlag

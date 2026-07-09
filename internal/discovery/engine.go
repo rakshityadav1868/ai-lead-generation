@@ -30,6 +30,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/normalizer"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/quality"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/ratelimit"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/safety"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/market/evidence"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
@@ -38,6 +39,7 @@ import (
 type Engine struct {
 	cfg                 Config
 	navigator           *navigator.Navigator
+	safetyScheduler     *safety.SafetyScheduler
 	searchEngine        *lsearch.LinkedInSearchEngine
 	companyCollector    *collector.CompanyCollector
 	postCollector       *collector.PostCollector
@@ -129,7 +131,8 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 	if logger == nil {
 		logger = slog.Default()
 	}
-	nav := navigator.New(b, cfg.Search)
+	safetyScheduler := safety.NewSafetyScheduler(cfg.Safety, cfg.ResumeQueueDir)
+	nav := navigator.New(b, cfg.Search, safetyScheduler)
 
 	// Use configured tab count; default to 5 if not set
 	tabCount := cfg.MaxBrowserTabs
@@ -206,6 +209,7 @@ func NewEngine(cfg Config, b browser.Browser, logger *slog.Logger, resume bool) 
 	e := &Engine{
 		cfg:                 cfg,
 		navigator:           nav,
+		safetyScheduler:     safetyScheduler,
 		searchEngine:        lsearch.New(nav, cfg.DebugBrowser),
 		companyCollector:    collector.NewCompanyCollector(nav, cfg.DebugBrowser),
 		postCollector:       collector.NewPostCollector(nav, cfg.DebugBrowser),
@@ -281,10 +285,41 @@ func (e *Engine) Run(ctx context.Context, plan *planner.LeadSearchPlan, marketGr
 		}
 	}
 
+	// 1. Resume Checkpoint loading
+	startQueryIdx := 0
+	if e.resume {
+		chk, err := e.safetyScheduler.Checkpoint.Load()
+		if err == nil && chk != nil {
+			e.logger.Info("Resuming from safety session checkpoint", "query_index", chk.CurrentQueryIndex, "remaining_risk_budget", chk.RemainingRiskBudget)
+			startQueryIdx = chk.CurrentQueryIndex
+			e.safetyScheduler.Budget().SetRemaining(chk.RemainingRiskBudget)
+			
+			e.globalSeenMu.Lock()
+			for _, v := range chk.VisitedCompanies {
+				e.globalSeen[v] = true
+			}
+			e.globalSeenMu.Unlock()
+		}
+	}
+
 	metrics.PlannerQueries = len(companyQueries) + len(postQueries)
 	metrics.ExpandedQueries = len(companyQueries) + len(postQueries)
 	e.metricsTracker.PlannerQueries = len(companyQueries) + len(postQueries)
 	e.metricsTracker.ExpandedQueries = len(companyQueries) + len(postQueries)
+
+	// Filter queries based on checkpoint query index
+	if startQueryIdx > 0 {
+		if startQueryIdx < len(companyQueries) {
+			companyQueries = companyQueries[startQueryIdx:]
+		} else {
+			companyQueries = nil
+		}
+		if startQueryIdx < len(postQueries) {
+			postQueries = postQueries[startQueryIdx:]
+		} else {
+			postQueries = nil
+		}
+	}
 
 	// 3. Company & Post Search (2 workers)
 	e.logger.Info("Searching")
@@ -975,7 +1010,7 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 				defer tab.Close()
 			}
 
-			nav := navigator.New(tab, e.cfg.Search)
+			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 			searchEng := lsearch.New(nav, e.cfg.DebugBrowser)
 
 			for q := range queryChan {
@@ -1127,6 +1162,7 @@ func (e *Engine) runSearchWorkers(ctx context.Context, queries []types.QueryStra
 				}
 
 				resultsChan <- urls
+				e.SaveCheckpointState(0, q.Query, maxPages)
 			}
 		}(w + 1)
 	}
@@ -1183,7 +1219,7 @@ func (e *Engine) runPostCollectionWorkers(ctx context.Context, postURLs []types.
 				defer tab.Close()
 			}
 
-			nav := navigator.New(tab, e.cfg.Search)
+			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 			postCollector := collector.NewPostCollector(nav, e.cfg.DebugBrowser)
 
 			for u := range urlChan {
@@ -1255,7 +1291,7 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 				defer tab.Close()
 			}
 
-			nav := navigator.New(tab, e.cfg.Search)
+			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 			compCollector := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
 
 			for u := range urlChan {
@@ -1337,7 +1373,12 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 
 					stats.mu.Lock()
 					stats.collected++
+					currCollected := stats.collected
 					stats.mu.Unlock()
+
+					if currCollected%5 == 0 {
+						e.SaveCheckpointState(0, "Company Profile Collection", 0)
+					}
 				}
 			}
 		}(w + 1)
@@ -1364,7 +1405,7 @@ func (e *Engine) runCollectionWorkers(ctx context.Context, companyURLs []types.D
 			if tab == nil {
 				break
 			}
-			nav := navigator.New(tab, e.cfg.Search)
+			nav := navigator.New(tab, e.cfg.Search, e.safetyScheduler)
 			comp := collector.NewCompanyCollector(nav, e.cfg.DebugBrowser)
 			page, err := comp.Collect(ctx, u.URL, u.SourceQuery)
 			if err != nil {
@@ -1741,7 +1782,33 @@ func (e *Engine) isGlobalDuplicate(rawURL string) bool {
 	e.globalSeen[norm] = true
 	return false
 }
-func (e *Engine) SaveCheckpoint(checkpointDir string) {}
+
+func (e *Engine) SaveCheckpointState(queryIdx int, queryText string, pageNum int) {
+	e.globalSeenMu.Lock()
+	var visited []string
+	for k := range e.globalSeen {
+		visited = append(visited, k)
+	}
+	e.globalSeenMu.Unlock()
+
+	e.discoveredMu.Lock()
+	var discovered []string
+	for _, u := range e.discoveredURLs {
+		discovered = append(discovered, u.URL)
+	}
+	e.discoveredMu.Unlock()
+
+	state := safety.CheckpointState{
+		CurrentQueryIndex:   queryIdx,
+		CurrentQueryText:    queryText,
+		CurrentPage:         pageNum,
+		DiscoveredCompanies: discovered,
+		VisitedCompanies:    visited,
+		RemainingRiskBudget: e.safetyScheduler.Budget().GetRemaining(),
+	}
+	_ = e.safetyScheduler.Checkpoint.Save(state)
+	e.safetyScheduler.Metrics.Save()
+}
 
 func GenerateDeterministicEvidenceID(url, field, normalizedValue string) string {
 	u := strings.TrimSpace(strings.ToLower(url))

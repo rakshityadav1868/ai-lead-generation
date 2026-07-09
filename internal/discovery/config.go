@@ -6,6 +6,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/pool"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/safety"
 )
 
 type Config struct {
@@ -20,6 +21,7 @@ type Config struct {
 	SearchRetry     int
 	OutputGraphPath string
 	DebugBrowser    bool
+	Safety          safety.Config
 
 	// Legacy / Compatibility fields (kept as stubs to prevent compile failures)
 	CacheFilePath             string
@@ -94,6 +96,7 @@ type Config struct {
 func DefaultConfig(provider llm.Provider) Config {
 	return Config{
 		LLMProvider:               provider,
+		Safety:                    safety.DefaultConfig(),
 		MaxCompanies:              2000,
 		ResultsPerQuery:           5,
 		ModelName:                 "gemini-2.5-flash",
