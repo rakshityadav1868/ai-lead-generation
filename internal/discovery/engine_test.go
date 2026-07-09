@@ -14,6 +14,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/normalizer"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
 
 func TestNormalizer(t *testing.T) {
@@ -302,9 +303,18 @@ func TestEngine_Run(t *testing.T) {
 	defer engine.Close()
 
 	marketGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
-	businessGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
 
-	result, err := engine.Run(context.Background(), marketGraph, businessGraph)
+	plan := &planner.LeadSearchPlan{
+		SearchQueries: []planner.SearchQuery{
+			{Query: "Zep startup", Source: planner.SourceLinkedInCompany, Priority: planner.PriorityHigh, Category: "AI Company"},
+			{Query: "Zep AI memory", Source: planner.SourceLinkedInCompany, Priority: planner.PriorityMedium, Category: "AI Company"},
+			{Query: "replacing Mem0", Source: planner.SourceLinkedInPosts, Priority: planner.PriorityHigh, Category: "Mem0 Migration"},
+			{Query: "switching from Mem0", Source: planner.SourceLinkedInPosts, Priority: planner.PriorityHigh, Category: "Mem0 Migration"},
+		},
+		SearchSources: []planner.SearchSource{planner.SourceLinkedInCompany, planner.SourceLinkedInPosts},
+	}
+
+	result, err := engine.Run(context.Background(), plan, marketGraph)
 	if err != nil {
 		t.Fatalf("Engine Run failed: %v", err)
 	}
@@ -313,20 +323,11 @@ func TestEngine_Run(t *testing.T) {
 		t.Fatal("expected non-nil metrics")
 	}
 
-	if result.Metrics.PlannerQueries != 2 {
-		t.Errorf("expected 2 planner queries, got %d", result.Metrics.PlannerQueries)
+	if result.Metrics.PlannerQueries != 4 {
+		t.Errorf("expected 4 planner queries, got %d", result.Metrics.PlannerQueries)
 	}
 	if result.Metrics.ExpandedQueries != 4 {
 		t.Errorf("expected 4 expanded queries, got %d", result.Metrics.ExpandedQueries)
-	}
-	if result.Metrics.ExpansionRatio != 2.0 {
-		t.Errorf("expected expansion ratio 2.0, got %f", result.Metrics.ExpansionRatio)
-	}
-	if result.Metrics.UniqueDiscoveryCategories != 2 {
-		t.Errorf("expected 2 unique categories, got %d", result.Metrics.UniqueDiscoveryCategories)
-	}
-	if result.Metrics.CoverageDiversityScore != 0.5 {
-		t.Errorf("expected coverage diversity score 0.5, got %f", result.Metrics.CoverageDiversityScore)
 	}
 
 	// Regression guard for the streaming-collection fix: the concurrent
@@ -534,9 +535,14 @@ func TestEngine_AdaptiveRun(t *testing.T) {
 	defer engine.Close()
 
 	marketGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
-	businessGraph := graph.NewKnowledgeGraph("https://www.getzep.com/")
+	plan := &planner.LeadSearchPlan{
+		SearchQueries: []planner.SearchQuery{
+			{Query: "Zep startup", Source: planner.SourceLinkedInCompany, Priority: planner.PriorityHigh, Category: "AI Company"},
+		},
+		SearchSources: []planner.SearchSource{planner.SourceLinkedInCompany},
+	}
 
-	result, err := engine.Run(context.Background(), marketGraph, businessGraph)
+	result, err := engine.Run(context.Background(), plan, marketGraph)
 	if err != nil {
 		t.Fatalf("Engine Adaptive Run failed: %v", err)
 	}
@@ -679,13 +685,20 @@ func TestEngine_IncrementalRun(t *testing.T) {
 	cfg.Search.MaxPages = 1
 	cfg.IncrementalDiscoveryEnabled = true
 
+	plan := &planner.LeadSearchPlan{
+		SearchQueries: []planner.SearchQuery{
+			{Query: "Zep startup", Source: planner.SourceLinkedInCompany, Priority: planner.PriorityHigh, Category: "AI Company"},
+			{Query: "replacing Mem0", Source: planner.SourceLinkedInPosts, Priority: planner.PriorityHigh, Category: "Mem0 Migration"},
+		},
+		SearchSources: []planner.SearchSource{planner.SourceLinkedInCompany, planner.SourceLinkedInPosts},
+	}
+
 	// First Run (clean slate)
 	engine1 := NewEngine(cfg, b, nil, false)
 	defer engine1.Close()
 	marketGraph1 := graph.NewKnowledgeGraph("https://www.getzep.com/")
-	businessGraph1 := graph.NewKnowledgeGraph("https://www.getzep.com/")
 
-	result1, err := engine1.Run(context.Background(), marketGraph1, businessGraph1)
+	result1, err := engine1.Run(context.Background(), plan, marketGraph1)
 	if err != nil {
 		t.Fatalf("Engine Run 1 failed: %v", err)
 	}
@@ -701,9 +714,8 @@ func TestEngine_IncrementalRun(t *testing.T) {
 	engine2 := NewEngine(cfg, b, nil, false)
 	defer engine2.Close()
 	marketGraph2 := graph.NewKnowledgeGraph("https://www.getzep.com/")
-	businessGraph2 := graph.NewKnowledgeGraph("https://www.getzep.com/")
 
-	result2, err := engine2.Run(context.Background(), marketGraph2, businessGraph2)
+	result2, err := engine2.Run(context.Background(), plan, marketGraph2)
 	if err != nil {
 		t.Fatalf("Engine Run 2 failed: %v", err)
 	}

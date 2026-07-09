@@ -3,14 +3,14 @@ package discovery
 import (
 	"time"
 
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
 
 type Result struct {
 	Graph   *graph.KnowledgeGraph
 	Metrics *PipelineMetrics
-	Plan    *types.PlannerStrategy
+	Plan    *planner.LeadSearchPlan
 }
 
 type PipelineMetrics struct {
