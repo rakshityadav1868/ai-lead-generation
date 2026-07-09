@@ -30,6 +30,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/session"
 	ltypes "github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/safety"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/people"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/pipeline"
@@ -40,7 +41,7 @@ func main() {
 	loadEnv(".env")
 
 	var (
-		inputFlag     = flag.String("graph", "market-graph.json", "Path to input Market Knowledge Graph")
+		inputFlag     = flag.String("graph", "", "Path to input Market Knowledge Graph (optional)")
 		planFlag      = flag.String("plan", "lead-search-plan.json", "Path to input LeadSearchPlan JSON")
 		strategyFlag  = flag.String("strategy", "", "Optional PlannerStrategy JSON (supplies business description + ICP for qualification and contact targeting)")
 		providerFlag  = flag.String("provider", "gemini", "LLM provider: gemini | deepseek | openrouter")
@@ -54,6 +55,11 @@ func main() {
 		firefoxProf   = flag.String("firefox-profile", "", "Persistent Firefox profile directory")
 		debugBrowser  = flag.Bool("debug-browser", false, "Enable browser debugging mode")
 		maxCompFlag   = flag.Int("max-companies", 2000, "Max candidate companies to select")
+		collectWorkersFlag = flag.Int("collect-workers", 1, "Number of concurrent browser tabs for profile collection")
+		safetyProfileFlag  = flag.String("safety-profile", "Balanced", "Safety profile: Safe | Balanced | Fast")
+		safetyMaxSearchesFlag = flag.Int("safety-max-searches", 500, "Safety budget limit: max searches")
+		safetyMaxProfileVisitsFlag = flag.Int("safety-max-profile-visits", 1000, "Safety budget limit: max profile visits")
+		safetyRiskBudgetFlag = flag.Int("safety-risk-budget", 10000, "Safety budget limit: risk points budget")
 	)
 	flag.Parse()
 
@@ -101,10 +107,17 @@ func main() {
 	discoCfg.ModelName = resolvedModel
 	discoCfg.DebugBrowser = *debugBrowser
 	discoCfg.OutputGraphPath = *outputFlag
+	discoCfg.CollectWorkers = *collectWorkersFlag
 	discoCfg.BrowserEngine = *browserFlag
 	discoCfg.Headless = *headlessFlag
 	discoCfg.ChromeProfile = *profileFlag
 	discoCfg.FirefoxProfile = *firefoxProf
+	
+	// Safety scheduler config
+	discoCfg.Safety.Profile = safety.SafetyProfile(*safetyProfileFlag)
+	discoCfg.Safety.MaxSearches = *safetyMaxSearchesFlag
+	discoCfg.Safety.MaxProfileVisits = *safetyMaxProfileVisitsFlag
+	discoCfg.Safety.RiskBudget = *safetyRiskBudgetFlag
 	engine := discovery.NewEngine(discoCfg, b, logger, false)
 	defer engine.Close()
 
@@ -226,12 +239,16 @@ func buildProvider(logger *slog.Logger, providerName, model string) (llm.Provide
 }
 
 func mustLoadGraph(logger *slog.Logger, path string) graph.KnowledgeGraph {
+	var g graph.KnowledgeGraph
+	if _, err := os.Stat(path); err != nil {
+		logger.Info("no input market graph provided or found; starting with empty graph", "path", path)
+		return g
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		logger.Error("failed to read market graph", "path", path, "error", err)
 		os.Exit(1)
 	}
-	var g graph.KnowledgeGraph
 	if err := json.Unmarshal(data, &g); err != nil {
 		logger.Error("failed to parse market graph", "error", err)
 		os.Exit(1)

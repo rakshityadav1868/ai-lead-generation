@@ -38,11 +38,13 @@ func getTitle(html string) string {
 var scriptRegex = regexp.MustCompile(`(?is)<script.*?>.*?</script>`)
 var styleRegex = regexp.MustCompile(`(?is)<style.*?>.*?</style>`)
 var headRegex = regexp.MustCompile(`(?is)<head.*?>.*?</head>`)
+var codeRegex = regexp.MustCompile(`(?is)<code.*?>.*?</code>`)
 
 func getVisibleHTML(html string) string {
 	h := scriptRegex.ReplaceAllString(html, "")
 	h = styleRegex.ReplaceAllString(h, "")
 	h = headRegex.ReplaceAllString(h, "")
+	h = codeRegex.ReplaceAllString(h, "")
 	return h
 }
 

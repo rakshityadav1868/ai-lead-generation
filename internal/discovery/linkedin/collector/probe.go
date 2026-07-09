@@ -39,7 +39,7 @@ func probeJSFor(renderedExpr string) string {
 	if (bodyText.indexOf('error code 1015') !== -1 || bodyText.indexOf('error 1015') !== -1) blocked = '1015';
 	else if (bodyText.indexOf('too many requests') !== -1) blocked = '429';
 	else if (bodyText.indexOf('security check') !== -1 || bodyText.indexOf('security verification') !== -1 || bodyText.indexOf('verify you') !== -1) blocked = 'captcha';
-	else if (document.querySelector('#captcha-internal, .g-recaptcha, [id*="captcha"]')) blocked = 'captcha';
+	else if (document.querySelector('#captcha-internal, .g-recaptcha, iframe[src*="recaptcha"]')) blocked = 'captcha';
 	else if (lowTitle.indexOf('access denied') !== -1 || bodyText.indexOf('access to this page has been denied') !== -1) blocked = 'access_denied';
 	else if (document.querySelector('.authwall, [data-test-id="authwall"]') || bodyText.indexOf('join linkedin to see') !== -1) blocked = 'authwall';
 	var rendered = false;

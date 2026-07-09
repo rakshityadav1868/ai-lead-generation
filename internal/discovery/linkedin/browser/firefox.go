@@ -114,8 +114,10 @@ func NewFirefoxBrowser(headless bool, liAt, profileDir string) (*FirefoxBrowser,
 		}
 	}
 
-	fmt.Printf("Launching Firefox Developer Edition (geckodriver)\n")
-	fmt.Printf("  Persistent profile: %s\n\n", profileDir)
+	if os.Getenv("DEBUG_BROWSER") == "true" {
+		fmt.Printf("Launching Firefox Developer Edition (geckodriver)\n")
+		fmt.Printf("  Persistent profile: %s\n\n", profileDir)
+	}
 
 	return root, nil
 }

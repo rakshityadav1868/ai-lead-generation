@@ -71,11 +71,11 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		Profile:          ProfileSafe,
-		MaxSearches:      30,
-		MaxProfileVisits: 80,
+		Profile:          ProfileBalanced,
+		MaxSearches:      500,
+		MaxProfileVisits: 1000,
 		MaxPagesPerQuery: 5,
 		MaxRuntime:       2 * time.Hour,
-		RiskBudget:       100,
+		RiskBudget:       10000,
 	}
 }

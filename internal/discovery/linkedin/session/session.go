@@ -80,16 +80,18 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 	startupURL, _ := b.CurrentURL()
 	cookiesBeforeNav, _ := b.Cookies()
 
-	fmt.Println("====================================================")
-	fmt.Println("Detailed Session Audit Info:")
-	fmt.Printf("Resolved User Data Dir:            %s\n", userDataDir)
-	fmt.Printf("Resolved Profile Directory:        %s\n", profileDir)
-	fmt.Printf("Cookies File Exists on Disk:       %t (size: %d bytes)\n", cookiesExists, cookiesSize)
-	fmt.Printf("Login Data File Exists:            %t\n", loginDataExists)
-	fmt.Printf("Cookie count before startup:       N/A (database encrypted on disk)\n")
-	fmt.Printf("Cookie count after launch:         %d\n", len(cookiesBeforeNav))
-	fmt.Printf("Current URL after startup:         %s\n", startupURL)
-	fmt.Println("====================================================")
+	if sm.debug {
+		fmt.Println("====================================================")
+		fmt.Println("Detailed Session Audit Info:")
+		fmt.Printf("Resolved User Data Dir:            %s\n", userDataDir)
+		fmt.Printf("Resolved Profile Directory:        %s\n", profileDir)
+		fmt.Printf("Cookies File Exists on Disk:       %t (size: %d bytes)\n", cookiesExists, cookiesSize)
+		fmt.Printf("Login Data File Exists:            %t\n", loginDataExists)
+		fmt.Printf("Cookie count before startup:       N/A (database encrypted on disk)\n")
+		fmt.Printf("Cookie count after launch:         %d\n", len(cookiesBeforeNav))
+		fmt.Printf("Current URL after startup:         %s\n", startupURL)
+		fmt.Println("====================================================")
+	}
 
 	if sm.debug {
 		fmt.Println("Browser Session Validation Debug Mode Active. Keeping browser open for 15 seconds...")
@@ -156,12 +158,14 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 	var pageTitle string
 	_ = b.Evaluate("document.title", &pageTitle)
 
-	fmt.Println("----------------------------------------")
-	fmt.Println("LinkedIn Navigation Verification:")
-	fmt.Printf("Current URL:         %s\n", currentURL)
-	fmt.Printf("Page Title:          %s\n", pageTitle)
-	fmt.Printf("Navigation Duration: %s\n", navDuration)
-	fmt.Println("----------------------------------------")
+	if sm.debug {
+		fmt.Println("----------------------------------------")
+		fmt.Println("LinkedIn Navigation Verification:")
+		fmt.Printf("Current URL:         %s\n", currentURL)
+		fmt.Printf("Page Title:          %s\n", pageTitle)
+		fmt.Printf("Navigation Duration: %s\n", navDuration)
+		fmt.Println("----------------------------------------")
+	}
 
 	// Determine validity
 	isValid := strings.Contains(currentURL, "/feed")
@@ -171,9 +175,11 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 		strings.Contains(currentURL, "/challenge") ||
 		strings.Contains(currentURL, "authwall")
 
-	fmt.Println("====================================================")
-	fmt.Printf("LinkedIn Redirected to Login:      %t\n", isExpired)
-	fmt.Println("====================================================")
+	if sm.debug {
+		fmt.Println("====================================================")
+		fmt.Printf("LinkedIn Redirected to Login:      %t\n", isExpired)
+		fmt.Println("====================================================")
+	}
 
 	// Print validation report
 	sm.printReport(profileDir, userDataDir, currentURL, pageTitle, authenticatedUser, isValid)
@@ -198,12 +204,17 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 		return fmt.Errorf("LinkedIn session invalid: %s\nHTML snapshot saved to debug/session.html", failureReason)
 	}
 
-	fmt.Println("LinkedIn session validated successfully.")
+	if sm.debug {
+		fmt.Println("LinkedIn session validated successfully.")
+	}
 
 	return nil
 }
 
 func (sm *SessionManager) printReport(profileDir, userDataDir, currentURL, pageTitle, authenticatedUser string, valid bool) {
+	if !sm.debug {
+		return
+	}
 	fmt.Println("LinkedIn Session Validation Summary:")
 	fmt.Println()
 

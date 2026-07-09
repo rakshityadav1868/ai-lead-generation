@@ -27,7 +27,7 @@ func main() {
 
 	// --- Flags ---
 	var (
-		inputFlag          = flag.String("graph", "market-graph.json", "Path to input Knowledge Graph")
+		inputFlag          = flag.String("graph", "", "Path to input Knowledge Graph (optional)")
 		planFlag           = flag.String("plan", "lead-search-plan.json", "Path to input LeadSearchPlan JSON")
 		providerFlag       = flag.String("provider", "gemini", "LLM provider: gemini | deepseek")
 		modelFlag          = flag.String("model", "gemini-2.5-flash", "LLM model name")
@@ -35,10 +35,10 @@ func main() {
 		maxCompFlag        = flag.Int("max-companies", 2000, "Max candidate companies to select (recall-first; Research filters for precision)")
 		logLevel           = flag.String("log-level", "info", "Log level: debug | info | warn | error")
 		resumeFlag         = flag.Bool("resume", false, "Resume execution from the latest checkpoint under .discovery/")
-		safetyProfileFlag  = flag.String("safety-profile", "Safe", "Safety profile: Safe | Balanced | Fast")
-		safetyMaxSearchesFlag = flag.Int("safety-max-searches", 30, "Safety budget limit: max searches")
-		safetyMaxProfileVisitsFlag = flag.Int("safety-max-profile-visits", 80, "Safety budget limit: max profile visits")
-		safetyRiskBudgetFlag = flag.Int("safety-risk-budget", 100, "Safety budget limit: risk points budget")
+		safetyProfileFlag  = flag.String("safety-profile", "Balanced", "Safety profile: Safe | Balanced | Fast")
+		safetyMaxSearchesFlag = flag.Int("safety-max-searches", 500, "Safety budget limit: max searches")
+		safetyMaxProfileVisitsFlag = flag.Int("safety-max-profile-visits", 1000, "Safety budget limit: max profile visits")
+		safetyRiskBudgetFlag = flag.Int("safety-risk-budget", 10000, "Safety budget limit: risk points budget")
 		profileFlag        = flag.String("chrome-profile", "", "Path to Chrome profile directory (e.g. $HOME/Library/Application Support/Google/Chrome/Profile 2)")
 		browserFlag        = flag.String("browser", "chrome", "Browser engine: chrome | firefox (firefox uses Firefox Developer Edition via geckodriver)")
 		firefoxProfileFlag = flag.String("firefox-profile", "", "Persistent Firefox profile directory (default: ~/.ai-lead-generation/firefox-profile)")
@@ -46,6 +46,7 @@ func main() {
 		headlessFlag       = flag.Bool("headless", false, "Run the browser in headless mode (default: false — recommended)")
 		debugSessionFlag   = flag.Bool("debug-session", false, "Print browser session debug diagnostics and exit without running GTM discovery")
 		workersFlag        = flag.Int("workers", 10, "Legacy worker hint (retained; tab pool now autoscales, see -min-tabs/-max-tabs)")
+		collectWorkersFlag = flag.Int("collect-workers", 1, "Number of concurrent browser tabs for profile collection")
 
 		// Browser parallelism / autoscaling flags
 		minTabsFlag        = flag.Int("min-tabs", 2, "Minimum concurrent browser tabs when there is work")
@@ -159,22 +160,29 @@ func main() {
 	defer cancel()
 
 	// --- Load Input Graph ---
-	logger.Info("loading_market_graph", "path", *inputFlag)
-	graphBytes, err := os.ReadFile(*inputFlag)
-	if err != nil {
-		logger.Error("failed to read market graph", "path", *inputFlag, "error", err)
-		os.Exit(1)
-	}
-
 	var inputGraph graph.KnowledgeGraph
-	if err := json.Unmarshal(graphBytes, &inputGraph); err != nil {
-		logger.Error("failed to parse market graph", "error", err)
-		os.Exit(1)
+	if *inputFlag != "" {
+		if _, err := os.Stat(*inputFlag); err == nil {
+			logger.Info("loading_market_graph", "path", *inputFlag)
+			graphBytes, err := os.ReadFile(*inputFlag)
+			if err == nil {
+				if err := json.Unmarshal(graphBytes, &inputGraph); err != nil {
+					logger.Warn("failed to parse market graph, starting with empty graph", "error", err)
+				} else {
+					logger.Info("market_graph_loaded",
+						"nodes", len(inputGraph.Nodes),
+						"relationships", len(inputGraph.Relationships),
+					)
+				}
+			} else {
+				logger.Warn("failed to read market graph, starting with empty graph", "path", *inputFlag, "error", err)
+			}
+		} else {
+			logger.Info("no input market graph provided or found; starting with empty graph", "path", *inputFlag)
+		}
+	} else {
+		logger.Info("starting discovery with empty graph")
 	}
-	logger.Info("market_graph_loaded",
-		"nodes", len(inputGraph.Nodes),
-		"relationships", len(inputGraph.Relationships),
-	)
 
 
 
@@ -245,6 +253,7 @@ func main() {
 	cfg.ModelName = resolvedModel
 	cfg.DebugBrowser = *debugBrowserFlag
 	cfg.WorkerCount = *workersFlag
+	cfg.CollectWorkers = *collectWorkersFlag
 
 	cfg.BrowserEngine = *browserFlag
 	cfg.Headless = *headlessFlag

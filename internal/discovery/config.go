@@ -161,20 +161,20 @@ func DefaultConfig(provider llm.Provider) Config {
 		SimulateRateLimit:           false,
 
 		// Throughput tuning defaults
-		SearchWorkers:      8,                    // high search concurrency
-		CollectWorkers:     6,                    // moderate collection concurrency
+		SearchWorkers:      5,                    // lower search concurrency
+		CollectWorkers:     3,                    // single-worker collection to mimic human browsing
 		SearchCacheEnabled: true,                 // skip identical searches on rerun
 		SearchCacheDir:     ".discovery/search_cache",
-		RequestJitterMin:   200 * time.Millisecond,
-		RequestJitterMax:   800 * time.Millisecond,
-		BackoffBase:        2 * time.Second,
-		BackoffMax:         30 * time.Second,
+		RequestJitterMin:   800 * time.Millisecond,
+		RequestJitterMax:   2000 * time.Millisecond,
+		BackoffBase:        5 * time.Second,
+		BackoffMax:         60 * time.Second,
 		AdaptiveWorkers:    true, // auto-reduce under high failure rate
 
 		// Rate limiting & resilience defaults
-		LinkedInRequestInterval:    2500 * time.Millisecond, // 1 req / 2.5 s on linkedin.com
-		DefaultRequestInterval:     200 * time.Millisecond,  // fast for Google/DDG/Yahoo
-		RequestJitter:              600 * time.Millisecond,  // up to 600 ms extra randomness
+		LinkedInRequestInterval:    10000 * time.Millisecond, // 12 seconds request interval
+		DefaultRequestInterval:     500 * time.Millisecond,
+		RequestJitter:              6000 * time.Millisecond,  // up to 6 seconds jitter
 		CBThreshold:                5,                       // 5 consecutive 429s → trip
 		CBBasePause:                30 * time.Second,        // first pause 30s
 		CBMaxPause:                 120 * time.Second,       // cap at 2 min
