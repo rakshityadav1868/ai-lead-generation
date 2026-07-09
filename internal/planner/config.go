@@ -31,7 +31,7 @@ func DefaultConfig() Config {
 		MaxQueries:          60,
 		MaxQueriesPerSource: 40,
 		Temperature:         0.3,
-		MaxTokens:           4000,
+		MaxTokens:           8000,
 		UseLLM:              true,
 	}
 }

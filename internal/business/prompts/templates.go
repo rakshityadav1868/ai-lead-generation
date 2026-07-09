@@ -189,8 +189,46 @@ Output JSON only in this format:
 
 Rules:
 - Max 5 entities. Max 2 evidence snippets per entity.
-- Only extract factual customers (e.g. from case studies, logos). Do not infer buyer personas.
-- Omit empty fields. Never infer or write "unknown".
+- Identify the customer segments the product is clearly designed for.
+
+Customer segments may be stated explicitly or strongly implied by the product,
+features, integrations, workflows, terminology, or problems the website describes.
+
+Infer customer segments only when the evidence strongly supports them.
+
+Examples:
+- Ecommerce companies
+- Healthcare providers
+- Manufacturing companies
+- Financial institutions
+- Marketing agencies
+- Software companies
+- Developers
+- Engineering teams
+- IT operations teams
+- Customer support teams
+- Sales teams
+- HR teams
+
+Do NOT invent audiences unrelated to the product.
+Prefer extracting customer segments over buyer personas when the website clearly describes
+who the product serves but not who makes the purchasing decision.
+
+Buyer personas may be extracted when the website explicitly mentions a role OR when the
+product is clearly designed for a specific operator.
+
+Examples:
+- Developers for an API platform
+- Finance teams for accounting software
+- IT administrators for infrastructure software
+- Customer support managers for helpdesk software
+- Sales operations teams for CRM software
+
+Do not invent executive buyers unless the website clearly supports them.
+- Omit empty fields.
+- Never invent unsupported customer segments.
+- Strongly supported inferences are allowed when grounded in the website content.
+- Never output "unknown".
 - Strictly JSON. No markdown fences. No explanations.`
 
 // PricingPrompt extracts pricing information.
