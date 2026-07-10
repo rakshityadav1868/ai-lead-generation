@@ -1,0 +1,21 @@
+import { getSql } from "../client";
+import type { PersonRow } from "../types";
+
+export const PeopleRepository = {
+  // Every discovered decision maker, with company context joined in.
+  async getAll(): Promise<PersonRow[]> {
+    const sql = getSql();
+    return sql<PersonRow[]>`
+      select
+        p.id, p.campaign_id, p.company_id, p.name, p.title, p.role,
+        p.linkedin_url, p.email, p.confidence, p.reason_discovered,
+        p.is_best_contact, p.status, p.created_at,
+        c.name                 as company_name,
+        c.website              as company_website,
+        c.status               as company_status,
+        c.qualification_status as company_qualification_status
+      from people p
+      join companies c on c.id = p.company_id
+      order by p.created_at asc`;
+  },
+};

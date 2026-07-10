@@ -3,6 +3,8 @@ import { getAgents } from "@/lib/api/agents";
 import { ContactsView } from "@/components/ContactsView";
 import { PageHeader } from "@/components/ui";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "Contacts — Scout" };
 
 export default async function ContactsPage() {

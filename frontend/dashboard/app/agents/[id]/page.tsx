@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import {
   getAgent,
-  getAgents,
   getAgentCompanies,
   getAgentContacts,
   getAgentDrafts,
@@ -9,10 +8,9 @@ import {
 } from "@/lib/api/agents";
 import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
 
-export async function generateStaticParams() {
-  const agents = await getAgents();
-  return agents.map((a) => ({ id: a.id }));
-}
+// Agent IDs live in the database, so this page must render on demand — a
+// build-time static params list would go stale as campaigns are created.
+export const dynamic = "force-dynamic";
 
 export default async function AgentPage({
   params,

@@ -28,6 +28,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/outreach"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/qualify"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/intake"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
 func main() {
@@ -55,6 +56,8 @@ func main() {
 		approveFlag = flag.String("approve", "", "Approve a pending draft by ID and exit")
 		rejectFlag  = flag.String("reject", "", "Reject a pending draft by ID and exit")
 		noteFlag    = flag.String("note", "", "Review note recorded with -approve / -reject")
+
+		campaignFlag = flag.String("campaign", "campaign-config.json", "Path to CampaignConfig JSON (resolves the campaign for database persistence)")
 	)
 	flag.Parse()
 
@@ -165,6 +168,30 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("outreach_saved", "path", *outFlag)
+
+	// ── Persist to PostgreSQL (single source of truth) ────────────────────────
+	persistCtx, cancelPersist := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancelPersist()
+	attempted, err := store.WithStore(persistCtx, func(st *store.Store) error {
+		campaignID, err := st.EnsureCampaignFromFile(persistCtx, *campaignFlag)
+		if err != nil {
+			return err
+		}
+		n, err := st.SaveOutreachResult(persistCtx, campaignID, result)
+		if err != nil {
+			return err
+		}
+		if err := st.RefreshAgentStats(persistCtx, campaignID, ""); err != nil {
+			return err
+		}
+		logger.Info("outreach_persisted_to_database", "campaign", campaignID, "drafts", n)
+		return nil
+	})
+	if err != nil {
+		logger.Error("failed to persist outreach drafts to database", "error", err)
+	} else if !attempted {
+		logger.Warn("DATABASE_URL not set — outreach drafts saved to JSON only")
+	}
 
 	if g, err := intake.LoadGraph(*graphFlag); err == nil {
 		nodes, rels := outreach.ApplyToGraph(g, result, cfg.ModelName)

@@ -1,11 +1,12 @@
 "use server";
 
 import { processGtmData } from "./helper";
+import { BusinessRepository, CampaignRepository } from "../db/repositories";
 
 export async function getDashboardKpis() {
   const data = await processGtmData();
   const agents = data.agents || [];
-  
+
   const activeAgents = agents.filter((a) => a.status === "Running").length;
   const companiesDiscovered = data.companies.length;
   const decisionMakers = data.contacts.length;
@@ -40,28 +41,46 @@ export async function getRecentActivities() {
 }
 
 export async function getWorkspaceSettings() {
-  const { readJsonFile } = require("./helper");
-  const profile = await readJsonFile("business-profile.json") || {};
-  const config = await readJsonFile("campaign-config.json") || {};
-  
-  return {
-    workspaceName: profile.name || "Scout HQ",
-    userName: "Founder",
-    email: "founder@traceroot.ai",
-    website: profile.website_url || "https://traceroot.ai/",
-    llmProvider: "claude",
-    tone: "Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords."
-  };
+  try {
+    const [profile, campaign] = await Promise.all([
+      BusinessRepository.getLatest(),
+      CampaignRepository.getLatest(),
+    ]);
+    return {
+      workspaceName: profile?.name || "Scout HQ",
+      userName: "Founder",
+      email: "founder@" + (profile?.website_url || "workspace.local")
+        .replace(/^https?:\/\//, "")
+        .replace(/^www\./, "")
+        .replace(/\/.*$/, ""),
+      website: profile?.website_url || "",
+      llmProvider: "claude",
+      tone:
+        campaign?.communication_style ||
+        "Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords.",
+    };
+  } catch (err) {
+    console.error("[gtm] getWorkspaceSettings failed — database unavailable?", err);
+    return {
+      workspaceName: "Scout HQ",
+      userName: "Founder",
+      email: "",
+      website: "",
+      llmProvider: "claude",
+      tone: "Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords.",
+    };
+  }
 }
 
 export async function getSidebarPulse() {
-  const { readJsonFile } = require("./helper");
-  const config = await readJsonFile("campaign-config.json") || {};
-  const signalsCount = config.buying_signals?.length || 0;
-  const countries = config.ideal_customer?.countries || [];
-  const regionsText = countries.length > 0 ? countries.join(" & ") : "target regions";
-  return {
-    signalsCount,
-    regionsText,
-  };
+  try {
+    const campaign = await CampaignRepository.getLatest();
+    const signalsCount = campaign?.buying_signals?.length || 0;
+    const countries = campaign?.countries || [];
+    const regionsText = countries.length > 0 ? countries.join(" & ") : "target regions";
+    return { signalsCount, regionsText };
+  } catch (err) {
+    console.error("[gtm] getSidebarPulse failed — database unavailable?", err);
+    return { signalsCount: 0, regionsText: "target regions" };
+  }
 }

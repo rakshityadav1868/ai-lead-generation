@@ -2,6 +2,8 @@ import { getWorkspaceSettings } from "@/lib/api/dashboard";
 import { Linkedin, Mail } from "lucide-react";
 import { Card, PageHeader } from "@/components/ui";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "Settings — Scout" };
 
 function Field({

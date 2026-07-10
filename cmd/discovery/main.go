@@ -20,6 +20,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/safety"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
 func main() {
@@ -29,6 +30,7 @@ func main() {
 	var (
 		inputFlag          = flag.String("graph", "", "Path to input Knowledge Graph (optional)")
 		planFlag           = flag.String("plan", "lead-search-plan.json", "Path to input LeadSearchPlan JSON")
+		campaignFlag       = flag.String("campaign", "campaign-config.json", "Path to CampaignConfig JSON (resolves the campaign for database persistence)")
 		providerFlag       = flag.String("provider", "gemini", "LLM provider: gemini | deepseek")
 		modelFlag          = flag.String("model", "gemini-2.5-flash", "LLM model name")
 		outputFlag         = flag.String("output", "discovery-graph.json", "Path to write Discovery Knowledge Graph")
@@ -313,6 +315,30 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("discovery_graph_saved", "path", *outputFlag)
+
+	// --- Persist to PostgreSQL (single source of truth) ---
+	persistCtx, cancelPersist := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancelPersist()
+	attempted, err := store.WithStore(persistCtx, func(st *store.Store) error {
+		campaignID, err := st.EnsureCampaignFromFile(persistCtx, *campaignFlag)
+		if err != nil {
+			return err
+		}
+		n, err := st.SaveDiscoveryGraph(persistCtx, campaignID, result.Graph)
+		if err != nil {
+			return err
+		}
+		if err := st.RefreshAgentStats(persistCtx, campaignID, ""); err != nil {
+			return err
+		}
+		logger.Info("discovery_persisted_to_database", "campaign", campaignID, "companies", n)
+		return nil
+	})
+	if err != nil {
+		logger.Error("failed to persist discovery results to database", "error", err)
+	} else if !attempted {
+		logger.Warn("DATABASE_URL not set — discovery results saved to JSON only")
+	}
 
 	// --- Print Summary ---
 	printSummary(result, *outputFlag)

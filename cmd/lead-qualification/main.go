@@ -36,6 +36,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/people"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
 func main() {
@@ -51,6 +52,7 @@ func main() {
 		providerFlag  = flag.String("provider", "gemini", "LLM provider: gemini | deepseek | openrouter")
 		modelFlag     = flag.String("model", "gemini-2.5-flash", "LLM model name")
 		logLevel      = flag.String("log-level", "info", "Log level: debug | info | warn | error")
+		campaignFlag  = flag.String("campaign", "campaign-config.json", "Path to CampaignConfig JSON (resolves the campaign for database persistence)")
 	)
 	flag.Parse()
 
@@ -104,6 +106,7 @@ func main() {
 	start := time.Now()
 
 	var leads []*qualification.LeadResult
+	var dbLeads []store.QualifiedLead
 	var qualifiedCount int
 	for _, input := range inputs {
 		if ctx.Err() != nil {
@@ -115,6 +118,7 @@ func main() {
 			continue
 		}
 		leads = append(leads, res)
+		dbLeads = append(dbLeads, store.QualifiedLead{Company: input.Company, Result: res})
 		if res.Company != nil && res.Company.ShouldResearch() {
 			qualifiedCount++
 		}
@@ -130,6 +134,30 @@ func main() {
 	if err := qualification.SaveLeads(*outputFlag, leads); err != nil {
 		logger.Error("failed to save qualified-leads", "error", err)
 		os.Exit(1)
+	}
+
+	// --- Persist to PostgreSQL (single source of truth) ---
+	persistCtx, cancelPersist := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancelPersist()
+	attempted, err := store.WithStore(persistCtx, func(st *store.Store) error {
+		campaignID, err := st.EnsureCampaignFromFile(persistCtx, *campaignFlag)
+		if err != nil {
+			return err
+		}
+		n, err := st.SaveQualifiedLeads(persistCtx, campaignID, dbLeads)
+		if err != nil {
+			return err
+		}
+		if err := st.RefreshAgentStats(persistCtx, campaignID, ""); err != nil {
+			return err
+		}
+		logger.Info("qualifications_persisted_to_database", "campaign", campaignID, "leads", n)
+		return nil
+	})
+	if err != nil {
+		logger.Error("failed to persist qualifications to database", "error", err)
+	} else if !attempted {
+		logger.Warn("DATABASE_URL not set — qualified leads saved to JSON only")
 	}
 
 	fmt.Printf("\n%s\nAI Qualification complete\n%s\n", strings.Repeat("─", 54), strings.Repeat("─", 54))

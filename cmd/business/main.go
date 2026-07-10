@@ -17,6 +17,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler"
 	crawlerconfig "github.com/rakshityadav1868/ai-lead-generation/internal/crawler/config"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/storage"
+	gtmstore "github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
 func main() {
@@ -142,6 +143,23 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("saved business profile to file", "path", *outputFlag)
+
+	// --- Persist to PostgreSQL (single source of truth) ---
+	persistCtx, cancelPersist := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancelPersist()
+	attempted, err := gtmstore.WithStore(persistCtx, func(st *gtmstore.Store) error {
+		id, err := st.UpsertBusinessProfile(persistCtx, profile)
+		if err != nil {
+			return err
+		}
+		logger.Info("business profile persisted to database", "id", id)
+		return nil
+	})
+	if err != nil {
+		logger.Error("failed to persist business profile to database", "error", err)
+	} else if !attempted {
+		logger.Warn("DATABASE_URL not set — business profile saved to JSON only")
+	}
 
 	printProfileSummary(profile, session.Stats.PagesVisited, analyzeDuration)
 }
