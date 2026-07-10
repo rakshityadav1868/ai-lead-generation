@@ -1,8 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Image from "next/image";
-import { motion } from "framer-motion";
+import {
+  motion,
+  useReducedMotion,
+  useScroll,
+  useTransform,
+} from "framer-motion";
 import { ArrowRight, Globe } from "lucide-react";
 import { HeroDashboard } from "../mock/HeroDashboard";
 import { CircledWord } from "../ui/CircledWord";
@@ -16,12 +21,29 @@ const enter = (delay: number) => ({
 
 export function Hero() {
   const [website, setWebsite] = useState("");
+  const reduceMotion = useReducedMotion();
+
+  // Scroll-linked choreography: as the page scrolls, the hero copy dims and
+  // drifts up while the dashboard rises and grows to take over the viewport.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const { scrollY } = useScroll();
+  const { scrollYProgress: cardProgress } = useScroll({
+    target: cardRef,
+    offset: ["start end", "center 0.45"],
+  });
+
+  const copyOpacity = useTransform(scrollY, [0, 380], [1, 0]);
+  const copyY = useTransform(scrollY, [0, 380], [0, -56]);
+  const cardScale = useTransform(cardProgress, [0, 1], [0.9, 1]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!website.trim()) return;
-    // TODO: kick off discovery for the entered website
-    document.getElementById("pricing")?.scrollIntoView({ behavior: "smooth" });
+    const site = website.trim();
+    if (!site) return;
+    // Hand off to the dashboard app with the entered website
+    const dashboardUrl =
+      process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost:3001";
+    window.location.href = `${dashboardUrl}/?website=${encodeURIComponent(site)}`;
   };
 
   return (
@@ -40,7 +62,10 @@ export function Hero() {
         <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-cream" />
       </div>
 
-      <div className="mx-auto flex max-w-5xl flex-col items-center px-5 pt-36 text-center sm:pt-44">
+      <motion.div
+        className="mx-auto flex max-w-5xl flex-col items-center px-5 pt-36 text-center sm:pt-44"
+        style={reduceMotion ? undefined : { opacity: copyOpacity, y: copyY }}
+      >
         <motion.h1
           className="font-display text-[44px] leading-[1.1] font-medium tracking-[-0.02em] text-balance text-white [text-shadow:0_1px_2px_rgb(23_32_26/0.15),0_10px_44px_rgb(23_32_26/0.18)] sm:text-[70px] sm:leading-[1.08] lg:text-[86px]"
           {...enter(0.15)}
@@ -82,16 +107,22 @@ export function Hero() {
             <ArrowRight className="size-4" />
           </motion.button>
         </motion.form>
-      </div>
+      </motion.div>
 
-      {/* Dashboard mockup */}
+      {/* Dashboard mockup — grows to take over the viewport as it scrolls in */}
       <motion.div
-        className="mx-auto mt-16 w-full max-w-6xl px-4 sm:px-8"
-        initial={{ opacity: 0, y: 64, scale: 0.97 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
+        ref={cardRef}
+        className="mx-auto mt-16 w-full max-w-7xl px-4 sm:px-8"
+        initial={{ opacity: 0, y: 64 }}
+        animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 1.1, ease: EASE, delay: 0.55 }}
       >
-        <HeroDashboard />
+        <motion.div
+          style={reduceMotion ? undefined : { scale: cardScale }}
+          className="origin-center will-change-transform"
+        >
+          <HeroDashboard />
+        </motion.div>
       </motion.div>
     </section>
   );

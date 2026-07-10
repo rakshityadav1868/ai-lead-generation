@@ -1,31 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X } from "lucide-react";
 import { Logo } from "./ui/Logo";
 import { Button } from "./ui/Button";
 import { EASE } from "@/lib/motion";
+import { cn } from "@/lib/cn";
 
 const links = [
   { label: "Product", href: "#product" },
   { label: "How it works", href: "#how-it-works" },
-  { label: "Lead Agents", href: "#agents" },
   { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
+  { label: "Blog", href: "#blog" },
 ];
 
 export function Navbar() {
   const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 20);
+    };
+    window.addEventListener("scroll", handleScroll);
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   return (
     <motion.header
-      className="fixed inset-x-0 top-4 z-50 flex justify-center px-4 sm:top-6"
+      className={cn(
+        "fixed inset-x-0 top-0 z-50 flex justify-center transition-all duration-300",
+        scrolled
+          ? "border-b border-ink/5 bg-white/70 py-4 shadow-sm backdrop-blur-lg"
+          : "bg-transparent py-6"
+      )}
       initial={{ y: -24, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.8, ease: EASE }}
     >
-      <nav className="flex w-full max-w-4xl items-center justify-between gap-4 rounded-full border border-white/60 bg-white/80 py-2.5 pr-2.5 pl-5 shadow-lift backdrop-blur-xl">
+      <nav className="flex w-full max-w-7xl items-center justify-between gap-4 px-6 md:px-12">
         <a href="#" aria-label="Scout home">
           <Logo />
         </a>
