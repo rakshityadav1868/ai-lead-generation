@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  /* Palette — warm paper base, botanical greens, muted violet, soft amber */
+  --color-cream: #faf9f5;
+  --color-paper: #f4f2ec;
+  --color-ink: #17201a;
+  --color-ink-soft: #3c463f;
+  --color-mist: #68736b;
+
+  --color-leaf-50: #eef7ef;
+  --color-leaf-100: #d9eedd;
+  --color-leaf-200: #b5dec0;
+  --color-leaf-400: #57b476;
+  --color-leaf-500: #3aa05e;
+  --color-leaf-600: #2e8a4f;
+  --color-leaf-700: #257242;
+  --color-leaf-900: #123322;
+
+  --color-violet-50: #f1eefa;
+  --color-violet-100: #e2dcf5;
+  --color-violet-200: #c8bdea;
+  --color-violet-400: #8874cf;
+  --color-violet-500: #6f58bd;
+  --color-violet-600: #5f4aa8;
+  --color-violet-800: #453578;
+
+  --color-amber-50: #fdf3e7;
+  --color-amber-100: #fae3c8;
+  --color-amber-500: #e8913d;
+  --color-amber-600: #d17a28;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument), ui-serif, Georgia, serif;
+  --font-display: var(--font-instrument-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --shadow-soft: 0 1px 2px rgb(23 32 26 / 0.04), 0 8px 24px -8px rgb(23 32 26 / 0.1);
+  --shadow-lift: 0 2px 4px rgb(23 32 26 / 0.05), 0 20px 48px -16px rgb(23 32 26 / 0.18);
+  --shadow-float: 0 4px 12px rgb(23 32 26 / 0.06), 0 32px 80px -24px rgb(23 32 26 / 0.28);
+
+  --animate-marquee: marquee 42s linear infinite;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--color-cream);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--color-leaf-100);
+  color: var(--color-leaf-900);
+}
+
+/* Serif italic accent used inside display headlines */
+.serif-accent {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+/* Subtle dotted grid overlay (used on light sections) */
+.dot-grid {
+  background-image: radial-gradient(rgb(23 32 26 / 0.07) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
