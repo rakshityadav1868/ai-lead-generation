@@ -20,25 +20,25 @@ const feed = [
   {
     time: "2m ago",
     icon: Zap,
-    text: "Quantel raised $8M seed — auto-qualified, CTO identified, draft ready",
+    text: "Quantel raised new funding: auto-qualified, CTO identified, draft ready",
     tone: "text-amber-300",
   },
   {
     time: "38m ago",
     icon: Radar,
-    text: "Bloomtree opened a US office — matches expansion signal",
+    text: "Bloomtree opened a US office, matching the expansion signal",
     tone: "text-leaf-300",
   },
   {
     time: "2h ago",
     icon: Bell,
-    text: "Fernhill posted 3 sales roles — hiring signal triggered",
+    text: "Fernhill posted new sales roles: hiring signal triggered",
     tone: "text-violet-300",
   },
   {
     time: "5h ago",
     icon: Sparkles,
-    text: "12 new companies matched \"DACH · B2B SaaS · 11–50\" strategy",
+    text: "Multiple companies matched \"DACH · B2B SaaS\" strategy",
     tone: "text-leaf-300",
   },
 ];
@@ -67,13 +67,13 @@ export function LeadAgents() {
               }
               title={
                 <>
-                  Your pipeline fills itself —{" "}
+                  Your pipeline fills itself,{" "}
                   <span className="serif-accent text-leaf-300">
                     even while you sleep.
                   </span>
                 </>
               }
-              description="Toggle on a Lead Agent and Scout keeps watching the market for you. New funding rounds, key hires, tech adoption, product launches — the moment a company starts matching your ICP, it's discovered, enriched, qualified, and waiting in your inbox."
+              description="Toggle on a Lead Agent and Scout keeps watching the market for you. From new funding rounds, key hires, tech adoption, to product launches: the moment a company starts matching your ICP, it's discovered, enriched, qualified, and waiting in your inbox."
             />
             <Reveal delay={3} className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button size="lg" href="#pricing">
@@ -89,15 +89,15 @@ export function LeadAgents() {
                 See how agents work
               </Button>
             </Reveal>
-            <Reveal delay={4} className="mt-10 grid grid-cols-3 gap-6">
+            <Reveal delay={4} className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6 border-t border-white/10 pt-8">
               {[
-                ["24/7", "market monitoring"],
-                ["6+", "signal sources"],
-                ["~40s", "from signal to lead"],
-              ].map(([stat, label]) => (
-                <div key={label}>
-                  <p className="text-3xl font-semibold tracking-tight text-white">
-                    {stat}
+                ["Continuous", "Market monitoring around the clock"],
+                ["Enriched", "Decision-maker details auto-identified"],
+                ["Outreach-ready", "Drafts prepared instantly for review"],
+              ].map(([title, label]) => (
+                <div key={title}>
+                  <p className="text-lg font-semibold text-leaf-300">
+                    {title}
                   </p>
                   <p className="mt-1 text-sm text-white/60">{label}</p>
                 </div>
@@ -128,7 +128,7 @@ export function LeadAgents() {
                         <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf-300 opacity-75" />
                         <span className="relative inline-flex size-1.5 rounded-full bg-leaf-400" />
                       </span>
-                      Monitoring · 1,240 companies watched
+                      Monitoring active targets
                     </p>
                   </div>
                 </div>
@@ -179,7 +179,7 @@ export function LeadAgents() {
               <div className="mt-5 flex items-center justify-between rounded-2xl bg-gradient-to-r from-leaf-500/20 to-violet-500/20 px-4 py-3">
                 <span className="flex items-center gap-2 text-[13px] font-medium text-white/90">
                   <TrendingUp className="size-4 text-leaf-300" />
-                  47 qualified leads added this week
+                  Qualified leads added this week
                 </span>
                 <ArrowRight className="size-4 text-white/60" />
               </div>

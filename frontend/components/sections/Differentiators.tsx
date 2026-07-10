@@ -16,7 +16,7 @@ const oldWay = [
 
 const scoutWay = [
   "A live engine that discovers companies as they start to fit",
-  "One URL in — AI builds the strategy for you",
+  "One URL in: AI builds the strategy for you",
   "Plain-English reasoning with linked evidence for every lead",
   "Outreach written from each lead's actual context",
   "Agents keep the pipeline warm forever",
@@ -28,7 +28,6 @@ export function Differentiators() {
       <div className="dot-grid absolute inset-0 opacity-50" />
       <Container className="relative">
         <SectionHeading
-          eyebrow="Why Scout"
           eyebrowTone="amber"
           title={
             <>
@@ -36,7 +35,7 @@ export function Differentiators() {
               <span className="serif-accent text-amber-600">An engine.</span>
             </>
           }
-          description="Apollo and ZoomInfo sell you yesterday's data. Scout hunts for tomorrow's customers — and shows its work."
+          description="Apollo and ZoomInfo sell you yesterday's data. Scout hunts for tomorrow's customers, showing its work."
         />
 
         <div className="mt-16 grid gap-5 lg:grid-cols-2">

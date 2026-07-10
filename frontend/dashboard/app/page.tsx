@@ -1,0 +1,152 @@
+import Link from "next/link";
+import { Plus } from "lucide-react";
+import {
+  activities,
+  agents,
+  contacts,
+  workspaceKpis,
+} from "@/lib/data";
+import { AgentCard } from "@/components/AgentCard";
+import { ActivityFeed } from "@/components/ActivityFeed";
+import {
+  Avatar,
+  Card,
+  FitBadge,
+  PageHeader,
+  StatusBadge,
+} from "@/components/ui";
+
+const kpis = [
+  { label: "Active agents", value: workspaceKpis.activeAgents },
+  { label: "Companies discovered", value: workspaceKpis.companiesDiscovered },
+  { label: "Decision makers found", value: workspaceKpis.decisionMakers },
+  { label: "Qualified contacts", value: workspaceKpis.qualifiedContacts },
+  { label: "Outreach drafts ready", value: workspaceKpis.draftsReady },
+  { label: "Replies received", value: workspaceKpis.replies },
+];
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ website?: string }>;
+}) {
+  const { website } = await searchParams;
+  const recentContacts = contacts.slice(0, 5);
+
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        title={
+          <>
+            Good morning, <span className="serif-accent">Maya</span>
+          </>
+        }
+        subtitle={
+          website
+            ? `Scout is setting up prospecting for ${website}. Here's what your agents are working on.`
+            : "Your agents kept working overnight. Here's what they found."
+        }
+        action={
+          <Link
+            href="/agents"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-leaf-600 px-5 text-[14px] font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] transition-colors outline-none hover:bg-leaf-700 focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-offset-2"
+          >
+            <Plus className="size-4" strokeWidth={2.2} />
+            New Agent
+          </Link>
+        }
+      />
+
+      {/* KPI cards */}
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {kpis.map((kpi) => (
+          <Card key={kpi.label} className="px-4 py-4">
+            <dt className="text-[12px] leading-snug text-mist">{kpi.label}</dt>
+            <dd className="mt-1.5 text-[24px] font-semibold tracking-tight text-ink">
+              {kpi.value.toLocaleString()}
+            </dd>
+          </Card>
+        ))}
+      </dl>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        {/* Left column */}
+        <div className="min-w-0 space-y-6">
+          <section aria-labelledby="running-agents">
+            <h2
+              id="running-agents"
+              className="mb-3 text-[15px] font-semibold text-ink"
+            >
+              Running Agents
+            </h2>
+            <div className="space-y-3">
+              {agents.map((agent) => (
+                <AgentCard key={agent.id} agent={agent} />
+              ))}
+            </div>
+          </section>
+
+          <section aria-labelledby="recent-contacts">
+            <div className="mb-3 flex items-baseline justify-between">
+              <h2
+                id="recent-contacts"
+                className="text-[15px] font-semibold text-ink"
+              >
+                Recent Qualified Contacts
+              </h2>
+              <Link
+                href="/contacts"
+                className="rounded text-[13px] font-medium text-leaf-700 outline-none hover:text-leaf-600 focus-visible:ring-2 focus-visible:ring-leaf-500"
+              >
+                View all
+              </Link>
+            </div>
+            <Card>
+              <ul className="divide-y divide-ink/6">
+                {recentContacts.map((c) => (
+                  <li
+                    key={c.id}
+                    className="flex items-center gap-3 px-4 py-3.5 sm:px-5"
+                  >
+                    <Avatar initials={c.initials} tint={c.tint} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14px] font-medium text-ink">
+                        {c.name}
+                      </p>
+                      <p className="truncate text-[12px] text-mist">
+                        {c.role} · {c.company}
+                      </p>
+                    </div>
+                    <div className="hidden sm:block">
+                      <FitBadge value={c.confidence} />
+                    </div>
+                    <StatusBadge status={c.status} />
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </section>
+        </div>
+
+        {/* Right column — live activity */}
+        <section aria-labelledby="activity-feed" className="min-w-0 lg:pt-0">
+          <Card className="p-5">
+            <div className="mb-5 flex items-center justify-between">
+              <h2
+                id="activity-feed"
+                className="text-[15px] font-semibold text-ink"
+              >
+                Activity
+              </h2>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-leaf-200 bg-leaf-50 px-2.5 py-0.5 text-[11px] font-medium text-leaf-700">
+                <span className="pulse-dot size-1.5 rounded-full bg-leaf-500" aria-hidden />
+                Live
+              </span>
+            </div>
+            <ActivityFeed items={activities} />
+          </Card>
+        </section>
+      </div>
+    </div>
+  );
+}

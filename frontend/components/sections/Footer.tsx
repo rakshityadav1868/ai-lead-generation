@@ -38,7 +38,7 @@ export function Footer() {
               <Logo dark />
               <p className="mt-5 max-w-xs text-[15px] leading-relaxed text-white/60">
                 The autonomous AI lead generation engine. Scout finds, qualifies,
-                and writes — you close.
+                and writes, you close.
               </p>
               <p className="mt-9 text-sm font-semibold text-white">
                 Get outbound insights in your inbox

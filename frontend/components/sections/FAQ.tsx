@@ -12,15 +12,15 @@ import { cn } from "@/lib/cn";
 const faqs = [
   {
     q: "How is Scout different from Apollo or ZoomInfo?",
-    a: "Apollo and ZoomInfo are databases — you search static records that were true at some point. Scout is an engine: it understands your specific business from your website, then continuously discovers companies as they start matching your ICP, qualifies them with transparent AI reasoning, and writes context-aware outreach. You get a living pipeline, not an export.",
+    a: "Apollo and ZoomInfo are databases: you search static records that were true at some point. Scout is an engine: it understands your specific business from your website, then continuously discovers companies as they start matching your ICP, qualifies them with transparent AI reasoning, and writes context-aware outreach. You get a living pipeline, not an export.",
   },
   {
     q: "What do I need to get started?",
-    a: "Just your company's website URL. Scout analyzes it to build your business profile — products, ICP, personas, competitors, technologies. You review the profile, answer a few campaign questions (industries, company size, countries, signals, decision-maker roles), and discovery starts immediately.",
+    a: "Just your company's website URL. Scout analyzes it to build your business profile, which includes products, ICP, personas, competitors, and technologies. You review the profile, answer a few campaign questions (industries, company size, countries, signals, decision-maker roles), and discovery starts immediately.",
   },
   {
     q: "Where does the data come from?",
-    a: "Scout discovers companies from LinkedIn, company websites, hiring boards, funding announcements, technology signals, and other public sources. Every data point — company property, title, or buying signal — includes a clickable evidence link to the exact source where it was found.",
+    a: "Scout discovers companies from LinkedIn, company websites, hiring boards, funding announcements, technology signals, and other public sources. Every data point (company property, title, or buying signal) includes a clickable evidence link to the exact source where it was found.",
   },
   {
     q: "How does AI qualification work? Can I trust it?",
@@ -28,7 +28,7 @@ const faqs = [
   },
   {
     q: "What exactly is a Lead Agent?",
-    a: "A Lead Agent is a continuous monitor you configure once and leave running. It watches the market for your ICP — new companies, funding rounds, key hires, tech adoption — and automatically discovers, enriches, and qualifies new leads, notifying you in your unified inbox.",
+    a: "A Lead Agent is a continuous monitor you configure once and leave running. It watches the market for your ICP (new companies, funding rounds, key hires, tech adoption) and automatically discovers, enriches, and qualifies new leads, notifying you in your unified inbox.",
   },
   {
     q: "Does Scout send emails for me?",
@@ -40,7 +40,7 @@ const faqs = [
   },
   {
     q: "Can I try it before paying?",
-    a: "Yes — every account starts with 50 free qualified leads, no credit card required. Most teams see their first qualified leads within minutes of connecting their website.",
+    a: "Yes, every account starts with 50 free qualified leads, no credit card required. Most teams see their first qualified leads within minutes of connecting their website.",
   },
 ];
 

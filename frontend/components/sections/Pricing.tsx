@@ -11,41 +11,15 @@ import { cn } from "@/lib/cn";
 
 const growthFeatures = [
   "Unlimited company discovery",
-  "1,000 qualified leads / month",
-  "3 autonomous Lead Agents",
+  "1 Linkedin Account",
+  "50 leads per day",
   "AI qualification with reasoning",
   "Personalized outreach drafts",
   "All buying-signal sources",
   "Evidence links on every data point",
-  "CRM & sequence integrations",
+  "1 campaign",
 ];
 
-const smallPlans = [
-  {
-    name: "Starter",
-    monthly: 49,
-    blurb: "For solo founders validating outbound for the first time.",
-    features: [
-      "200 qualified leads / month",
-      "1 campaign",
-      "AI qualification with reasoning",
-      "AI outreach drafts",
-      "Email support",
-    ],
-  },
-  {
-    name: "Scale",
-    monthly: 399,
-    blurb: "For teams running outbound across multiple markets and segments.",
-    features: [
-      "Unlimited qualified leads",
-      "Unlimited Lead Agents",
-      "Multi-workspace & team roles",
-      "API access & webhooks",
-      "Dedicated success manager",
-    ],
-  },
-];
 
 function Price({
   value,
@@ -139,21 +113,19 @@ export function Pricing() {
               <div className="flex items-center gap-2.5">
                 <Sparkles className="size-5 text-violet-200" />
                 <h3 className="text-2xl font-semibold tracking-tight">Growth</h3>
-                <span className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold tracking-wide uppercase">
-                  Most popular
-                </span>
+                
               </div>
               <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-white/70">
-                The full autonomous engine — discovery, people, qualification,
+                The full autonomous engine covering discovery, people, qualification,
                 and outreach for a growing GTM team.
               </p>
               <Price
-                value={price(149) + (addon ? 20 : 0)}
+                value={price(29) + (addon ? 20 : 0)}
                 className="mt-10"
               />
               {annual && (
                 <p className="mt-2 text-[13px] text-white/60">
-                  Billed annually · ${(price(149) + (addon ? 20 : 0)) * 12}/year
+                  Billed annually · ${(price(29) + (addon ? 20 : 0)) * 12}/year
                 </p>
               )}
               <motion.a
@@ -178,78 +150,13 @@ export function Pricing() {
               </ul>
 
               {/* Add-on toggle row */}
-              <div className="mt-7 flex items-center gap-4 rounded-2xl bg-paper px-5 py-4">
-                <button
-                  onClick={() => setAddon((v) => !v)}
-                  aria-pressed={addon}
-                  className={cn(
-                    "flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full p-1 transition-colors",
-                    addon ? "bg-violet-500" : "bg-ink/15"
-                  )}
-                >
-                  <motion.span
-                    className="size-5 rounded-full bg-white shadow"
-                    animate={{ x: addon ? 20 : 0 }}
-                    transition={{ duration: 0.3, ease: EASE }}
-                  />
-                </button>
-                <div>
-                  <p className="text-sm font-semibold text-ink">
-                    Managed sending domain +$20/mo
-                  </p>
-                  <p className="text-[13px] text-mist">
-                    Warmed inboxes and deliverability handled for you.
-                  </p>
-                </div>
-              </div>
+              
             </div>
           </div>
         </motion.div>
 
-        {/* Starter & Scale */}
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
-          {smallPlans.map((plan, i) => (
-            <motion.div
-              key={plan.name}
-              className="flex flex-col rounded-[32px] border border-ink/6 bg-white p-8 shadow-soft sm:p-9"
-              initial={{ opacity: 0, y: 28 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={viewportOnce}
-              transition={{ duration: 0.7, ease: EASE, delay: i * 0.1 }}
-            >
-              <h3 className="text-xl font-semibold tracking-tight text-ink">
-                {plan.name}
-              </h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-mist">
-                {plan.blurb}
-              </p>
-              <Price value={price(plan.monthly)} className="mt-7 text-ink" />
-              <ul className="mt-7 space-y-3">
-                {plan.features.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5 text-sm text-ink-soft">
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-leaf-600" />
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <a
-                href="#"
-                className="mt-8 inline-flex items-center justify-center rounded-full border border-ink/10 bg-cream px-7 py-3.5 text-sm font-semibold text-ink transition-colors hover:bg-paper"
-              >
-                Start Finding Leads
-              </a>
-            </motion.div>
-          ))}
-        </div>
 
-        <Reveal delay={2} className="mt-10 text-center">
-          <p className="text-sm text-mist">
-            Need SSO, custom data residency, or 10+ seats?{" "}
-            <a href="#" className="font-semibold text-violet-600 hover:text-violet-800">
-              Talk to us about Enterprise →
-            </a>
-          </p>
-        </Reveal>
+        
       </Container>
     </section>
   );

@@ -74,16 +74,16 @@ type FeedRow = Company & { id: number };
 
 export function HeroDashboard() {
   const [rows, setRows] = useState<FeedRow[]>(
-    COMPANIES.slice(0, 4).map((c, i) => ({ ...c, id: i }))
+    COMPANIES.slice(0, 5).map((c, i) => ({ ...c, id: i }))
   );
 
   useEffect(() => {
-    let i = 4;
+    let i = 5;
     const id = setInterval(() => {
       setRows((prev) => {
         const next = [
           { ...COMPANIES[i % COMPANIES.length], id: i },
-          ...prev.slice(0, 3),
+          ...prev.slice(0, 4),
         ];
         i += 1;
         return next;
@@ -93,9 +93,9 @@ export function HeroDashboard() {
   }, []);
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-white/50 bg-white/80 shadow-float ring-1 ring-ink/5 backdrop-blur-xl">
+    <div className="flex flex-col h-[500px] sm:h-[580px] overflow-hidden rounded-3xl border border-white/50 bg-white/80 shadow-float ring-1 ring-ink/5 backdrop-blur-xl">
       {/* Window chrome */}
-      <div className="flex items-center gap-3 border-b border-ink/6 bg-white/70 px-5 py-3">
+      <div className="flex items-center gap-3 border-b border-ink/6 bg-white/70 px-5 py-3 shrink-0">
         <div className="flex gap-1.5">
           <span className="size-2.5 rounded-full bg-[#f76f5e]" />
           <span className="size-2.5 rounded-full bg-[#f5bd4f]" />
@@ -110,7 +110,7 @@ export function HeroDashboard() {
         </div>
       </div>
 
-      <div className="flex bg-gradient-to-b from-white/60 to-paper/80 text-left">
+      <div className="flex flex-1 min-h-0 bg-gradient-to-b from-white/60 to-paper/80 text-left">
         {/* Sidebar */}
         <aside className="hidden w-48 shrink-0 flex-col border-r border-ink/6 p-4 sm:flex">
           <div className="mb-5 flex items-center gap-2 px-1">
@@ -237,7 +237,7 @@ export function HeroDashboard() {
               AI Outreach draft
             </div>
             <p className="mt-2.5 text-[12px] leading-relaxed text-ink-soft">
-              Hi Maya — saw Northwind just raised its Series A and is scaling
+              Hi Maya, saw Northwind just raised its Series A and is scaling
               the platform team. Most teams at that stage hit the same wall
               with manual prospecting…
             </p>
