@@ -16,17 +16,23 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-const nav = [
-  { href: "/", label: "Dashboard", icon: LayoutGrid },
-  { href: "/agents", label: "Agents", icon: Bot },
-  { href: "/contacts", label: "Contacts", icon: Users },
-  { href: "/inbox", label: "Inbox", icon: Inbox, badge: 1 },
-  { href: "/analytics", label: "Analytics", icon: ChartNoAxesColumn },
-  { href: "/settings", label: "Settings", icon: Settings },
-];
-
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+function NavLinks({
+  onNavigate,
+  unreadCount = 1,
+}: {
+  onNavigate?: () => void;
+  unreadCount?: number;
+}) {
   const pathname = usePathname();
+  const nav = [
+    { href: "/", label: "Dashboard", icon: LayoutGrid },
+    { href: "/agents", label: "Agents", icon: Bot },
+    { href: "/contacts", label: "Contacts", icon: Users },
+    { href: "/inbox", label: "Inbox", icon: Inbox, badge: unreadCount },
+    { href: "/analytics", label: "Analytics", icon: ChartNoAxesColumn },
+    { href: "/settings", label: "Settings", icon: Settings },
+  ];
+
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
       {nav.map(({ href, label, icon: Icon, badge }) => {
@@ -75,7 +81,11 @@ function Brand() {
   );
 }
 
-function AgentPulse() {
+function AgentPulse({ pulse }: { pulse?: { signalsCount: number; regionsText: string } }) {
+  const text = pulse
+    ? `Monitoring ${pulse.signalsCount} buying signal${pulse.signalsCount === 1 ? "" : "s"} across ${pulse.regionsText}`
+    : "Monitoring 6 buying signals across EU + US";
+
   return (
     <div className="rounded-xl border border-leaf-200/70 bg-leaf-50 p-3.5">
       <p className="flex items-center gap-2 text-[13px] font-semibold text-leaf-700">
@@ -83,13 +93,19 @@ function AgentPulse() {
         Agents active
       </p>
       <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
-        Monitoring 6 buying signals across EU + US
+        {text}
       </p>
     </div>
   );
 }
 
-export function Sidebar() {
+export function Sidebar({
+  pulse,
+  unreadCount = 1,
+}: {
+  pulse?: { signalsCount: number; regionsText: string };
+  unreadCount?: number;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -100,9 +116,9 @@ export function Sidebar() {
           <Brand />
         </div>
         <div className="mt-8 flex-1">
-          <NavLinks />
+          <NavLinks unreadCount={unreadCount} />
         </div>
-        <AgentPulse />
+        <AgentPulse pulse={pulse} />
       </aside>
 
       {/* Mobile top bar */}
@@ -129,9 +145,9 @@ export function Sidebar() {
             className="absolute inset-0 bg-ink/20"
           />
           <div className="absolute inset-x-0 top-14 border-b border-ink/8 bg-cream p-4 shadow-lift">
-            <NavLinks onNavigate={() => setOpen(false)} />
+            <NavLinks onNavigate={() => setOpen(false)} unreadCount={unreadCount} />
             <div className="mt-4">
-              <AgentPulse />
+              <AgentPulse pulse={pulse} />
             </div>
           </div>
         </div>

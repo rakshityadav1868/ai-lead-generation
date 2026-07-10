@@ -1,11 +1,12 @@
 import { Plus } from "lucide-react";
-import { agents } from "@/lib/data";
+import { getAgents } from "@/lib/api/agents";
 import { AgentCard } from "@/components/AgentCard";
 import { PageHeader } from "@/components/ui";
 
 export const metadata = { title: "Agents — Scout" };
 
-export default function AgentsPage() {
+export default async function AgentsPage() {
+  const agents = await getAgents();
   return (
     <div className="space-y-8">
       <PageHeader
