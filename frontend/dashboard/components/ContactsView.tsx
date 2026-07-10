@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Linkedin, Mail } from "lucide-react";
-import { agentById, contacts, type ContactStatus, type Contact } from "@/lib/data";
+import { agentById, contacts, type ContactStatus, type Contact, type Agent } from "@/lib/data";
 import { Avatar, Card, FitBadge, StatusBadge } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
@@ -15,10 +15,21 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number];
 
-export function ContactsView({ initialContacts }: { initialContacts?: Contact[] }) {
+export function ContactsView({
+  initialContacts,
+  initialAgents,
+}: {
+  initialContacts?: Contact[];
+  initialAgents?: Agent[];
+}) {
   const [filter, setFilter] = useState<Filter>("All");
 
   const listContacts = initialContacts || contacts;
+  const listAgents = initialAgents || [];
+
+  const getAgentById = (id: string) => {
+    return listAgents.find((a) => a.id === id) || agentById(id);
+  };
 
   const list =
     filter === "All"
@@ -83,7 +94,7 @@ export function ContactsView({ initialContacts }: { initialContacts?: Contact[] 
                     </div>
                     <p className="mt-0.5 text-[13px] text-mist">
                       {c.role} · {c.company} · via{" "}
-                      {agentById(c.agentId)?.name ?? "—"}
+                      {getAgentById(c.agentId)?.name ?? "—"}
                     </p>
                     <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
                       {c.why}

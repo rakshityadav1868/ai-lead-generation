@@ -4,7 +4,8 @@ import {
   getDashboardKpis,
   getRunningAgents,
   getRecentQualifiedContacts,
-  getRecentActivities
+  getRecentActivities,
+  getWorkspaceSettings,
 } from "@/lib/api/dashboard";
 import { AgentCard } from "@/components/AgentCard";
 import { ActivityFeed } from "@/components/ActivityFeed";
@@ -28,6 +29,7 @@ export default async function DashboardPage({
   const runningAgents = await getRunningAgents();
   const recentContacts = await getRecentQualifiedContacts();
   const activities = await getRecentActivities();
+  const settings = await getWorkspaceSettings();
 
   const kpis = [
     { label: "Active agents", value: workspaceKpis.activeAgents },
@@ -43,7 +45,7 @@ export default async function DashboardPage({
       <PageHeader
         title={
           <>
-            Good morning, <span className="serif-accent">Maya</span>
+            Good morning, <span className="serif-accent">{settings.userName.split(" ")[0]}</span>
           </>
         }
         subtitle={

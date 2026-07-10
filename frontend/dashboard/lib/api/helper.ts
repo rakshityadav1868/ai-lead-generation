@@ -98,7 +98,7 @@ export async function getTracerootAgent(): Promise<Agent> {
       competitors: ["OpenTelemetry", "LangSmith", "Arize Phoenix"],
       qualificationRules: searchPlan.qualification_rules || "Must be software developer or SaaS in target sizes, using AI/observability.",
       schedule: "Continuous",
-      linkedinAccount: "maya@traceroot.ai",
+      linkedinAccount: "founder@traceroot.ai",
       llmProvider: "Claude (Anthropic)",
     }
   };
@@ -296,14 +296,6 @@ export async function processGtmData() {
         if (companyStatus === "Qualified") {
           if (isBestContact) {
             status = "Draft Ready";
-            // Mock dynamic distribution of states to populate Inbox and Analytics pages
-            if ((index + pIndex) % 7 === 0) {
-              status = "Replied";
-            } else if ((index + pIndex) % 11 === 0) {
-              status = "Meeting Booked";
-            } else if ((index + pIndex) % 3 === 0) {
-              status = "Contacted";
-            }
           } else {
             status = "Qualified";
           }
@@ -358,50 +350,7 @@ Alex`;
             why: lead.explanation?.why_person_selected || "Highest ranking technical buyer matching targeting filters."
           });
 
-          // 4. Map Conversations for Replied or Meeting Booked contacts
-          if (status === "Replied") {
-            conversationsList.push({
-              id: `conv_${contactId}`,
-              contactId,
-              channel: "Email",
-              preview: "Interesting timing — can you do Thursday?",
-              time: "2 min ago",
-              unread: true,
-              messages: [
-                {
-                  from: "scout",
-                  text: emailBody,
-                  time: "Yesterday, 16:02",
-                },
-                {
-                  from: "them",
-                  text: "Interesting timing — can you do Thursday?",
-                  time: "2 min ago",
-                },
-              ],
-            });
-          } else if (status === "Meeting Booked") {
-            conversationsList.push({
-              id: `conv_${contactId}`,
-              contactId,
-              channel: "LinkedIn",
-              preview: "Booked a slot for Tuesday, thanks!",
-              time: "Yesterday",
-              unread: false,
-              messages: [
-                {
-                  from: "scout",
-                  text: linkedinMessage,
-                  time: "2 days ago",
-                },
-                {
-                  from: "them",
-                  text: "Booked a slot for Tuesday, thanks!",
-                  time: "Yesterday",
-                },
-              ],
-            });
-          }
+          // Conversations list remains empty as no outreach has been sent yet
         }
       });
     }

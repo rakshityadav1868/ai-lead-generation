@@ -46,8 +46,8 @@ export async function getWorkspaceSettings() {
   
   return {
     workspaceName: profile.name || "Scout HQ",
-    userName: "Maya Chen",
-    email: "maya@traceroot.ai",
+    userName: "Founder",
+    email: "founder@traceroot.ai",
     website: profile.website_url || "https://traceroot.ai/",
     llmProvider: "claude",
     tone: "Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords."
