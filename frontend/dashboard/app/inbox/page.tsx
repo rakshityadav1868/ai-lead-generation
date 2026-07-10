@@ -3,6 +3,8 @@ import { getContacts } from "@/lib/api/contacts";
 import { InboxView } from "@/components/InboxView";
 import { PageHeader } from "@/components/ui";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "Inbox — Scout" };
 
 export default async function InboxPage() {

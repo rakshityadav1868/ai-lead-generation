@@ -3,6 +3,8 @@ import { getAgents } from "@/lib/api/agents";
 import { AgentCard } from "@/components/AgentCard";
 import { PageHeader } from "@/components/ui";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "Agents — Scout" };
 
 export default async function AgentsPage() {

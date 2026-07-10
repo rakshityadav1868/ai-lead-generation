@@ -18,6 +18,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
 const (
@@ -113,6 +114,31 @@ func main() {
 	}
 	if err := os.WriteFile(*outputPath, out, 0644); err != nil {
 		fatal("failed to write plan to %s: %v", *outputPath, err)
+	}
+
+	// ── Persist to PostgreSQL (single source of truth) ────────────────────────
+	persistCtx, cancelPersist := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancelPersist()
+	attempted, err := store.WithStore(persistCtx, func(st *store.Store) error {
+		profileID, err := st.LatestBusinessProfileID(persistCtx)
+		if err != nil {
+			return err
+		}
+		campaignID, err := st.UpsertCampaign(persistCtx, cfg, profileID)
+		if err != nil {
+			return err
+		}
+		planID, err := st.SaveLeadSearchPlan(persistCtx, campaignID, plan)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%sPersisted plan to database (campaign %s, plan %s)%s\n", colorDim, campaignID, planID, colorReset)
+		return nil
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%swarning: failed to persist plan to database: %v%s\n", colorYellow, err, colorReset)
+	} else if !attempted {
+		fmt.Printf("%sDATABASE_URL not set — plan saved to JSON only%s\n", colorDim, colorReset)
 	}
 
 	printSummary(plan, metrics, *outputPath)

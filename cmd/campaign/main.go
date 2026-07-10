@@ -2,15 +2,18 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
 // ANSI color escape codes for high quality CLI presentation
@@ -56,6 +59,7 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Printf("Saved default campaign config to %s\n", *outputPath)
+		persistCampaign(&cfg)
 		return
 	}
 
@@ -90,7 +94,33 @@ func main() {
 		os.Exit(1)
 	}
 
+	persistCampaign(&cfg)
 	printSummary(&cfg, *outputPath)
+}
+
+// persistCampaign writes the campaign into PostgreSQL (the single source of
+// truth); the JSON file remains a debug/export artifact.
+func persistCampaign(cfg *campaign.CampaignConfig) {
+	store.LoadDotEnv(".env")
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	attempted, err := store.WithStore(ctx, func(st *store.Store) error {
+		profileID, err := st.LatestBusinessProfileID(ctx)
+		if err != nil {
+			return err
+		}
+		id, err := st.UpsertCampaign(ctx, cfg, profileID)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%sCampaign persisted to database (%s)%s\n", colorDim, id, colorReset)
+		return nil
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%swarning: failed to persist campaign to database: %v%s\n", colorYellow, err, colorReset)
+	} else if !attempted {
+		fmt.Printf("%sDATABASE_URL not set — campaign saved to JSON only%s\n", colorDim, colorReset)
+	}
 }
 
 func printHeader() {

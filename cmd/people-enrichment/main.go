@@ -27,6 +27,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/people"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
 func main() {
@@ -47,6 +48,7 @@ func main() {
 		firefoxProfileFlag = flag.String("firefox-profile", "", "Firefox profile directory")
 		headlessFlag       = flag.Bool("headless", false, "Run browser headless")
 		scrapeLinkedInFlag = flag.Bool("scrape-linkedin", false, "Enable browser-based LinkedIn company people scraping")
+		campaignFlag       = flag.String("campaign", "campaign-config.json", "Path to CampaignConfig JSON (resolves the campaign for database persistence)")
 	)
 	flag.Parse()
 
@@ -136,6 +138,30 @@ func main() {
 	if err := people.Save(*outputFlag, result); err != nil {
 		logger.Error("failed to save people-results", "error", err)
 		os.Exit(1)
+	}
+
+	// --- Persist to PostgreSQL (single source of truth) ---
+	persistCtx, cancelPersist := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancelPersist()
+	attempted, err := store.WithStore(persistCtx, func(st *store.Store) error {
+		campaignID, err := st.EnsureCampaignFromFile(persistCtx, *campaignFlag)
+		if err != nil {
+			return err
+		}
+		n, err := st.SavePeopleResult(persistCtx, campaignID, result)
+		if err != nil {
+			return err
+		}
+		if err := st.RefreshAgentStats(persistCtx, campaignID, ""); err != nil {
+			return err
+		}
+		logger.Info("people_persisted_to_database", "campaign", campaignID, "people", n)
+		return nil
+	})
+	if err != nil {
+		logger.Error("failed to persist people results to database", "error", err)
+	} else if !attempted {
+		logger.Warn("DATABASE_URL not set — people results saved to JSON only")
 	}
 
 	m := result.Metrics
