@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Inter, Instrument_Serif, Instrument_Sans } from "next/font/google";
 import { Sidebar } from "@/components/Sidebar";
+import { getSidebarPulse } from "@/lib/api/dashboard";
+import { getConversations } from "@/lib/api/inbox";
 import "./globals.css";
 
 const inter = Inter({
@@ -27,9 +29,13 @@ export const metadata: Metadata = {
     "Supervise your autonomous AI sales agents: discovery, qualification, and outreach in one calm workspace.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const pulse = await getSidebarPulse();
+  const conversations = await getConversations();
+  const unreadCount = conversations.filter((c) => c.unread).length;
+
   return (
     <html
       lang="en"
@@ -37,7 +43,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body suppressHydrationWarning>
-        <Sidebar />
+        <Sidebar pulse={pulse} unreadCount={unreadCount} />
         <main className="min-h-screen px-4 pt-20 pb-16 sm:px-6 lg:ml-60 lg:px-10 lg:pt-10">
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>

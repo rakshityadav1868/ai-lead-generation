@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { agents, analytics, workspaceKpis } from "@/lib/data";
+import { getAgents } from "@/lib/api/agents";
+import { getDashboardKpis } from "@/lib/api/dashboard";
+import { getAnalyticsData } from "@/lib/api/analytics";
 import { Card, PageHeader } from "@/components/ui";
 
 export const metadata = { title: "Analytics — Scout" };
@@ -35,7 +37,11 @@ function BarList({
   );
 }
 
-export default function AnalyticsPage() {
+export default async function AnalyticsPage() {
+  const agents = await getAgents();
+  const workspaceKpis = await getDashboardKpis();
+  const analytics = await getAnalyticsData();
+
   const rates = [
     {
       label: "Qualification rate",

@@ -1,3 +1,4 @@
+import { getWorkspaceSettings } from "@/lib/api/dashboard";
 import { Linkedin, Mail } from "lucide-react";
 import { Card, PageHeader } from "@/components/ui";
 
@@ -29,7 +30,8 @@ function Field({
   );
 }
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  const settings = await getWorkspaceSettings();
   return (
     <div className="space-y-8">
       <PageHeader
@@ -43,10 +45,10 @@ export default function SettingsPage() {
             Workspace
           </h2>
           <Card className="divide-y divide-ink/6">
-            <Field id="ws-name" label="Workspace name" defaultValue="Scout HQ" />
-            <Field id="ws-user" label="Your name" defaultValue="Maya Chen" />
-            <Field id="ws-email" label="Email" type="email" defaultValue="maya@scout.ai" />
-            <Field id="ws-website" label="Company website" defaultValue="https://scout.ai" />
+            <Field id="ws-name" label="Workspace name" defaultValue={settings.workspaceName} />
+            <Field id="ws-user" label="Your name" defaultValue={settings.userName} />
+            <Field id="ws-email" label="Email" type="email" defaultValue={settings.email} />
+            <Field id="ws-website" label="Company website" defaultValue={settings.website} />
           </Card>
         </section>
 
@@ -60,7 +62,7 @@ export default function SettingsPage() {
                 <Mail className="size-4" />
               </span>
               <div className="flex-1">
-                <p className="text-[13px] font-medium text-ink">Email — maya@scout.ai</p>
+                <p className="text-[13px] font-medium text-ink">Email — {settings.email}</p>
                 <p className="text-[12px] text-leaf-700">Connected · sending healthy</p>
               </div>
               <button
@@ -75,7 +77,7 @@ export default function SettingsPage() {
                 <Linkedin className="size-4" />
               </span>
               <div className="flex-1">
-                <p className="text-[13px] font-medium text-ink">LinkedIn — maya@scout.ai</p>
+                <p className="text-[13px] font-medium text-ink">LinkedIn — {settings.email}</p>
                 <p className="text-[12px] text-amber-600">Session expired · outreach paused</p>
               </div>
               <button
@@ -99,7 +101,7 @@ export default function SettingsPage() {
               </label>
               <select
                 id="ai-provider"
-                defaultValue="claude"
+                defaultValue={settings.llmProvider}
                 className="min-h-11 w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
               >
                 <option value="claude">Claude (Anthropic)</option>
@@ -114,7 +116,7 @@ export default function SettingsPage() {
               <textarea
                 id="ai-tone"
                 rows={2}
-                defaultValue="Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords."
+                defaultValue={settings.tone}
                 className="w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 py-2.5 text-[13px] leading-relaxed text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
               />
             </div>

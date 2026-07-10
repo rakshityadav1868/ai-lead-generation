@@ -24,6 +24,9 @@ import {
   contactById,
   drafts,
   type Company,
+  type Contact,
+  type Draft,
+  type Activity,
 } from "@/lib/data";
 import { ActivityFeed } from "@/components/ActivityFeed";
 import {
@@ -45,18 +48,35 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number];
 
-export function AgentWorkspace({ agent }: { agent: Agent }) {
+export function AgentWorkspace({
+  agent,
+  initialCompanies,
+  initialContacts,
+  initialDrafts,
+  initialActivities,
+}: {
+  agent: Agent;
+  initialCompanies?: Company[];
+  initialContacts?: Contact[];
+  initialDrafts?: Draft[];
+  initialActivities?: Activity[];
+}) {
   const [tab, setTab] = useState<Tab>("Overview");
   const reduceMotion = useReducedMotion();
   const running = agent.status === "Running";
 
-  const agentCompanies = companies.filter((c) => c.agentId === agent.id);
-  const agentContacts = contacts.filter((c) => c.agentId === agent.id);
-  const agentDrafts = drafts.filter((d) => {
-    const c = contactById(d.contactId);
+  const listContacts = initialContacts || contacts;
+  const getContactById = (id: string) => {
+    return listContacts.find((c) => c.id === id);
+  };
+
+  const agentCompanies = initialCompanies || companies.filter((c) => c.agentId === agent.id);
+  const agentContacts = initialContacts || contacts.filter((c) => c.agentId === agent.id);
+  const agentDrafts = initialDrafts || drafts.filter((d) => {
+    const c = getContactById(d.contactId);
     return c?.agentId === agent.id;
   });
-  const agentActivities = activities.filter((a) => a.agentId === agent.id);
+  const agentActivities = initialActivities || activities.filter((a) => a.agentId === agent.id);
 
   return (
     <div className="space-y-6">
@@ -140,9 +160,9 @@ export function AgentWorkspace({ agent }: { agent: Agent }) {
           transition={{ duration: 0.25 }}
         >
           {tab === "Overview" && <Overview agent={agent} drafts={agentDrafts.length} />}
-          {tab === "Discovery" && <Discovery companies={agentCompanies} />}
+          {tab === "Discovery" && <Discovery companies={agentCompanies} initialContacts={agentContacts} />}
           {tab === "Contacts" && <Contacts list={agentContacts} />}
-          {tab === "Queue" && <Queue agentId={agent.id} />}
+          {tab === "Queue" && <Queue agentId={agent.id} initialDrafts={agentDrafts} initialContacts={agentContacts} />}
           {tab === "Activity" && (
             <Card className="max-w-2xl p-6">
               <ActivityFeed items={agentActivities} />
@@ -324,7 +344,18 @@ function Overview({ agent, drafts: draftCount }: { agent: Agent; drafts: number 
 
 /* ---------- Discovery ---------- */
 
-function Discovery({ companies: list }: { companies: Company[] }) {
+function Discovery({
+  companies: list,
+  initialContacts,
+}: {
+  companies: Company[];
+  initialContacts?: Contact[];
+}) {
+  const listContacts = initialContacts || contacts;
+  const getContactById = (id: string) => {
+    return listContacts.find((c) => c.id === id);
+  };
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = list.find((c) => c.id === selectedId) ?? null;
 
@@ -444,7 +475,7 @@ function Discovery({ companies: list }: { companies: Company[] }) {
               <ProfileSection title="Decision makers">
                 <ul className="space-y-2">
                   {selected.profile.decisionMakerIds.map((id) => {
-                    const person = contactById(id);
+                    const person = getContactById(id);
                     if (!person) return null;
                     return (
                       <li key={id} className="flex items-center gap-3">
@@ -546,9 +577,24 @@ function Contacts({ list }: { list: typeof contacts }) {
 
 /* ---------- Queue ---------- */
 
-function Queue({ agentId }: { agentId: string }) {
+function Queue({
+  agentId,
+  initialDrafts,
+  initialContacts,
+}: {
+  agentId: string;
+  initialDrafts?: Draft[];
+  initialContacts?: Contact[];
+}) {
   const [decided, setDecided] = useState<Record<string, "approved" | "regenerating">>({});
-  const list = drafts.filter((d) => contactById(d.contactId)?.agentId === agentId);
+  const listDrafts = initialDrafts || drafts;
+  const listContacts = initialContacts || contacts;
+
+  const getContactById = (id: string) => {
+    return listContacts.find((c) => c.id === id);
+  };
+
+  const list = listDrafts.filter((d) => getContactById(d.contactId)?.agentId === agentId);
 
   if (list.length === 0)
     return (
@@ -560,7 +606,8 @@ function Queue({ agentId }: { agentId: string }) {
   return (
     <div className="max-w-3xl space-y-4">
       {list.map((d) => {
-        const person = contactById(d.contactId)!;
+        const person = getContactById(d.contactId);
+        if (!person) return null;
         const state = decided[d.id];
         return (
           <Card key={d.id} className="overflow-hidden">

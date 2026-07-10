@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import {
-  activities,
-  agents,
-  contacts,
-  workspaceKpis,
-} from "@/lib/data";
+  getDashboardKpis,
+  getRunningAgents,
+  getRecentQualifiedContacts,
+  getRecentActivities
+} from "@/lib/api/dashboard";
 import { AgentCard } from "@/components/AgentCard";
 import { ActivityFeed } from "@/components/ActivityFeed";
 import {
@@ -16,22 +16,27 @@ import {
   StatusBadge,
 } from "@/components/ui";
 
-const kpis = [
-  { label: "Active agents", value: workspaceKpis.activeAgents },
-  { label: "Companies discovered", value: workspaceKpis.companiesDiscovered },
-  { label: "Decision makers found", value: workspaceKpis.decisionMakers },
-  { label: "Qualified contacts", value: workspaceKpis.qualifiedContacts },
-  { label: "Outreach drafts ready", value: workspaceKpis.draftsReady },
-  { label: "Replies received", value: workspaceKpis.replies },
-];
-
 export default async function DashboardPage({
   searchParams,
 }: {
   searchParams: Promise<{ website?: string }>;
 }) {
   const { website } = await searchParams;
-  const recentContacts = contacts.slice(0, 5);
+  
+  // Fetch dynamic data from API layer
+  const workspaceKpis = await getDashboardKpis();
+  const runningAgents = await getRunningAgents();
+  const recentContacts = await getRecentQualifiedContacts();
+  const activities = await getRecentActivities();
+
+  const kpis = [
+    { label: "Active agents", value: workspaceKpis.activeAgents },
+    { label: "Companies discovered", value: workspaceKpis.companiesDiscovered },
+    { label: "Decision makers found", value: workspaceKpis.decisionMakers },
+    { label: "Qualified contacts", value: workspaceKpis.qualifiedContacts },
+    { label: "Outreach drafts ready", value: workspaceKpis.draftsReady },
+    { label: "Replies received", value: workspaceKpis.replies },
+  ];
 
   return (
     <div className="space-y-8">
@@ -80,7 +85,7 @@ export default async function DashboardPage({
               Running Agents
             </h2>
             <div className="space-y-3">
-              {agents.map((agent) => (
+              {runningAgents.map((agent) => (
                 <AgentCard key={agent.id} agent={agent} />
               ))}
             </div>

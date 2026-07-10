@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Linkedin, Mail } from "lucide-react";
-import { agentById, contacts, type ContactStatus } from "@/lib/data";
+import { agentById, contacts, type ContactStatus, type Contact } from "@/lib/data";
 import { Avatar, Card, FitBadge, StatusBadge } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
@@ -15,13 +15,15 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number];
 
-export function ContactsView() {
+export function ContactsView({ initialContacts }: { initialContacts?: Contact[] }) {
   const [filter, setFilter] = useState<Filter>("All");
+
+  const listContacts = initialContacts || contacts;
 
   const list =
     filter === "All"
-      ? contacts
-      : contacts.filter((c) => c.status === (filter as ContactStatus));
+      ? listContacts
+      : listContacts.filter((c) => c.status === (filter as ContactStatus));
 
   return (
     <div className="space-y-5">
@@ -33,8 +35,8 @@ export function ContactsView() {
         {FILTERS.map((f) => {
           const count =
             f === "All"
-              ? contacts.length
-              : contacts.filter((c) => c.status === f).length;
+              ? listContacts.length
+              : listContacts.filter((c) => c.status === f).length;
           return (
             <button
               key={f}
