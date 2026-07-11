@@ -20,6 +20,9 @@ export function Navbar() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
+  const dashboardUrl =
+    process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost:3001";
+
   useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 20);
@@ -59,10 +62,10 @@ export function Navbar() {
         </ul>
 
         <div className="hidden items-center gap-1.5 md:flex">
-          <Button variant="ghost" href="#">
+          <Button variant="ghost" href={dashboardUrl}>
             Sign in
           </Button>
-          <Button variant="dark" href="#pricing">
+          <Button variant="dark" href={dashboardUrl}>
             Get Started
           </Button>
         </div>
@@ -99,7 +102,7 @@ export function Navbar() {
               ))}
             </ul>
             <div className="mt-2 border-t border-ink/5 pt-3">
-              <Button variant="dark" href="#pricing" className="w-full">
+              <Button variant="dark" href={dashboardUrl} className="w-full">
                 Start Finding Leads
               </Button>
             </div>

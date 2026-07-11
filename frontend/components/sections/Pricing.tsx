@@ -54,6 +54,9 @@ export function Pricing() {
   const [addon, setAddon] = useState(false);
   const price = (m: number) => (annual ? Math.round(m * 0.8) : m);
 
+  const dashboardUrl =
+    process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost:3001";
+
   return (
     <section id="pricing" className="bg-paper py-28">
       <Container>
@@ -129,7 +132,7 @@ export function Pricing() {
                 </p>
               )}
               <motion.a
-                href="#"
+                href={dashboardUrl}
                 whileTap={{ scale: 0.98 }}
                 className="mt-auto inline-flex w-full items-center justify-center rounded-full bg-white px-8 py-4 pt-10 text-[15px] font-semibold text-violet-800 shadow-lift transition-colors hover:bg-violet-50 sm:pt-4 lg:w-auto lg:self-start"
               >

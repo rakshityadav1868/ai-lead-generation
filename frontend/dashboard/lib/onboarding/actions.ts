@@ -1,0 +1,797 @@
+"use server";
+
+// Onboarding server actions — every step reads/writes PostgreSQL and starts
+// backend jobs on the Go pipeline server. The UI never owns data.
+
+import fs from "fs";
+import path from "path";
+import { getSql } from "@/lib/db/client";
+import { getOnboardingContext, setOnboardingStep, type Step } from "./state";
+
+const GO_API_URL = process.env.GO_API_URL ?? "http://localhost:8090";
+
+type JobStart = { job_id?: string; error?: string };
+
+async function startGoJob(path: string, body: unknown): Promise<JobStart> {
+  try {
+    const res = await fetch(`${GO_API_URL}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+    const data = (await res.json()) as JobStart;
+    if (!res.ok) {
+      return { error: data.error ?? `backend returned ${res.status}` };
+    }
+    return data;
+  } catch {
+    return {
+      error:
+        "The pipeline backend is not reachable. Start it with `go run ./cmd/server` in the project root.",
+    };
+  }
+}
+
+// ─── Step 1 — Business understanding ─────────────────────────────────────────
+
+export async function startBusinessAnalysis(websiteUrl: string): Promise<JobStart> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { error: "Not signed in." };
+  return startGoJob("/v1/business/analyze", {
+    user_id: ctx.dbUserId,
+    email: ctx.user.email,
+    name: ctx.user.name,
+    website_url: websiteUrl,
+  });
+}
+
+export type BusinessProfileDraft = {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  website_url: string;
+  industry: string;
+  value_proposition: string;
+  features: string[];
+  competitors: string[];
+  pain_points: string[];
+  target_industries: string[];
+  target_company_sizes: string[];
+  keywords: string[];
+  pricing: string[];
+  social_proof: string[];
+};
+
+export async function getBusinessProfileDraft(
+  profileId: string
+): Promise<BusinessProfileDraft | null> {
+  const sql = getSql();
+  const [row] = await sql<
+    {
+      id: string;
+      name: string;
+      tagline: string | null;
+      description: string | null;
+      website_url: string;
+      industry: string | null;
+      features: unknown[];
+      pricing: unknown[];
+      target_customers: unknown[];
+      competitors: string[];
+      pain_points: string[];
+      target_industries: string[];
+      target_company_sizes: string[];
+      keywords: string[];
+    }[]
+  >`
+    select id, name, tagline, description, website_url, industry,
+           features, pricing, target_customers, competitors, pain_points,
+           target_industries, target_company_sizes, keywords
+    from business_profiles where id = ${profileId}`;
+  if (!row) return null;
+
+  const names = (items: unknown[]): string[] =>
+    (items ?? [])
+      .map((it) =>
+        typeof it === "object" && it !== null && "name" in it
+          ? String((it as { name: unknown }).name)
+          : String(it)
+      )
+      .filter(Boolean);
+
+  const pricingLabels = (items: unknown[]): string[] =>
+    (items ?? []).map((it) => {
+      if (typeof it !== "object" || it === null) return String(it);
+      const t = it as { name?: string; model?: string; starting_price?: string };
+      return [t.name, t.model, t.starting_price].filter(Boolean).join(" · ");
+    });
+
+  const namedCustomers = (items: unknown[]): string[] =>
+    (items ?? [])
+      .filter(
+        (it) =>
+          typeof it === "object" && it !== null && (it as { named?: boolean }).named
+      )
+      .map((it) => String((it as { name?: string }).name ?? ""))
+      .filter(Boolean);
+
+  return {
+    id: row.id,
+    name: row.name,
+    tagline: row.tagline ?? "",
+    description: row.description ?? "",
+    website_url: row.website_url,
+    industry: row.industry ?? row.target_industries[0] ?? "",
+    value_proposition: row.tagline ?? "",
+    features: names(row.features),
+    competitors: row.competitors ?? [],
+    pain_points: row.pain_points ?? [],
+    target_industries: row.target_industries ?? [],
+    target_company_sizes: row.target_company_sizes ?? [],
+    keywords: row.keywords ?? [],
+    pricing: pricingLabels(row.pricing),
+    social_proof: namedCustomers(row.target_customers),
+  };
+}
+
+export async function saveBusinessProfile(
+  profileId: string,
+  edits: {
+    name: string;
+    tagline: string;
+    description: string;
+    industry: string;
+    features: string[];
+    competitors: string[];
+    pain_points: string[];
+    target_industries: string[];
+    target_company_sizes: string[];
+    keywords: string[];
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { ok: false, error: "Not signed in." };
+
+  const sql = getSql();
+  await sql`
+    update business_profiles set
+      name = ${edits.name},
+      tagline = ${edits.tagline},
+      description = ${edits.description},
+      industry = ${edits.industry},
+      features = ${JSON.stringify(edits.features.map((name) => ({ name, confidence: 100 })))},
+      competitors = ${edits.competitors},
+      pain_points = ${edits.pain_points},
+      target_industries = ${edits.target_industries},
+      target_company_sizes = ${edits.target_company_sizes},
+      keywords = ${edits.keywords}
+    where id = ${profileId}`;
+
+  await setOnboardingStep(ctx.dbUserId, "goals", { businessProfileId: profileId });
+  return { ok: true };
+}
+
+// ─── Step 2 — Campaign goals ─────────────────────────────────────────────────
+
+export async function startCampaignSuggestion(): Promise<JobStart> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { error: "Not signed in." };
+  if (!ctx.businessProfileId) return { error: "Finish the business step first." };
+  return startGoJob("/v1/campaign/suggest", {
+    user_id: ctx.dbUserId,
+    business_profile_id: ctx.businessProfileId,
+  });
+}
+
+export type CampaignAnswers = {
+  name: string;
+  goal: string; // meetings | pipeline | replies | revenue | relationships
+  tone: string; // professional | friendly | founder | technical | direct
+  priority: string; // reply_rate | meetings | pipeline | revenue
+  pain_points: string[];
+  objections: string[];
+  cta: string;
+  language: string;
+};
+
+// Maps onboarding goals onto the pipeline's campaign goal enum.
+const GOAL_MAP: Record<string, string> = {
+  meetings: "book_demos",
+  pipeline: "find_new_customers",
+  replies: "find_new_customers",
+  revenue: "sell_product",
+  relationships: "find_partners",
+};
+
+const TONE_MAP: Record<string, string> = {
+  professional: "professional",
+  friendly: "friendly",
+  founder: "personalized",
+  technical: "consultative",
+  direct: "direct",
+};
+
+export async function saveCampaignGoals(
+  answers: CampaignAnswers
+): Promise<{ campaignId?: string; jobId?: string; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { error: "Not signed in." };
+  if (!ctx.businessProfileId) return { error: "Finish the business step first." };
+
+  const sql = getSql();
+  const answersJson = JSON.stringify({ ...answers, onboarding_goal: answers.goal });
+
+  let campaignId = ctx.campaignId;
+  if (campaignId) {
+    await sql`
+      update campaigns set
+        name = ${answers.name},
+        goal = ${GOAL_MAP[answers.goal] ?? "find_new_customers"},
+        communication_style = ${TONE_MAP[answers.tone] ?? "professional"},
+        custom_instructions = ${answers.cta},
+        qualification_preferences = ${answersJson}
+      where id = ${campaignId}`;
+  } else {
+    const [row] = await sql<{ id: string }[]>`
+      insert into campaigns (
+        user_id, business_profile_id, name, goal,
+        communication_style, custom_instructions, qualification_preferences, status
+      ) values (
+        ${ctx.dbUserId}, ${ctx.businessProfileId}, ${answers.name},
+        ${GOAL_MAP[answers.goal] ?? "find_new_customers"},
+        ${TONE_MAP[answers.tone] ?? "professional"},
+        ${answers.cta}, ${answersJson}, 'draft'
+      ) returning id`;
+    campaignId = row.id;
+  }
+
+  const job = await startGoJob("/v1/campaign/strategy", {
+    user_id: ctx.dbUserId,
+    campaign_id: campaignId,
+  });
+  if (job.error) return { error: job.error };
+
+  await setOnboardingStep(ctx.dbUserId, "goals", { campaignId });
+  return { campaignId, jobId: job.job_id };
+}
+
+export async function finishGoalsStep(): Promise<{ ok: boolean }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { ok: false };
+  await setOnboardingStep(ctx.dbUserId, "icp");
+  return { ok: true };
+}
+
+export async function getCampaignStrategy(): Promise<Record<string, unknown> | null> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return null;
+  const sql = getSql();
+  const [row] = await sql<{ strategy: unknown }[]>`
+    select strategy from campaigns where id = ${ctx.campaignId}`;
+  if (!row || !row.strategy) return null;
+  if (typeof row.strategy === "string") {
+    try {
+      return JSON.parse(row.strategy) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+  return row.strategy as Record<string, unknown>;
+}
+
+// ─── Step 3 — ICP ────────────────────────────────────────────────────────────
+
+export async function startICPGeneration(): Promise<JobStart> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign yet — finish the goals step." };
+  return startGoJob("/v1/icp/generate", {
+    user_id: ctx.dbUserId,
+    campaign_id: ctx.campaignId,
+  });
+}
+
+export type ICPDraft = {
+  buyer_personas: { title: string; department?: string; seniority?: string; why?: string }[];
+  job_titles: string[];
+  industries: string[];
+  company_sizes: string[];
+  company_types: string[];
+  regions: string[];
+  exclusions: string[];
+  competitors: string[];
+  keywords: string[];
+  buying_signals: string[];
+};
+
+export async function getICPDraft(): Promise<ICPDraft | null> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return null;
+  const sql = getSql();
+  const [row] = await sql<{ icp: unknown }[]>`
+    select icp from campaigns where id = ${ctx.campaignId}`;
+  if (!row || !row.icp) return null;
+  if (typeof row.icp === "string") {
+    try {
+      return JSON.parse(row.icp) as ICPDraft;
+    } catch {
+      return null;
+    }
+  }
+  return row.icp as ICPDraft;
+}
+
+export async function saveICP(
+  icp: ICPDraft
+): Promise<{ jobId?: string; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign yet." };
+
+  const sql = getSql();
+  await sql`
+    update campaigns set
+      icp = ${JSON.stringify(icp)},
+      industries = ${icp.industries},
+      countries = ${icp.regions},
+      company_sizes = ${icp.company_sizes},
+      decision_maker_roles = ${icp.job_titles},
+      buying_signals = ${icp.buying_signals},
+      exclusions = ${JSON.stringify({
+        companies: icp.competitors,
+        keywords: icp.exclusions,
+      })}
+    where id = ${ctx.campaignId}`;
+
+  // ICP saved — immediately kick off the Lead Planner backend.
+  const job = await startGoJob("/v1/plan/generate", {
+    user_id: ctx.dbUserId,
+    campaign_id: ctx.campaignId,
+  });
+  if (job.error) return { error: job.error };
+
+  await setOnboardingStep(ctx.dbUserId, "plan");
+  return { jobId: job.job_id };
+}
+
+// ─── Step 4 — Lead planner ───────────────────────────────────────────────────
+
+export type PlanDraft = {
+  id: string;
+  strategy: string;
+  target_industries: string[];
+  search_regions: string[];
+  target_company_sizes: string[];
+  roles: string[];
+  signals: string[];
+  competitors: string[];
+  negative_filters: string[];
+  exclusions: string[];
+  queries: { query: string; source?: string; priority?: string }[];
+  max_companies: number;
+};
+
+function parseJsonArray<T>(val: unknown): T[] {
+  if (!val) return [];
+  if (Array.isArray(val)) return val as T[];
+  if (typeof val === "string") {
+    try {
+      const parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) return parsed as T[];
+    } catch {}
+  }
+  return [];
+}
+
+function parseJsonObject(val: unknown): Record<string, any> {
+  if (!val) return {};
+  if (typeof val === "object" && val !== null && !Array.isArray(val)) return val as Record<string, any>;
+  if (typeof val === "string") {
+    try {
+      const parsed = JSON.parse(val);
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed;
+    } catch {}
+  }
+  return {};
+}
+
+export async function getPlanDraft(): Promise<PlanDraft | null> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return null;
+  const sql = getSql();
+  const [row] = await sql<
+    {
+      id: string;
+      strategy: string | null;
+      target_industries: string[];
+      search_regions: string[];
+      target_company_sizes: string[];
+      decision_maker_roles: unknown;
+      buying_signals: unknown;
+      search_queries: unknown;
+      exclusions: unknown;
+      max_companies: number | null;
+      raw: { excluded_keywords?: string[] } | null;
+    }[]
+  >`
+    select id, strategy, target_industries, search_regions, target_company_sizes,
+           decision_maker_roles, buying_signals, search_queries, exclusions,
+           max_companies, raw
+    from lead_search_plans
+    where campaign_id = ${ctx.campaignId}
+    order by updated_at desc limit 1`;
+  if (!row) return null;
+
+  const excl = parseJsonObject(row.exclusions);
+  const roles = parseJsonArray<{ title?: string }>(row.decision_maker_roles);
+  const signals = parseJsonArray<{ label?: string }>(row.buying_signals);
+  const queries = parseJsonArray<{ query?: string; source?: string; priority?: string }>(row.search_queries);
+
+  return {
+    id: row.id,
+    strategy: row.strategy ?? "",
+    target_industries: row.target_industries ?? [],
+    search_regions: row.search_regions ?? [],
+    target_company_sizes: row.target_company_sizes ?? [],
+    roles: roles.map((r) => r.title ?? "").filter(Boolean),
+    signals: signals.map((s) => s.label ?? "").filter(Boolean),
+    competitors: (excl.companies as string[]) ?? [],
+    negative_filters: (excl.keywords as string[]) ?? [],
+    exclusions: (excl.industries as string[]) ?? [],
+    queries: queries
+      .map((q) => ({ query: q.query ?? "", source: q.source, priority: q.priority }))
+      .filter((q) => q.query),
+    max_companies: row.max_companies ?? 0,
+  };
+}
+
+export async function savePlan(
+  planId: string,
+  edits: {
+    target_industries: string[];
+    search_regions: string[];
+    target_company_sizes: string[];
+    roles: string[];
+    signals: string[];
+    competitors: string[];
+    negative_filters: string[];
+    exclusions: string[];
+  }
+): Promise<{ jobId?: string; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign yet." };
+
+  const sql = getSql();
+  const roles = edits.roles.map((title) => ({ title, priority: "high" }));
+  const signals = edits.signals.map((label) => ({ label, weight: 70 }));
+  const exclusions = {
+    industries: edits.exclusions,
+    companies: edits.competitors,
+    keywords: edits.negative_filters,
+  };
+  let planRow: { raw: unknown } | undefined;
+  try {
+    [planRow] = await sql<{ raw: unknown }[]>`
+      select raw from lead_search_plans where id = ${planId}`;
+  } catch (err: any) {
+    return { error: `Could not load the plan: ${err.message}` };
+  }
+  if (!planRow) {
+    return { error: "Plan not found — regenerate it from the ICP step." };
+  }
+
+  let rawObj: any = {};
+  if (planRow && planRow.raw) {
+    if (typeof planRow.raw === "string") {
+      try {
+        rawObj = JSON.parse(planRow.raw);
+      } catch {}
+    } else if (typeof planRow.raw === "object" && planRow.raw !== null) {
+      rawObj = planRow.raw;
+    }
+  }
+
+  // Update rawObj fields with native arrays
+  rawObj.target_industries = edits.target_industries;
+  rawObj.search_regions = edits.search_regions;
+  rawObj.target_company_sizes = edits.target_company_sizes;
+  rawObj.decision_maker_roles = roles;
+  rawObj.buying_signals = signals;
+  rawObj.excluded_companies = edits.competitors;
+  rawObj.excluded_keywords = edits.negative_filters;
+  rawObj.excluded_industries = edits.exclusions;
+
+  // decision_maker_roles / buying_signals / exclusions / raw are jsonb columns.
+  // They must be wrapped with sql.json() so the driver encodes them as a single
+  // JSON value: a bare JS array would be sent as a Postgres array (type mismatch)
+  // and a JSON *string* would be double-encoded (stored as a quoted string),
+  // both of which leave the Go discovery job unable to parse the plan. text[]
+  // columns (industries/regions/sizes) stay as native arrays.
+  try {
+    await sql`
+      update lead_search_plans set
+        target_industries = ${edits.target_industries},
+        search_regions = ${edits.search_regions},
+        target_company_sizes = ${edits.target_company_sizes},
+        decision_maker_roles = ${sql.json(roles)},
+        buying_signals = ${sql.json(signals)},
+        exclusions = ${sql.json(exclusions)},
+        raw = ${sql.json(rawObj)}
+      where id = ${planId}`;
+  } catch (err: any) {
+    return { error: `Could not save the plan: ${err.message}` };
+  }
+
+  // Plan approved — redirect to LinkedIn connection.
+  await setOnboardingStep(ctx.dbUserId, "linkedin");
+  return {};
+}
+
+export async function connectLinkedin(
+  cookie: string,
+  useMock: boolean
+): Promise<{ jobId?: string; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign yet." };
+
+  try {
+    const rootDir = "/Users/rakshityadav/Desktop/SASS/ai marketing/ai-lead-generation";
+    const envPath = path.join(rootDir, ".env");
+    
+    let content = "";
+    if (fs.existsSync(envPath)) {
+      content = fs.readFileSync(envPath, "utf8");
+    }
+    
+    let lines = content.split(/\r?\n/);
+    
+    // Update or add LINKEDIN_LI_AT
+    let foundLiAt = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith("LINKEDIN_LI_AT=")) {
+        lines[i] = `LINKEDIN_LI_AT=${cookie}`;
+        foundLiAt = true;
+        break;
+      }
+    }
+    if (!foundLiAt) {
+      lines.push(`LINKEDIN_LI_AT=${cookie}`);
+    }
+
+    // Update or add MOCK_LINKEDIN
+    let foundMock = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith("MOCK_LINKEDIN=")) {
+        lines[i] = `MOCK_LINKEDIN=${useMock ? "true" : "false"}`;
+        foundMock = true;
+        break;
+      }
+    }
+    if (!foundMock) {
+      lines.push(`MOCK_LINKEDIN=${useMock ? "true" : "false"}`);
+    }
+
+    fs.writeFileSync(envPath, lines.join("\n"), "utf8");
+  } catch (err: any) {
+    return { error: `Failed to update env: ${err.message}` };
+  }
+
+  // Kick off a fast PREVIEW run — the first few queries, ~4 fully enriched and
+  // qualified companies — so the user can eyeball real leads before the full run.
+  const job = await startGoJob("/v1/discovery/run", {
+    user_id: ctx.dbUserId,
+    campaign_id: ctx.campaignId,
+    preview: true,
+    max_queries: 4,
+    max_companies: 4,
+  });
+  if (job.error) return { error: job.error };
+
+  await setOnboardingStep(ctx.dbUserId, "discovery");
+  return { jobId: job.job_id };
+}
+
+// Re-runs the fast preview pass — used to recover from a failed preview without
+// walking back through the plan + LinkedIn steps.
+export async function startPreviewDiscovery(): Promise<JobStart> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign yet." };
+  return startGoJob("/v1/discovery/run", {
+    user_id: ctx.dbUserId,
+    campaign_id: ctx.campaignId,
+    preview: true,
+    max_queries: 4,
+    max_companies: 4,
+  });
+}
+
+// Starts the full discovery run after the user reviews the preview. Every query
+// runs against the full company budget; results upsert over the preview leads.
+export async function startFullDiscovery(): Promise<JobStart> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign yet." };
+  return startGoJob("/v1/discovery/run", {
+    user_id: ctx.dbUserId,
+    campaign_id: ctx.campaignId,
+  });
+}
+
+// ─── Step 5 — Discovery review ───────────────────────────────────────────────
+
+export type DiscoveryReview = {
+  summary: { companies: number; people: number; qualified: number; hot_leads: number };
+  opportunities: {
+    company_id: string;
+    name: string;
+    industry: string;
+    employee_count: string;
+    decision: string;
+    overall_score: number | null;
+    reasoning: string;
+    best_contact: string;
+    best_contact_title: string;
+    status: string;
+  }[];
+};
+
+export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | null> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return null;
+  const sql = getSql();
+
+  const [summary] = await sql<
+    { companies: number; people: number; qualified: number; hot_leads: number }[]
+  >`
+    select
+      (select count(*)::int from companies where campaign_id = ${ctx.campaignId}) as companies,
+      (select count(*)::int from people where campaign_id = ${ctx.campaignId}) as people,
+      (select count(*)::int from qualifications
+        where campaign_id = ${ctx.campaignId}
+          and upper(decision) in ('QUALIFIED', 'HOT_LEAD')) as qualified,
+      (select count(*)::int from qualifications
+        where campaign_id = ${ctx.campaignId} and upper(decision) = 'HOT_LEAD') as hot_leads`;
+
+  const opportunities = await sql<DiscoveryReview["opportunities"]>`
+    select c.id as company_id, c.name, coalesce(c.industry, '') as industry,
+           coalesce(c.employee_count, '') as employee_count,
+           q.decision, q.overall_score,
+           coalesce(q.reasoning, '') as reasoning,
+           coalesce(p.name, '') as best_contact,
+           coalesce(p.title, '') as best_contact_title,
+           c.status
+    from qualifications q
+    join companies c on c.id = q.company_id
+    left join people p on p.id = q.best_contact_id
+    where q.campaign_id = ${ctx.campaignId}
+    order by (upper(q.decision) = 'HOT_LEAD') desc, q.overall_score desc nulls last
+    limit ${limit}`;
+
+  return { summary, opportunities };
+}
+
+export async function getCampaignName(): Promise<string> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return "Lead Gen";
+  const sql = getSql();
+  const [row] = await sql<{ name: string | null }[]>`
+    select name from campaigns where id = ${ctx.campaignId}`;
+  return row?.name?.trim() || "Lead Gen";
+}
+
+export async function setCompanyDecision(
+  companyId: string,
+  accept: boolean
+): Promise<{ ok: boolean }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { ok: false };
+  const sql = getSql();
+  await sql`
+    update companies
+    set status = ${accept ? "qualified" : "not_a_fit"}
+    where id = ${companyId} and campaign_id = ${ctx.campaignId}`;
+  return { ok: true };
+}
+
+export async function finishDiscoveryStep(): Promise<{ ok: boolean }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { ok: false };
+  await setOnboardingStep(ctx.dbUserId, "launch");
+  return { ok: true };
+}
+
+// ─── Step 6 — Agent launch ───────────────────────────────────────────────────
+
+export async function startAgentLaunch(agentName: string): Promise<JobStart> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign yet." };
+  const sql = getSql();
+  await sql`update campaigns set status = 'active' where id = ${ctx.campaignId}`;
+  return startGoJob("/v1/agent/launch", {
+    user_id: ctx.dbUserId,
+    campaign_id: ctx.campaignId,
+    agent_name: agentName,
+  });
+}
+
+export async function completeOnboarding(): Promise<{ ok: boolean }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { ok: false };
+  await setOnboardingStep(ctx.dbUserId, "done");
+  return { ok: true };
+}
+
+// ─── Job polling + resume ────────────────────────────────────────────────────
+
+export type JobView = {
+  id: string;
+  kind: string;
+  status: "queued" | "running" | "done" | "error";
+  stage: string;
+  stage_label: string;
+  progress: number;
+  stages: { key: string; label: string; status: string }[];
+  result: Record<string, unknown> | null;
+  error: string;
+};
+
+export async function getJob(jobId: string): Promise<JobView | null> {
+  const sql = getSql();
+  const [row] = await sql<
+    {
+      id: string;
+      kind: string;
+      status: JobView["status"];
+      stage: string | null;
+      stage_label: string | null;
+      progress: number;
+      stages: JobView["stages"];
+      result: Record<string, unknown> | null;
+      error: string | null;
+    }[]
+  >`
+    select id, kind, status, stage, stage_label, progress, stages, result, error
+    from onboarding_jobs where id = ${jobId}`;
+  if (!row) return null;
+  return {
+    id: row.id,
+    kind: row.kind,
+    status: row.status,
+    stage: row.stage ?? "",
+    stage_label: row.stage_label ?? "",
+    progress: row.progress,
+    stages: row.stages ?? [],
+    result: row.result,
+    error: row.error ?? "",
+  };
+}
+
+// Latest job of a kind for the current user — lets a refreshed page resume
+// polling a still-running backend task.
+export async function getLatestJob(kind: string): Promise<JobView | null> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return null;
+  const sql = getSql();
+  const [row] = await sql<{ id: string }[]>`
+    select id from onboarding_jobs
+    where user_id = ${ctx.dbUserId} and kind = ${kind}
+    order by created_at desc limit 1`;
+  if (!row) return null;
+  return getJob(row.id);
+}
+
+export async function getLinkedinCookieDraft(): Promise<{ cookie: string; useMock: boolean }> {
+  try {
+    const rootDir = "/Users/rakshityadav/Desktop/SASS/ai marketing/ai-lead-generation";
+    const envPath = path.join(rootDir, ".env");
+    if (!fs.existsSync(envPath)) return { cookie: "", useMock: false };
+    const content = fs.readFileSync(envPath, "utf8");
+    const matchCookie = content.match(/^LINKEDIN_LI_AT=(.*)$/m);
+    const matchMock = content.match(/^MOCK_LINKEDIN=(.*)$/m);
+    return {
+      cookie: matchCookie ? matchCookie[1].trim() : "",
+      useMock: matchMock ? matchMock[1].trim() === "true" : false,
+    };
+  } catch {
+    return { cookie: "", useMock: false };
+  }
+}

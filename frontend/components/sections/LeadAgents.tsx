@@ -44,6 +44,9 @@ const feed = [
 ];
 
 export function LeadAgents() {
+  const dashboardUrl =
+    process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost:3001";
+
   return (
     <section
       id="agents"
@@ -76,7 +79,7 @@ export function LeadAgents() {
               description="Toggle on a Lead Agent and Scout keeps watching the market for you. From new funding rounds, key hires, tech adoption, to product launches: the moment a company starts matching your ICP, it's discovered, enriched, qualified, and waiting in your inbox."
             />
             <Reveal delay={3} className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Button size="lg" href="#pricing">
+              <Button size="lg" href={dashboardUrl}>
                 Create your first agent
                 <ArrowRight className="size-4" />
               </Button>

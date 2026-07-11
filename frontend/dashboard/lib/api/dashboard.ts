@@ -1,5 +1,7 @@
 "use server";
 
+import fs from "fs";
+import path from "path";
 import { processGtmData } from "./helper";
 import { BusinessRepository, CampaignRepository } from "../db/repositories";
 
@@ -46,6 +48,21 @@ export async function getWorkspaceSettings() {
       BusinessRepository.getLatest(),
       CampaignRepository.getLatest(),
     ]);
+
+    let isLinkedinConnected = false;
+    try {
+      const rootDir = "/Users/rakshityadav/Desktop/SASS/ai marketing/ai-lead-generation";
+      const envPath = path.join(rootDir, ".env");
+      if (fs.existsSync(envPath)) {
+        const content = fs.readFileSync(envPath, "utf8");
+        const matchCookie = content.match(/^LINKEDIN_LI_AT=(.*)$/m);
+        const matchMock = content.match(/^MOCK_LINKEDIN=(.*)$/m);
+        const cookie = matchCookie ? matchCookie[1].trim() : "";
+        const useMock = matchMock ? matchMock[1].trim() === "true" : false;
+        isLinkedinConnected = useMock || cookie.length > 0;
+      }
+    } catch {}
+
     return {
       workspaceName: profile?.name || "Scout HQ",
       userName: "Founder",
@@ -54,6 +71,7 @@ export async function getWorkspaceSettings() {
         .replace(/^www\./, "")
         .replace(/\/.*$/, ""),
       website: profile?.website_url || "",
+      isLinkedinConnected,
       llmProvider: "claude",
       tone:
         campaign?.communication_style ||

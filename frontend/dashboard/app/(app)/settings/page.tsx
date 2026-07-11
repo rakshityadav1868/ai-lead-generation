@@ -1,6 +1,9 @@
+import { redirect } from "next/navigation";
 import { getWorkspaceSettings } from "@/lib/api/dashboard";
-import { Linkedin, Mail } from "lucide-react";
+import { Linkedin, LogOut, Mail } from "lucide-react";
 import { Card, PageHeader } from "@/components/ui";
+import { getSessionUser } from "@/lib/auth/user";
+import { signOut } from "@/lib/auth/actions";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +36,10 @@ function Field({
 }
 
 export default async function SettingsPage() {
+  const user = await getSessionUser();
+  if (!user) redirect("/");
   const settings = await getWorkspaceSettings();
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -42,6 +48,45 @@ export default async function SettingsPage() {
       />
 
       <div className="max-w-2xl space-y-6">
+        <section aria-labelledby="account-settings">
+          <h2 id="account-settings" className="mb-3 text-[15px] font-semibold text-ink">
+            Account
+          </h2>
+          <Card>
+            <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+              {user.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- remote avatar hosts vary (Google), keep it simple
+                <img
+                  src={user.avatarUrl}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="size-11 rounded-full border border-ink/8 object-cover"
+                />
+              ) : (
+                <span
+                  aria-hidden
+                  className="flex size-11 items-center justify-center rounded-full bg-leaf-100 text-[13px] font-semibold text-leaf-700"
+                >
+                  {user.initials}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] font-medium text-ink">{user.name}</p>
+                <p className="truncate text-[13px] text-ink-soft">{user.email}</p>
+              </div>
+              <form action={signOut}>
+                <button
+                  type="submit"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-ink/10 bg-white px-4 text-[13px] font-medium text-ink transition-colors outline-none hover:border-ink/25 hover:bg-cream focus-visible:ring-2 focus-visible:ring-leaf-500"
+                >
+                  <LogOut className="size-3.5" aria-hidden />
+                  Log out
+                </button>
+              </form>
+            </div>
+          </Card>
+        </section>
+
         <section aria-labelledby="workspace-settings">
           <h2 id="workspace-settings" className="mb-3 text-[15px] font-semibold text-ink">
             Workspace
@@ -80,13 +125,17 @@ export default async function SettingsPage() {
               </span>
               <div className="flex-1">
                 <p className="text-[13px] font-medium text-ink">LinkedIn — {settings.email}</p>
-                <p className="text-[12px] text-amber-600">Session expired · outreach paused</p>
+                {settings.isLinkedinConnected ? (
+                  <p className="text-[12px] text-leaf-700">Connected · ready to scan</p>
+                ) : (
+                  <p className="text-[12px] text-amber-600">Session expired · outreach paused</p>
+                )}
               </div>
               <button
                 type="button"
                 className="rounded-full bg-leaf-600 px-3.5 py-1.5 text-[12px] font-medium text-white outline-none hover:bg-leaf-700 focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-offset-2"
               >
-                Reconnect
+                {settings.isLinkedinConnected ? "Reconnect" : "Connect"}
               </button>
             </div>
           </Card>
