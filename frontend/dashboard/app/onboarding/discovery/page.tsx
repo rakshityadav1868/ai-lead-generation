@@ -32,12 +32,12 @@ export default async function DiscoveryPage() {
   if (isRunning(fullJob)) {
     phase = "full-running";
     resumeJob = fullJob;
-  } else if (fullJob?.status === "done") {
-    phase = "results";
-    review = await getDiscoveryReview(4);
   } else if (isRunning(previewJob)) {
     phase = "preview-running";
     resumeJob = previewJob;
+  } else if (fullJob?.status === "done") {
+    phase = "results";
+    review = await getDiscoveryReview(4);
   } else if (previewJob?.status === "done") {
     phase = "preview-review";
     review = await getDiscoveryReview(4);

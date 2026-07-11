@@ -1,9 +1,8 @@
 "use server";
 
-import fs from "fs";
-import path from "path";
 import { processGtmData } from "./helper";
 import { BusinessRepository, CampaignRepository } from "../db/repositories";
+import { getOnboardingContext } from "../onboarding/state";
 
 export async function getDashboardKpis() {
   const data = await processGtmData();
@@ -44,24 +43,15 @@ export async function getRecentActivities() {
 
 export async function getWorkspaceSettings() {
   try {
+    const ctx = await getOnboardingContext();
+    if (!ctx) throw new Error("No onboarding context found");
+
     const [profile, campaign] = await Promise.all([
-      BusinessRepository.getLatest(),
-      CampaignRepository.getLatest(),
+      ctx.businessProfileId ? BusinessRepository.getById(ctx.businessProfileId) : null,
+      ctx.campaignId ? CampaignRepository.getById(ctx.campaignId) : null,
     ]);
 
-    let isLinkedinConnected = false;
-    try {
-      const rootDir = "/Users/rakshityadav/Desktop/SASS/ai marketing/ai-lead-generation";
-      const envPath = path.join(rootDir, ".env");
-      if (fs.existsSync(envPath)) {
-        const content = fs.readFileSync(envPath, "utf8");
-        const matchCookie = content.match(/^LINKEDIN_LI_AT=(.*)$/m);
-        const matchMock = content.match(/^MOCK_LINKEDIN=(.*)$/m);
-        const cookie = matchCookie ? matchCookie[1].trim() : "";
-        const useMock = matchMock ? matchMock[1].trim() === "true" : false;
-        isLinkedinConnected = useMock || cookie.length > 0;
-      }
-    } catch {}
+    const isLinkedinConnected = !!(ctx?.linkedinEmail);
 
     return {
       workspaceName: profile?.name || "Scout HQ",
@@ -92,7 +82,8 @@ export async function getWorkspaceSettings() {
 
 export async function getSidebarPulse() {
   try {
-    const campaign = await CampaignRepository.getLatest();
+    const ctx = await getOnboardingContext();
+    const campaign = ctx?.campaignId ? await CampaignRepository.getById(ctx.campaignId) : null;
     const signalsCount = campaign?.buying_signals?.length || 0;
     const countries = campaign?.countries || [];
     const regionsText = countries.length > 0 ? countries.join(" & ") : "target regions";

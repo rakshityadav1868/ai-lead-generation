@@ -3,7 +3,7 @@ import type { PersonRow } from "../types";
 
 export const PeopleRepository = {
   // Every discovered decision maker, with company context joined in.
-  async getAll(): Promise<PersonRow[]> {
+  async getAll(campaignId?: string): Promise<PersonRow[]> {
     const sql = getSql();
     return sql<PersonRow[]>`
       select
@@ -16,6 +16,7 @@ export const PeopleRepository = {
         c.qualification_status as company_qualification_status
       from people p
       join companies c on c.id = p.company_id
+      where (${campaignId ?? null}::uuid is null or p.campaign_id = ${campaignId ?? null}::uuid)
       order by p.created_at asc`;
   },
 };

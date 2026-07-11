@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { LinkedinStep } from "@/components/onboarding/LinkedinStep";
-import { getLinkedinCookieDraft } from "@/lib/onboarding/actions";
+import { getLinkedinAccountDraft } from "@/lib/onboarding/actions";
 import { getOnboardingContext } from "@/lib/onboarding/state";
 
 export default async function LinkedinPage() {
@@ -8,7 +8,7 @@ export default async function LinkedinPage() {
   if (!ctx) redirect("/");
   if (!ctx.campaignId) redirect("/onboarding/goals");
 
-  const { cookie, useMock } = await getLinkedinCookieDraft();
+  const { email } = await getLinkedinAccountDraft();
 
-  return <LinkedinStep initialCookie={cookie} initialUseMock={useMock} />;
+  return <LinkedinStep initialEmail={email} />;
 }

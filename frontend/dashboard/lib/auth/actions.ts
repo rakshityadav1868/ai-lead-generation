@@ -129,6 +129,25 @@ export async function updatePassword(
 
 export async function signOut(): Promise<void> {
   const supabase = await createClient();
+
+  // Cancel any running discovery/agent jobs before clearing the session so
+  // no Apify or LLM work continues burning money after the user leaves.
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user?.id) {
+      const GO_API_URL = process.env.GO_API_URL ?? "http://localhost:8090";
+      await fetch(`${GO_API_URL}/v1/jobs/cancel-user`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id }),
+        // Best-effort: don't block sign-out if the backend is unreachable.
+        signal: AbortSignal.timeout(3000),
+      }).catch(() => {/* ignore — backend may be down */});
+    }
+  } catch {
+    // Never block sign-out due to cancellation errors.
+  }
+
   await supabase.auth.signOut();
   redirect("/");
 }

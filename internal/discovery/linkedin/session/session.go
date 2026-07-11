@@ -32,6 +32,28 @@ func NewSessionManager(profilePath string, debug bool) *SessionManager {
 // No fallbacks. No cookies.json. No LI_AT.
 // The caller must re-login manually via the configured Chrome profile if the session expires.
 func (sm *SessionManager) Validate(b browser.Browser) error {
+	return sm.ValidateWithToken(b, os.Getenv("LINKEDIN_LI_AT"))
+}
+
+func (sm *SessionManager) ValidateWithToken(b browser.Browser, liAt string) error {
+	if liAt != "" {
+		// Navigate to linkedin first to establish the domain context in Chrome
+		_ = b.Navigate("https://www.linkedin.com/")
+		time.Sleep(1 * time.Second)
+
+		err := b.SetCookies([]browser.Cookie{{
+			Name:     "li_at",
+			Value:    liAt,
+			Domain:   ".www.linkedin.com",
+			Path:     "/",
+			Secure:   true,
+			HTTPOnly: true,
+		}})
+		if err != nil {
+			return fmt.Errorf("failed to inject LINKEDIN_LI_AT cookie: %w", err)
+		}
+	}
+
 	// Parse profile path for logging
 	var userDataDir, profileDir string
 	if sm.profilePath != "" {
@@ -132,9 +154,20 @@ func (sm *SessionManager) Validate(b browser.Browser) error {
 
 	const feedURL = "https://www.linkedin.com/feed/"
 
+	curr, err := b.CurrentURL()
+	alreadyOnFeed := err == nil && strings.Contains(curr, "/feed")
+
 	startTime := time.Now()
-	if err := b.Navigate(feedURL); err != nil {
-		return fmt.Errorf("linkedin session: failed to navigate to feed: %w", err)
+	if !alreadyOnFeed {
+		if err := b.Navigate(feedURL); err != nil {
+			_ = os.MkdirAll("debug", 0755)
+			html, _ := b.HTML()
+			_ = os.WriteFile("debug/session_fail.html", []byte(html), 0644)
+			buf, _ := b.Screenshot()
+			_ = os.WriteFile("debug/session_fail.png", buf, 0644)
+
+			return fmt.Errorf("linkedin session: failed to navigate to feed: %w", err)
+		}
 	}
 	navDuration := time.Since(startTime)
 
