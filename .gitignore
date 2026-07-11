@@ -1,4 +1,7 @@
 .env
+.env.local
+.env.*
+.env.*.local
 .DS_Store
 
 # Secrets / auth material — never commit

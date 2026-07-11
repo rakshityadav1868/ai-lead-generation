@@ -25,7 +25,7 @@ function NavLinks({
 }) {
   const pathname = usePathname();
   const nav = [
-    { href: "/", label: "Dashboard", icon: LayoutGrid },
+    { href: "/dashboard", label: "Dashboard", icon: LayoutGrid },
     { href: "/agents", label: "Agents", icon: Bot },
     { href: "/contacts", label: "Contacts", icon: Users },
     { href: "/inbox", label: "Inbox", icon: Inbox, badge: unreadCount },
@@ -36,8 +36,7 @@ function NavLinks({
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
       {nav.map(({ href, label, icon: Icon, badge }) => {
-        const active =
-          href === "/" ? pathname === "/" : pathname.startsWith(href);
+        const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <Link
             key={href}
@@ -68,7 +67,7 @@ function NavLinks({
 function Brand() {
   return (
     <Link
-      href="/"
+      href="/dashboard"
       className="flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-leaf-500"
     >
       <span className="flex size-8 items-center justify-center rounded-[10px] bg-leaf-700 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25)]">
@@ -99,12 +98,55 @@ function AgentPulse({ pulse }: { pulse?: { signalsCount: number; regionsText: st
   );
 }
 
+export type SidebarUser = {
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+  initials: string;
+};
+
+function UserFooter({ user }: { user: SidebarUser }) {
+  return (
+    <Link
+      href="/settings"
+      className="mt-3 flex items-center gap-3 rounded-xl px-2 py-2 outline-none transition-colors hover:bg-ink/4 focus-visible:ring-2 focus-visible:ring-leaf-500"
+    >
+      {user.avatarUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- remote avatar hosts vary (Google), keep it simple
+        <img
+          src={user.avatarUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="size-9 shrink-0 rounded-full border border-ink/8 object-cover"
+        />
+      ) : (
+        <span
+          aria-hidden
+          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-leaf-100 text-[12px] font-semibold text-leaf-700"
+        >
+          {user.initials}
+        </span>
+      )}
+      <span className="min-w-0">
+        <span className="block truncate text-[13px] font-medium text-ink">
+          {user.name}
+        </span>
+        <span className="block truncate text-[12px] text-mist">
+          {user.email}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
 export function Sidebar({
   pulse,
   unreadCount = 1,
+  user,
 }: {
   pulse?: { signalsCount: number; regionsText: string };
   unreadCount?: number;
+  user?: SidebarUser;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -119,6 +161,7 @@ export function Sidebar({
           <NavLinks unreadCount={unreadCount} />
         </div>
         <AgentPulse pulse={pulse} />
+        {user ? <UserFooter user={user} /> : null}
       </aside>
 
       {/* Mobile top bar */}
@@ -149,6 +192,7 @@ export function Sidebar({
             <div className="mt-4">
               <AgentPulse pulse={pulse} />
             </div>
+            {user ? <UserFooter user={user} /> : null}
           </div>
         </div>
       )}

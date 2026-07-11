@@ -1,0 +1,170 @@
+// Command server is the onboarding backend: an HTTP API the Next.js dashboard
+// calls to run each pipeline stage (business analysis, campaign strategy, ICP,
+// lead planning, discovery, agent launch) as an asynchronous job. Every job
+// writes its progress and results to PostgreSQL — the frontend only
+// orchestrates and polls; the database stays the single source of truth.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
+)
+
+type server struct {
+	store    *store.Store
+	logger   *slog.Logger
+	provider llm.Provider
+	model    string
+
+	// Browser/discovery settings (env-driven).
+	headless       bool
+	browserEngine  string
+	chromeProfile  string
+	firefoxProfile string
+}
+
+func main() {
+	store.LoadDotEnv(".env")
+
+	var (
+		addr         = flag.String("addr", envOr("SERVER_ADDR", ":8090"), "HTTP listen address")
+		providerFlag = flag.String("provider", envOr("LLM_PROVIDER", "gemini"), "LLM provider: gemini | deepseek | openrouter")
+		modelFlag    = flag.String("model", envOr("LLM_MODEL", "gemini-2.5-flash"), "LLM model name")
+		headless     = flag.Bool("headless", os.Getenv("BROWSER_HEADLESS") != "false", "Run discovery browser headless")
+		browserFlag  = flag.String("browser", envOr("BROWSER_ENGINE", "chrome"), "Browser engine: chrome | firefox")
+		chromeProf   = flag.String("chrome-profile", os.Getenv("CHROME_PROFILE"), "Chrome profile directory")
+		firefoxProf  = flag.String("firefox-profile", os.Getenv("FIREFOX_PROFILE"), "Firefox profile directory")
+	)
+	flag.Parse()
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	if os.Getenv("DATABASE_URL") == "" {
+		logger.Error("DATABASE_URL is not set — the onboarding server requires the database")
+		os.Exit(1)
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	st, err := store.OpenFromEnv(ctx)
+	if err != nil || st == nil {
+		logger.Error("failed to connect to database", "error", err)
+		os.Exit(1)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		logger.Error("failed to apply migrations", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("database ready")
+
+	provider, model := buildProvider(logger, *providerFlag, *modelFlag)
+	srv := &server{
+		store:          st,
+		logger:         logger,
+		provider:       provider,
+		model:          model,
+		headless:       *headless,
+		browserEngine:  *browserFlag,
+		chromeProfile:  *chromeProf,
+		firefoxProfile: *firefoxProf,
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("POST /v1/business/analyze", srv.handleBusinessAnalyze)
+	mux.HandleFunc("POST /v1/campaign/suggest", srv.handleCampaignSuggest)
+	mux.HandleFunc("POST /v1/campaign/strategy", srv.handleCampaignStrategy)
+	mux.HandleFunc("POST /v1/icp/generate", srv.handleICPGenerate)
+	mux.HandleFunc("POST /v1/plan/generate", srv.handlePlanGenerate)
+	mux.HandleFunc("POST /v1/discovery/run", srv.handleDiscoveryRun)
+	mux.HandleFunc("POST /v1/agent/launch", srv.handleAgentLaunch)
+	mux.HandleFunc("GET /v1/jobs/{id}", srv.handleGetJob)
+
+	httpServer := &http.Server{
+		Addr:              *addr,
+		Handler:           withCORS(mux),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelShutdown()
+		_ = httpServer.Shutdown(shutdownCtx)
+	}()
+
+	logger.Info("onboarding server listening", "addr", *addr, "provider", *providerFlag, "model", model)
+	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		logger.Error("server error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func buildProvider(logger *slog.Logger, providerName, model string) (llm.Provider, string) {
+	switch strings.ToLower(providerName) {
+	case "gemini":
+		return llm.NewGeminiProvider("", model), model
+	case "deepseek", "openrouter":
+		m := model
+		if m == "gemini-2.5-flash" || m == "deepseek-chat" {
+			m = "deepseek/deepseek-chat"
+		}
+		return llm.NewOpenRouterProvider("", m), m
+	default:
+		logger.Error("unsupported provider", "provider", providerName)
+		os.Exit(1)
+		return nil, ""
+	}
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// withCORS allows the local dashboard origin to call the API directly and the
+// Next.js server to proxy without extra headers.
+func withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, format string, args ...any) {
+	writeJSON(w, status, map[string]string{"error": fmt.Sprintf(format, args...)})
+}
