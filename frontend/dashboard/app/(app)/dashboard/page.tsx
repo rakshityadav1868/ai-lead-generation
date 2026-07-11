@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 import {
   getDashboardKpis,
   getRunningAgents,
@@ -9,6 +9,8 @@ import {
 } from "@/lib/api/dashboard";
 import { AgentCard } from "@/components/AgentCard";
 import { ActivityFeed } from "@/components/ActivityFeed";
+import { AgentStatusWidget } from "@/components/AgentStatusWidget";
+import { ResumeDiscoveryTrigger } from "@/components/ResumeDiscoveryTrigger";
 import {
   Avatar,
   Card,
@@ -20,9 +22,10 @@ import {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ website?: string }>;
+  searchParams: Promise<{ website?: string; agent_job?: string; resume?: string }>;
 }) {
-  const { website } = await searchParams;
+  const { website, agent_job: agentJob, resume } = await searchParams;
+  const isResume = resume === "1";
   
   // Fetch dynamic data from API layer
   const workspaceKpis = await getDashboardKpis();
@@ -42,6 +45,34 @@ export default async function DashboardPage({
 
   return (
     <div className="space-y-8">
+      {/* Floating live agent widget — injected by "Launch agent" redirect */}
+      {agentJob && <AgentStatusWidget jobId={agentJob} />}
+
+      {/* Auto-resume trigger — fires when user signs back in after mid-discovery sign-out */}
+      {isResume && <ResumeDiscoveryTrigger />}
+
+      {/* Welcome-back banner shown on resume */}
+      {isResume && (
+        <div
+          className="flex items-start gap-3 rounded-2xl border px-5 py-4"
+          style={{
+            background: "linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)",
+            borderColor: "#bbf7d0",
+          }}
+        >
+          <Sparkles className="mt-0.5 size-5 shrink-0 text-green-600" />
+          <div>
+            <p className="text-[14px] font-semibold text-green-900">
+              Welcome back — picking up where you left off
+            </p>
+            <p className="mt-0.5 text-[13px] text-green-700">
+              Your leads from the preview are below. Scout is running the
+              remaining search queries in the background — new contacts will
+              appear as they're found.
+            </p>
+          </div>
+        </div>
+      )}
       <PageHeader
         title={
           <>

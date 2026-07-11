@@ -26,6 +26,7 @@ import {
   PlannerRepository,
   QualificationRepository,
 } from "../db/repositories";
+import { getOnboardingContext } from "../onboarding/state";
 import type {
   AgentRow,
   CompanyRow,
@@ -409,6 +410,12 @@ Alex`;
 
 export async function processGtmData(): Promise<GtmData> {
   try {
+    const ctx = await getOnboardingContext();
+    if (!ctx || !ctx.campaignId) return EMPTY;
+
+    const campaignId = ctx.campaignId;
+    const businessProfileId = ctx.businessProfileId;
+
     const [
       agentRows,
       companyRows,
@@ -420,15 +427,15 @@ export async function processGtmData(): Promise<GtmData> {
       profile,
       plan,
     ] = await Promise.all([
-      AgentRepository.getAll(),
-      CompanyRepository.getAll(),
-      CompanyRepository.getSignals(),
-      PeopleRepository.getAll(),
-      QualificationRepository.getAll(),
-      OutreachRepository.getAll(),
-      InboxRepository.getAll(),
-      BusinessRepository.getLatest(),
-      PlannerRepository.getLatest(),
+      AgentRepository.getAll(campaignId),
+      CompanyRepository.getAll(campaignId),
+      CompanyRepository.getSignals(campaignId),
+      PeopleRepository.getAll(campaignId),
+      QualificationRepository.getAll(campaignId),
+      OutreachRepository.getAll(campaignId),
+      InboxRepository.getAll(campaignId),
+      businessProfileId ? BusinessRepository.getById(businessProfileId) : null,
+      PlannerRepository.getLatest(campaignId),
     ]);
 
     const planContext = {

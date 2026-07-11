@@ -4,7 +4,7 @@ import type { AgentRow } from "../types";
 export const AgentRepository = {
   // Agents with campaign targeting and live counters. Counters that need to be
   // fresh (companies today, contacted) are computed here, never stored.
-  async getAll(): Promise<AgentRow[]> {
+  async getAll(campaignId?: string): Promise<AgentRow[]> {
     const sql = getSql();
     return sql<AgentRow[]>`
       select
@@ -26,6 +26,7 @@ export const AgentRepository = {
             and o.status in ('sent', 'replied'))::int as contacted_count
       from agents a
       join campaigns cp on cp.id = a.campaign_id
+      where (${campaignId ?? null}::uuid is null or a.campaign_id = ${campaignId ?? null}::uuid)
       order by a.created_at asc`;
   },
 };

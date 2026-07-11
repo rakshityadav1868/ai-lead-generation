@@ -22,34 +22,28 @@ type ChromedpBrowser struct {
 func clearStaleLocks(userDataDir string) error {
 	lockFile := filepath.Join(userDataDir, "SingletonLock")
 	target, err := os.Readlink(lockFile)
-	if err != nil {
-		// If it doesn't exist, we are fine.
-		if os.IsNotExist(err) {
-			return nil
-		}
-		// If it exists but is not a symlink, delete it.
-		_ = os.Remove(lockFile)
-		return nil
-	}
-
-	// Parse PID from end of target (e.g. "hostname-12345")
-	parts := strings.Split(target, "-")
-	pidStr := parts[len(parts)-1]
-	var pid int
-	if _, err := fmt.Sscanf(pidStr, "%d", &pid); err == nil && pid > 0 {
-		// Check if process is running
-		proc, err := os.FindProcess(pid)
-		if err == nil {
-			// Signal 0 checks process existence on POSIX/macOS
-			err = proc.Signal(syscall.Signal(0))
+	if err == nil {
+		// Parse PID from end of target (e.g. "hostname-12345")
+		parts := strings.Split(target, "-")
+		pidStr := parts[len(parts)-1]
+		var pid int
+		if _, err := fmt.Sscanf(pidStr, "%d", &pid); err == nil && pid > 0 {
+			// Check if process is running
+			proc, err := os.FindProcess(pid)
 			if err == nil {
-				// Process is active! Return error to avoid profile corruption
-				return fmt.Errorf("Chrome is already running (PID %d) with this profile", pid)
+				// Signal 0 checks process existence on POSIX/macOS
+				err = proc.Signal(syscall.Signal(0))
+				if err == nil {
+					// Process is active! Terminate it to release the lock.
+					_ = proc.Kill()
+					// Wait a bit for system release
+					time.Sleep(1 * time.Second)
+				}
 			}
 		}
 	}
 
-	// If process is not running, clean up stale lock/socket/cookie files
+	// Always clean up all stale lock/socket/cookie files to ensure clean startup.
 	_ = os.Remove(lockFile)
 	_ = os.Remove(filepath.Join(userDataDir, "SingletonSocket"))
 	_ = os.Remove(filepath.Join(userDataDir, "SingletonCookie"))
@@ -112,6 +106,7 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 
 	if headless {
 		opts = append(opts, chromedp.Headless)
+		opts = append(opts, chromedp.UserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"))
 	} else {
 		opts = append(opts, chromedp.Flag("headless", false))
 	}

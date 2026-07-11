@@ -367,6 +367,27 @@ func (s *Store) GetJob(ctx context.Context, jobID string) (*Job, error) {
 
 // ─── Discovery summary + launch inputs ───────────────────────────────────────
 
+// GetRunningJobsByUser returns the IDs of all jobs currently running for the
+// given user. Used by the sign-out handler to cancel them.
+func (s *Store) GetRunningJobsByUser(ctx context.Context, userID string) ([]string, error) {
+	rows, err := s.pool.Query(ctx,
+		`select id from onboarding_jobs where user_id = $1 and status = 'running'`,
+		userID)
+	if err != nil {
+		return nil, fmt.Errorf("store: running jobs for user %s: %w", userID, err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids, rows.Err()
+}
+
+
 // DiscoverySummary aggregates what discovery persisted for a campaign.
 type DiscoverySummary struct {
 	Companies int `json:"companies"`

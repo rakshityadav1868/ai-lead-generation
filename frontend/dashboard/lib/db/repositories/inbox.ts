@@ -3,7 +3,7 @@ import type { ConversationRow } from "../types";
 
 export const InboxRepository = {
   // Conversations with their messages aggregated newest-last.
-  async getAll(): Promise<ConversationRow[]> {
+  async getAll(campaignId?: string): Promise<ConversationRow[]> {
     const sql = getSql();
     return sql<ConversationRow[]>`
       select
@@ -20,6 +20,7 @@ export const InboxRepository = {
           '[]'::json
         ) as messages
       from conversations cv
+      where (${campaignId ?? null}::uuid is null or cv.campaign_id = ${campaignId ?? null}::uuid)
       order by coalesce(cv.last_message_at, cv.created_at) desc`;
   },
 };

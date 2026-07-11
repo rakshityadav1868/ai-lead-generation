@@ -3,10 +3,9 @@
 // Onboarding server actions — every step reads/writes PostgreSQL and starts
 // backend jobs on the Go pipeline server. The UI never owns data.
 
-import fs from "fs";
-import path from "path";
 import { getSql } from "@/lib/db/client";
 import { getOnboardingContext, setOnboardingStep, type Step } from "./state";
+import { createClient } from "@/lib/supabase/server";
 
 const GO_API_URL = process.env.GO_API_URL ?? "http://localhost:8090";
 
@@ -528,53 +527,24 @@ export async function savePlan(
 }
 
 export async function connectLinkedin(
-  cookie: string,
-  useMock: boolean
+  email: string,
+  password: string
 ): Promise<{ jobId?: string; error?: string }> {
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return { error: "No campaign yet." };
+  if (!email.trim()) return { error: "LinkedIn email is required." };
+  if (!password.trim()) return { error: "LinkedIn password is required." };
 
-  try {
-    const rootDir = "/Users/rakshityadav/Desktop/SASS/ai marketing/ai-lead-generation";
-    const envPath = path.join(rootDir, ".env");
-    
-    let content = "";
-    if (fs.existsSync(envPath)) {
-      content = fs.readFileSync(envPath, "utf8");
-    }
-    
-    let lines = content.split(/\r?\n/);
-    
-    // Update or add LINKEDIN_LI_AT
-    let foundLiAt = false;
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].startsWith("LINKEDIN_LI_AT=")) {
-        lines[i] = `LINKEDIN_LI_AT=${cookie}`;
-        foundLiAt = true;
-        break;
-      }
-    }
-    if (!foundLiAt) {
-      lines.push(`LINKEDIN_LI_AT=${cookie}`);
-    }
+  const { encryptText } = await import("@/lib/crypto");
+  const encryptedPassword = encryptText(password.trim());
 
-    // Update or add MOCK_LINKEDIN
-    let foundMock = false;
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].startsWith("MOCK_LINKEDIN=")) {
-        lines[i] = `MOCK_LINKEDIN=${useMock ? "true" : "false"}`;
-        foundMock = true;
-        break;
-      }
-    }
-    if (!foundMock) {
-      lines.push(`MOCK_LINKEDIN=${useMock ? "true" : "false"}`);
-    }
-
-    fs.writeFileSync(envPath, lines.join("\n"), "utf8");
-  } catch (err: any) {
-    return { error: `Failed to update env: ${err.message}` };
-  }
+  // Persist LinkedIn email and encrypted password to the database.
+  const sql = getSql();
+  await sql`
+    update onboarding_states
+    set linkedin_email    = ${email.trim()},
+        linkedin_password = ${encryptedPassword}
+    where user_id = ${ctx.dbUserId}`;
 
   // Kick off a fast PREVIEW run — the first few queries, ~4 fully enriched and
   // qualified companies — so the user can eyeball real leads before the full run.
@@ -582,14 +552,16 @@ export async function connectLinkedin(
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
     preview: true,
-    max_queries: 4,
-    max_companies: 4,
+    max_queries: 5,
+    max_companies: 10,
   });
   if (job.error) return { error: job.error };
 
   await setOnboardingStep(ctx.dbUserId, "discovery");
   return { jobId: job.job_id };
 }
+
+
 
 // Re-runs the fast preview pass — used to recover from a failed preview without
 // walking back through the plan + LinkedIn steps.
@@ -600,8 +572,8 @@ export async function startPreviewDiscovery(): Promise<JobStart> {
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
     preview: true,
-    max_queries: 4,
-    max_companies: 4,
+    max_queries: 5,
+    max_companies: 10,
   });
 }
 
@@ -610,6 +582,39 @@ export async function startPreviewDiscovery(): Promise<JobStart> {
 export async function startFullDiscovery(): Promise<JobStart> {
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return { error: "No campaign yet." };
+  return startGoJob("/v1/discovery/run", {
+    user_id: ctx.dbUserId,
+    campaign_id: ctx.campaignId,
+  });
+}
+
+// Called when the dashboard detects ?resume=1 (user signed in again after
+// signing out mid-discovery). Checks if a full discovery already ran for
+// the campaign; if not, starts one so remaining queries execute automatically.
+export async function resumeDiscoveryIfNeeded(): Promise<JobStart> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign found." };
+  const sql = getSql();
+
+  // Check if a non-preview discovery job already succeeded for this campaign.
+  const [existing] = await sql<{ id: string; status: string }[]>`
+    select id, status from onboarding_jobs
+    where campaign_id = ${ctx.campaignId}
+      and kind = 'discovery'
+      and status in ('running', 'done')
+    order by created_at desc
+    limit 1`;
+
+  if (existing?.status === "done") {
+    // Full discovery already completed — no need to re-run.
+    return { job_id: existing.id };
+  }
+  if (existing?.status === "running") {
+    // Already in progress — return the running job so the widget can track it.
+    return { job_id: existing.id };
+  }
+
+  // No full run yet — fire one now with all queries.
   return startGoJob("/v1/discovery/run", {
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
@@ -651,19 +656,28 @@ export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | n
       (select count(*)::int from qualifications
         where campaign_id = ${ctx.campaignId} and upper(decision) = 'HOT_LEAD') as hot_leads`;
 
+  // distinct on (company): keep the single best qualification per company so the
+  // same company (and its contact) never appears twice — even if both the preview
+  // and full run produced a qualification row for it. Then take the top N.
   const opportunities = await sql<DiscoveryReview["opportunities"]>`
-    select c.id as company_id, c.name, coalesce(c.industry, '') as industry,
-           coalesce(c.employee_count, '') as employee_count,
-           q.decision, q.overall_score,
-           coalesce(q.reasoning, '') as reasoning,
-           coalesce(p.name, '') as best_contact,
-           coalesce(p.title, '') as best_contact_title,
-           c.status
-    from qualifications q
-    join companies c on c.id = q.company_id
-    left join people p on p.id = q.best_contact_id
-    where q.campaign_id = ${ctx.campaignId}
-    order by (upper(q.decision) = 'HOT_LEAD') desc, q.overall_score desc nulls last
+    select * from (
+      select distinct on (c.id)
+             c.id as company_id, c.name, coalesce(c.industry, '') as industry,
+             coalesce(c.employee_count, '') as employee_count,
+             q.decision, q.overall_score,
+             coalesce(q.reasoning, '') as reasoning,
+             coalesce(p.name, '') as best_contact,
+             coalesce(p.title, '') as best_contact_title,
+             c.status
+      from qualifications q
+      join companies c on c.id = q.company_id
+      left join people p on p.id = q.best_contact_id
+      where q.campaign_id = ${ctx.campaignId}
+        and upper(coalesce(q.decision, '')) <> 'REJECT'
+      order by c.id, (upper(q.decision) = 'HOT_LEAD') desc, q.overall_score desc nulls last
+    ) t
+    order by (t.best_contact <> '') desc, (upper(t.decision) = 'HOT_LEAD') desc,
+             t.overall_score desc nulls last
     limit ${limit}`;
 
   return { summary, opportunities };
@@ -779,19 +793,35 @@ export async function getLatestJob(kind: string): Promise<JobView | null> {
   return getJob(row.id);
 }
 
-export async function getLinkedinCookieDraft(): Promise<{ cookie: string; useMock: boolean }> {
+export async function getLinkedinAccountDraft(): Promise<{ email: string }> {
   try {
-    const rootDir = "/Users/rakshityadav/Desktop/SASS/ai marketing/ai-lead-generation";
-    const envPath = path.join(rootDir, ".env");
-    if (!fs.existsSync(envPath)) return { cookie: "", useMock: false };
-    const content = fs.readFileSync(envPath, "utf8");
-    const matchCookie = content.match(/^LINKEDIN_LI_AT=(.*)$/m);
-    const matchMock = content.match(/^MOCK_LINKEDIN=(.*)$/m);
-    return {
-      cookie: matchCookie ? matchCookie[1].trim() : "",
-      useMock: matchMock ? matchMock[1].trim() === "true" : false,
-    };
+    const ctx = await getOnboardingContext();
+    return { email: ctx?.linkedinEmail ?? "" };
   } catch {
-    return { cookie: "", useMock: false };
+    return { email: "" };
   }
 }
+
+export async function goBackToPlan(): Promise<void> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return;
+  await setOnboardingStep(ctx.dbUserId, "plan");
+}
+
+export async function cancelJob(jobId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const GO_API_URL = process.env.GO_API_URL ?? "http://localhost:8090";
+    const res = await fetch(`${GO_API_URL}/v1/jobs/${jobId}/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      return { ok: false, error: err.error || "Failed to cancel job." };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err.message };
+  }
+}
+

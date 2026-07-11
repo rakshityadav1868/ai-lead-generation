@@ -17,6 +17,7 @@ import {
   startAgentLaunch,
   startFullDiscovery,
   startPreviewDiscovery,
+  goBackToPlan,
   type DiscoveryReview,
   type JobView,
 } from "@/lib/onboarding/actions";
@@ -47,6 +48,13 @@ export function DiscoveryStep({
   const [agentName] = useState(`${campaignName} Agent`);
   const [error, setError] = useState(jobFailed);
   const [pending, startTransition] = useTransition();
+  
+  const handleBackToPlan = () => {
+    startTransition(async () => {
+      await goBackToPlan();
+      router.push("/onboarding/plan");
+    });
+  };
 
   const loadReview = (next: Phase) =>
     startTransition(async () => {
@@ -114,15 +122,17 @@ export function DiscoveryStep({
         setError(res.error ?? "Could not launch the agent.");
         return;
       }
-      setLaunchJobId(res.job_id);
+      // Mark onboarding complete and jump straight to the dashboard.
+      // The agent job continues running in the background — the dashboard
+      // shows a live floating widget with real-time progress.
+      await completeOnboarding();
+      router.push(`/dashboard?agent_job=${res.job_id}`);
     });
   };
 
-  const onLaunched = () =>
-    startTransition(async () => {
-      await completeOnboarding();
-      router.push("/dashboard");
-    });
+  // onLaunched is no longer used (redirect happens inside launch()) but kept
+  // as a safety fallback in case JobProgress fires it.
+  const onLaunched = () => router.push("/dashboard");
 
   const hasResults =
     review && (review.summary.companies > 0 || review.opportunities.length > 0);
@@ -191,7 +201,7 @@ export function DiscoveryStep({
 
             <div className="flex justify-end">
               <NextButton
-                label="Run full discovery"
+                label="Launch agent"
                 pending={pending}
                 onClick={runFull}
               />
@@ -213,7 +223,7 @@ export function DiscoveryStep({
               />
               <button
                 type="button"
-                onClick={() => router.push("/onboarding/plan")}
+                onClick={handleBackToPlan}
                 className="inline-flex h-11 items-center rounded-xl px-4 text-[13.5px] font-medium text-mist outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-leaf-500"
               >
                 Back to the plan
@@ -276,7 +286,7 @@ export function DiscoveryStep({
             />
             <NextButton
               label="Back to the plan"
-              onClick={() => router.push("/onboarding/plan")}
+              onClick={handleBackToPlan}
             />
           </StepCard>
         )
@@ -309,7 +319,9 @@ function LeadList({
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-[14px] font-medium text-ink">{opp.name}</p>
+                <p className="text-[15px] font-semibold text-ink">
+                  {opp.best_contact || opp.name}
+                </p>
                 <span
                   className={cn(
                     "rounded-md border px-1.5 py-0.5 text-[11px] font-medium",
@@ -326,17 +338,14 @@ function LeadList({
                   </span>
                 ) : null}
               </div>
+              {opp.best_contact ? (
+                <p className="mt-0.5 text-[13px] font-medium text-ink-soft">
+                  {[opp.best_contact_title, opp.name].filter(Boolean).join(" · ")}
+                </p>
+              ) : null}
               <p className="mt-0.5 text-[12.5px] text-mist">
                 {[opp.industry, opp.employee_count].filter(Boolean).join(" · ")}
               </p>
-              {opp.best_contact ? (
-                <p className="mt-1 text-[12.5px] font-medium text-ink-soft">
-                  {opp.best_contact}
-                  {opp.best_contact_title ? (
-                    <span className="font-normal text-mist"> · {opp.best_contact_title}</span>
-                  ) : null}
-                </p>
-              ) : null}
               {opp.reasoning ? (
                 <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-ink-soft">
                   {opp.reasoning}

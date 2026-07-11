@@ -78,5 +78,21 @@ type Config struct {
 	// graph is created when nil.
 	OutputGraph *graph.KnowledgeGraph
 
+	// WorkerCount is how many companies in a batch are processed concurrently
+	// through the graph-free stages (enrich → qualify → people → score). Graph
+	// persistence stays serial. <= 1 keeps the original one-at-a-time behavior.
+	WorkerCount int
+
+	// KeepAllCompanies disables the company qualification gate: every discovered
+	// company proceeds to people discovery and is persisted, regardless of its
+	// decision. Used by the onboarding preview, which must always surface a few
+	// companies + contacts even when the strict qualifier would reject them.
+	KeepAllCompanies bool
+
+	// TargetRoles are the campaign's desired decision-maker roles (e.g. "CEO",
+	// "CTO"). The best contact per company is chosen to match these first, so the
+	// UI shows the decision-maker the user asked for rather than any employee.
+	TargetRoles []string
+
 	Logger *slog.Logger
 }

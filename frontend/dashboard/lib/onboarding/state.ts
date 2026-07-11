@@ -23,6 +23,8 @@ export type OnboardingContext = {
   businessProfileId: string | null;
   campaignId: string | null;
   completed: boolean;
+  /** LinkedIn email stored in DB (empty string when not yet connected) */
+  linkedinEmail: string;
 };
 
 // Ensures a users row exists for the authenticated account and returns the
@@ -44,12 +46,13 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
       business_profile_id: string | null;
       campaign_id: string | null;
       completed_at: string | null;
+      linkedin_email: string | null;
     }[]
   >`
     insert into onboarding_states (user_id)
     values (${dbUser.id})
     on conflict (user_id) do update set user_id = excluded.user_id
-    returning current_step, business_profile_id, campaign_id, completed_at`;
+    returning current_step, business_profile_id, campaign_id, completed_at, linkedin_email`;
 
   return {
     user,
@@ -58,6 +61,7 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
     businessProfileId: state.business_profile_id,
     campaignId: state.campaign_id,
     completed: state.completed_at !== null,
+    linkedinEmail: state.linkedin_email ?? "",
   };
 }
 

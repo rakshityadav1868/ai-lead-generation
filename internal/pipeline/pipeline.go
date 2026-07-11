@@ -3,6 +3,8 @@ package pipeline
 import (
 	"context"
 	"log/slog"
+	"strings"
+	"sync"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/contacts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery"
@@ -102,53 +104,29 @@ type qualifiedLead struct {
 // emit. People discovery and people scoring run ONLY for companies that pass the
 // company gate, so a rejected company never costs people/contact budget.
 func (p *Pipeline) processBatch(ctx context.Context, batch discovery.DiscoveryBatch, emit EmitFunc) {
+	// Compute the graph-free stages (enrich → qualify → people → score) for every
+	// candidate — concurrently when WorkerCount > 1 — then persist the survivors
+	// serially (the graph is not thread-safe). Order is preserved so leads emit
+	// in discovery order regardless of which worker finished first.
+	survivors := make([]*qualifiedLead, len(batch.Candidates))
+	p.computeCandidates(ctx, batch.Candidates, survivors)
+
 	var pending []qualifiedLead
 	var contactInputs []contacts.CompanyInput
-
-	for _, cand := range batch.Candidates {
-		if ctx.Err() != nil {
-			return
+	for _, s := range survivors {
+		if s == nil {
+			continue // rejected / dropped
 		}
-		company := cand.Company
+		// 5. Persist the qualified company + its people overlay (serial).
+		discovery.PersistCandidate(p.graph, &s.company)
+		p.persistPeople(s.company.LinkedInURL, s.company.Name, s.company.Website, s.people)
 
-		// 1. Enrichment (mutates the company profile in place).
-		p.enrich(ctx, &company)
-
-		// 2. Company qualification (the gate).
-		result := p.qualify(ctx, company, cand)
-		// A NEEDS_ENRICHMENT verdict means "get more data, then re-judge" — give
-		// it exactly one more enrichment pass before deciding.
-		if result != nil && result.Decision == qualification.NeedsEnrichment && p.cfg.Enrichment != nil {
-			p.enrich(ctx, &company)
-			result = p.qualify(ctx, company, cand)
-		}
-		if result == nil || !result.ShouldResearch() {
-			continue // REJECT / LOW_PRIORITY / still NEEDS_ENRICHMENT → dropped
-		}
-
-		// 3. People discovery + enrichment (deterministic, no LLM), gated behind
-		//    the company qualification.
-		discovered := p.discoverPeople(ctx, company)
-
-		// 4. AI Qualification: blend company + people into the scored lead.
-		lead := p.scoreLead(ctx, result, company, cand, discovered)
-
-		// 5. Persist the qualified company + its people overlay.
-		discovery.PersistCandidate(p.graph, &company)
-		p.persistPeople(company.LinkedInURL, company.Name, company.Website, discovered)
-
-		pending = append(pending, qualifiedLead{
-			company: company,
-			lead:    lead,
-			people:  discovered,
-			query:   cand.PlannerQuery,
-			signals: signalLabels(cand.BuyingSignals),
-		})
+		pending = append(pending, *s)
 		contactInputs = append(contactInputs, contacts.CompanyInput{
-			CompanyID:   company.LinkedInURL, // matches PersistCandidate's node key
-			CompanyName: company.Name,
-			Website:     company.Website,
-			LinkedInURL: company.LinkedInURL,
+			CompanyID:   s.company.LinkedInURL, // matches PersistCandidate's node key
+			CompanyName: s.company.Name,
+			Website:     s.company.Website,
+			LinkedInURL: s.company.LinkedInURL,
 		})
 	}
 
@@ -174,6 +152,91 @@ func (p *Pipeline) processBatch(ctx context.Context, batch discovery.DiscoveryBa
 			OutreachContext: pl.lead.OutreachContext,
 			Explanation:     pl.lead.Explanation,
 		})
+	}
+}
+
+// computeCandidates runs the graph-free stages for every candidate, writing each
+// survivor into out[i] (nil for rejected/dropped). With WorkerCount > 1 the
+// candidates are processed concurrently over a bounded worker pool; these stages
+// never touch the shared graph, so this is race-free.
+func (p *Pipeline) computeCandidates(ctx context.Context, cands []discovery.DiscoveryCandidate, out []*qualifiedLead) {
+	workers := p.cfg.WorkerCount
+	if workers < 1 {
+		workers = 1
+	}
+	if workers == 1 {
+		for i, cand := range cands {
+			if ctx.Err() != nil {
+				return
+			}
+			out[i] = p.computeOne(ctx, cand)
+		}
+		return
+	}
+
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for i, cand := range cands {
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int, cand discovery.DiscoveryCandidate) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out[i] = p.computeOne(ctx, cand)
+		}(i, cand)
+	}
+	wg.Wait()
+}
+
+// computeOne runs enrich → company-qualify (gate) → people discovery → lead
+// scoring for a single candidate, returning nil when the company is rejected.
+// It touches only its own local company copy, never the shared graph.
+func (p *Pipeline) computeOne(ctx context.Context, cand discovery.DiscoveryCandidate) *qualifiedLead {
+	if ctx.Err() != nil {
+		return nil
+	}
+	company := cand.Company
+
+	// 1. Enrichment (mutates the local company profile in place).
+	p.enrich(ctx, &company)
+
+	// 2. Company qualification (the gate).
+	result := p.qualify(ctx, company, cand)
+	// A NEEDS_ENRICHMENT verdict means "get more data, then re-judge" — give it
+	// exactly one more enrichment pass before deciding.
+	if result != nil && result.Decision == qualification.NeedsEnrichment && p.cfg.Enrichment != nil {
+		p.enrich(ctx, &company)
+		result = p.qualify(ctx, company, cand)
+	}
+	if p.cfg.KeepAllCompanies {
+		// Preview: never drop a company. Synthesize a neutral verdict when the
+		// qualifier is absent/errored so people discovery + persistence still run.
+		if result == nil {
+			result = &qualification.QualificationResult{
+				Decision:           qualification.LowPriority,
+				QualificationScore: 50,
+				Reasoning:          "Surfaced in preview without full qualification.",
+			}
+		}
+	} else if result == nil || !result.ShouldResearch() {
+		return nil // REJECT / LOW_PRIORITY / still NEEDS_ENRICHMENT → dropped
+	}
+
+	// 3. People discovery + enrichment, gated behind company qualification.
+	discovered := p.discoverPeople(ctx, company)
+
+	// 4. AI Qualification: blend company + people into the scored lead.
+	lead := p.scoreLead(ctx, result, company, cand, discovered)
+
+	return &qualifiedLead{
+		company: company,
+		lead:    lead,
+		people:  discovered,
+		query:   cand.PlannerQuery,
+		signals: signalLabels(cand.BuyingSignals),
 	}
 }
 
@@ -226,7 +289,97 @@ func (p *Pipeline) scoreLead(ctx context.Context, companyResult *qualification.Q
 		Evidence:            buildEvidence(cand.Evidence),
 		People:              views,
 	}
-	return p.cfg.Qualification.ScoreLead(ctx, companyResult, input)
+	lead := p.cfg.Qualification.ScoreLead(ctx, companyResult, input)
+	// Choose the contact that matches the campaign's target roles (CEO/CTO/…) so
+	// the UI shows the decision-maker the user asked for — not just any employee,
+	// and not a null contact when the LLM (rate-limited) returned none.
+	if lead != nil && len(views) > 0 {
+		if bc := pickBestContact(views, p.cfg.TargetRoles); bc != nil {
+			lead.BestContact = bc
+		}
+	}
+	return lead
+}
+
+// pickBestContact ranks discovered people by how well they match the campaign's
+// target roles, with a seniority fallback, and returns the best one.
+func pickBestContact(views []people.PersonView, targetRoles []string) *people.PersonView {
+	if len(views) == 0 {
+		return nil
+	}
+	best, bestScore := 0, -1
+	for i := range views {
+		s := contactRoleScore(views[i], targetRoles)
+		if s > bestScore || (s == bestScore && views[i].Confidence > views[best].Confidence) {
+			best, bestScore = i, s
+		}
+	}
+	return &views[best]
+}
+
+// seniorityWeights ranks decision-maker seniority for the fallback when no
+// explicit target role matches (higher = more senior).
+var seniorityWeights = []struct {
+	kw string
+	w  int
+}{
+	{"chief executive", 60}, {"ceo", 60}, {"founder", 58}, {"co-founder", 58},
+	{"cofounder", 58}, {"owner", 52}, {"president", 48}, {"chief technology", 46},
+	{"cto", 46}, {"chief", 44}, {"vice president", 32}, {"vp ", 32}, {"vp,", 32},
+	{"head of", 30}, {"director", 24}, {"lead", 14}, {"manager", 10},
+}
+
+// roleStopwords are non-distinguishing tokens dropped from role matching.
+var roleStopwords = map[string]bool{
+	"of": true, "the": true, "and": true, "with": true, "for": true, "a": true,
+	"an": true, "in": true, "to": true, "focus": true, "oversight": true,
+}
+
+// roleTokens splits a role phrase into distinguishing lowercase tokens, keeping
+// parenthetical abbreviations (e.g. "Chief Technology Officer (CTO)" → chief,
+// technology, officer, cto).
+func roleTokens(role string) []string {
+	fields := strings.FieldsFunc(strings.ToLower(role), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+	})
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if len(f) >= 2 && !roleStopwords[f] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// contactRoleScore scores a person by target-role match first, then seniority,
+// then confidence — so the campaign's requested role (e.g. CTO) wins. Matching is
+// token-based so a verbose target ("Chief Technology Officer (CTO)") still hits a
+// short title ("CTO").
+func contactRoleScore(v people.PersonView, targetRoles []string) int {
+	hay := " " + strings.ToLower(strings.Join([]string{v.Title, v.Role, v.Headline}, " ")) + " "
+	score := 0
+	for _, r := range targetRoles {
+		matched := 0
+		toks := roleTokens(r)
+		for _, tok := range toks {
+			if strings.Contains(hay, " "+tok+" ") || strings.Contains(hay, "("+tok+")") {
+				matched++
+			}
+		}
+		if matched > 0 && matched == len(toks) {
+			score += 200 // full role match dominates
+		} else if matched > 0 {
+			score += 40 * matched // partial credit per shared token
+		}
+	}
+	for _, s := range seniorityWeights {
+		if strings.Contains(hay, s.kw) {
+			score += s.w
+			break // count the most senior title only
+		}
+	}
+	score += v.Confidence / 10
+	return score
 }
 
 // persistPeople overlays the discovered people onto the shared graph (one-company

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,6 +34,10 @@ type server struct {
 	browserEngine  string
 	chromeProfile  string
 	firefoxProfile string
+
+	// activeJobs tracks running job cancel functions keyed by jobID so we can
+	// stop all work when the user signs out.
+	activeJobs sync.Map // map[jobID]context.CancelFunc
 }
 
 func main() {
@@ -96,6 +101,8 @@ func main() {
 	mux.HandleFunc("POST /v1/discovery/run", srv.handleDiscoveryRun)
 	mux.HandleFunc("POST /v1/agent/launch", srv.handleAgentLaunch)
 	mux.HandleFunc("GET /v1/jobs/{id}", srv.handleGetJob)
+	mux.HandleFunc("POST /v1/jobs/{id}/cancel", srv.handleCancelJob)
+	mux.HandleFunc("POST /v1/jobs/cancel-user", srv.handleCancelUserJobs)
 
 	httpServer := &http.Server{
 		Addr:              *addr,
@@ -167,4 +174,28 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, format string, args ...any) {
 	writeJSON(w, status, map[string]string{"error": fmt.Sprintf(format, args...)})
+}
+
+func ForceLoadDotEnv(filename string) {
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		key := strings.TrimSpace(parts[0])
+		val := strings.TrimSpace(parts[1])
+		if (strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`)) ||
+			(strings.HasPrefix(val, "'") && strings.HasSuffix(val, "'")) {
+			val = val[1 : len(val)-1]
+		}
+		os.Setenv(key, val)
+	}
 }

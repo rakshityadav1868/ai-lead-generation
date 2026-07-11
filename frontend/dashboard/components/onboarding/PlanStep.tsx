@@ -172,34 +172,6 @@ export function PlanStep({
             </div>
           </StepCard>
 
-          {plan.queries.length > 0 ? (
-            <StepCard>
-              <p className="text-[13px] font-medium text-ink">
-                Search queries the agent will run{" "}
-                <span className="font-normal text-mist">
-                  ({plan.queries.length} · budget {plan.max_companies} companies)
-                </span>
-              </p>
-              <ul className="mt-3 space-y-1.5">
-                {plan.queries.slice(0, 8).map((q, i) => (
-                  <li
-                    key={`${q.query}-${i}`}
-                    className="truncate font-mono text-[12.5px] text-ink-soft"
-                  >
-                    <span className="mr-2 rounded bg-paper px-1.5 py-0.5 text-[11px] text-mist">
-                      {q.source ?? "search"}
-                    </span>
-                    {q.query}
-                  </li>
-                ))}
-                {plan.queries.length > 8 ? (
-                  <li className="text-[12.5px] text-mist">
-                    … and {plan.queries.length - 8} more
-                  </li>
-                ) : null}
-              </ul>
-            </StepCard>
-          ) : null}
 
           <ErrorNote message={error} />
           <div className="flex justify-end">
