@@ -30,6 +30,9 @@ debug/
 *.html
 *.json
 !package.json
+!tsconfig.json
+!tsconfig.*.json
+!next.config.json
 
 # Marketing site is real source, not a dump
 !website/*.html
