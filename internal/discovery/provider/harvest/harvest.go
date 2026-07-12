@@ -28,6 +28,12 @@ const (
 	defaultBase          = "https://api.apify.com/v2"
 	profileSearchActorID = "harvestapi~linkedin-profile-search"
 	profileScraperActorID = "harvestapi~linkedin-profile-scraper"
+	// companyDetailActorID scrapes a company's LinkedIn page (no cookies, bulk) to
+	// backfill website/industry/description — the firmographics profile-search omits.
+	companyDetailActorID = "harvestapi~linkedin-company"
+	// maxCompanyEnrich caps the bulk company scrape so one discovery can't blow the
+	// Apify budget on a huge people set.
+	maxCompanyEnrich = 30
 )
 
 // Provider is the HarvestAPI/Apify adapter.
@@ -40,6 +46,10 @@ type Provider struct {
 	// Actor IDs are overridable so a vendor slug rename is config, not a redeploy.
 	searchActor  string
 	scraperActor string
+	companyActor string
+	// enrichCompanies backfills company firmographics (website/industry/description)
+	// from each person's company LinkedIn URL so the qualifier has real data to judge.
+	enrichCompanies bool
 }
 
 // Option configures the provider.
@@ -71,14 +81,28 @@ func WithScraperActor(id string) Option {
 	}
 }
 
+// WithCompanyActor overrides the company-detail actor ID.
+func WithCompanyActor(id string) Option {
+	return func(p *Provider) {
+		if strings.TrimSpace(id) != "" {
+			p.companyActor = id
+		}
+	}
+}
+
+// WithCompanyEnrich toggles the post-search company firmographic backfill.
+func WithCompanyEnrich(on bool) Option { return func(p *Provider) { p.enrichCompanies = on } }
+
 // New builds a HarvestAPI provider. token is the Apify API token (APIFY_TOKEN).
 func New(token string, opts ...Option) *Provider {
 	p := &Provider{
-		token:        strings.TrimSpace(token),
-		baseURL:      defaultBase,
-		http:         &http.Client{Timeout: 120 * time.Second},
-		searchActor:  profileSearchActorID,
-		scraperActor: profileScraperActorID,
+		token:           strings.TrimSpace(token),
+		baseURL:         defaultBase,
+		http:            &http.Client{Timeout: 120 * time.Second},
+		searchActor:     profileSearchActorID,
+		scraperActor:    profileScraperActorID,
+		companyActor:    companyDetailActorID,
+		enrichCompanies: true,
 	}
 	for _, o := range opts {
 		o(p)
@@ -129,11 +153,58 @@ func (p *Provider) searchPeople(ctx context.Context, icp provider.ICP) (provider
 	// or was hitting the 300-char 400 error). Use only Titles here; the
 	// structured filters (currentJobTitles, locations, industries) are passed
 	// separately below.
-	rawQuery := strings.Join(icp.Titles, " ")
-	if strings.TrimSpace(rawQuery) == "" {
-		// No titles configured — use first keyword shortened to a usable length.
+	var rawQuery string
+	var titleQuery string
+	if len(icp.Titles) > 0 {
+		var quoted []string
+		length := 0
+		for _, t := range icp.Titles {
+			t = strings.TrimSpace(t)
+			if t == "" {
+				continue
+			}
+			part := fmt.Sprintf(`"%s"`, t)
+			if length+len(part)+4 > 100 {
+				break
+			}
+			quoted = append(quoted, part)
+			length += len(part) + 4
+		}
+		if len(quoted) > 0 {
+			titleQuery = fmt.Sprintf("(%s)", strings.Join(quoted, " OR "))
+		}
+	}
+
+	var industryQuery string
+	if len(icp.Industries) > 0 {
+		var quoted []string
+		length := 0
+		for _, ind := range icp.Industries {
+			ind = strings.TrimSpace(ind)
+			if ind == "" {
+				continue
+			}
+			part := fmt.Sprintf(`"%s"`, ind)
+			if length+len(part)+4 > 80 {
+				break
+			}
+			quoted = append(quoted, part)
+			length += len(part) + 4
+		}
+		if len(quoted) > 0 {
+			industryQuery = fmt.Sprintf("(%s)", strings.Join(quoted, " OR "))
+		}
+	}
+
+	if titleQuery != "" && industryQuery != "" {
+		rawQuery = fmt.Sprintf("%s %s", titleQuery, industryQuery)
+	} else if titleQuery != "" {
+		rawQuery = titleQuery
+	} else if industryQuery != "" {
+		rawQuery = industryQuery
+	} else {
+		// Fallback to keywords
 		for _, kw := range icp.Keywords {
-			// Take only the first 3 words of any planner sentence.
 			words := strings.Fields(kw)
 			if len(words) > 3 {
 				words = words[:3]
@@ -143,10 +214,11 @@ func (p *Provider) searchPeople(ctx context.Context, icp provider.ICP) (provider
 				break
 			}
 		}
+		if len(rawQuery) > 100 {
+			rawQuery = rawQuery[:100]
+		}
 	}
-	if len(rawQuery) > 100 {
-		rawQuery = rawQuery[:100]
-	}
+
 	input := map[string]any{
 		"searchQuery": rawQuery,
 		"maxItems":    clampMax(icp.MaxPeople, 100),
@@ -165,7 +237,19 @@ func (p *Provider) searchPeople(ctx context.Context, icp provider.ICP) (provider
 			people = append(people, person)
 		}
 	}
-	return provider.FetchResult{People: people, Cost: costPeople(len(people), false)}, nil
+
+	// Backfill company firmographics (website/industry/description) from each
+	// person's company LinkedIn URL. profile-search returns only a company name +
+	// LinkedIn URL, which leaves the downstream qualifier with nothing to judge
+	// ("insufficient metadata"). One bulk company scrape fixes that; it also
+	// stamps each person's CompanyDomain so people/companies merge on a real domain.
+	companies := p.backfillCompanies(ctx, people)
+
+	return provider.FetchResult{
+		Companies: companies,
+		People:    people,
+		Cost:      costPeople(len(people), false) + costCompanies(len(companies)),
+	}, nil
 }
 
 // enrichPeople runs the profile-scraper actor over the ICP's person seeds.

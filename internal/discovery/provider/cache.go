@@ -45,7 +45,9 @@ func (c *CachingProvider) Capabilities() []Capability   { return c.inner.Capabil
 
 // Fetch returns a cached result when present, otherwise calls the inner provider
 // and stores the result. Errors are never cached (a transient failure must not
-// poison the window).
+// poison the window). Empty results are likewise not cached: an upstream actor
+// that returns an empty set under rate-limiting/throttling would otherwise be
+// frozen as "no results" for the whole TTL, suppressing real data on later runs.
 func (c *CachingProvider) Fetch(ctx context.Context, req FetchRequest) (FetchResult, error) {
 	key := cacheKey(c.inner.Name(), req)
 	if hit, ok := c.cache.Get(key); ok {
@@ -54,6 +56,9 @@ func (c *CachingProvider) Fetch(ctx context.Context, req FetchRequest) (FetchRes
 	res, err := c.inner.Fetch(ctx, req)
 	if err != nil {
 		return res, err
+	}
+	if len(res.People) == 0 && len(res.Companies) == 0 {
+		return res, nil // don't cache an empty (possibly throttled) response
 	}
 	c.cache.Set(key, res)
 	return res, nil

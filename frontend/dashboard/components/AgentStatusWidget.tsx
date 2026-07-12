@@ -54,8 +54,10 @@ export function AgentStatusWidget({ jobId }: { jobId: string }) {
       if (j.status === "done") {
         setStatus("done");
         if (intervalRef.current) clearInterval(intervalRef.current);
-        // Refresh the page after 3s to show new contacts
+        // Refresh to surface the new contacts, then dismiss the widget so it
+        // disappears once discovery (companies → people → qualification) is done.
         setTimeout(() => router.refresh(), 3000);
+        setTimeout(() => setStatus("dismissed"), 5000);
       } else if (j.status === "error") {
         setStatus("error");
         if (intervalRef.current) clearInterval(intervalRef.current);
@@ -132,10 +134,10 @@ export function AgentStatusWidget({ jobId }: { jobId: string }) {
           </div>
           <div>
             <p className="text-[13px] font-semibold text-white leading-tight">
-              {isDone ? "Agent launched ✓" : isError ? "Agent error" : "Agent running"}
+              {isDone ? "Discovery complete ✓" : isError ? "Discovery error" : "Discovering leads"}
             </p>
             <p className="text-[11px] text-green-400/70 leading-tight mt-0.5">
-              {isDone ? "Contacts found and ready" : isError ? "Check activity feed" : "Searching for leads…"}
+              {isDone ? "New companies & contacts ready" : isError ? "Check activity feed" : "Finding companies & decision makers…"}
             </p>
           </div>
         </div>

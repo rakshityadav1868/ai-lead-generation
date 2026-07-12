@@ -116,17 +116,24 @@ export function DiscoveryStep({
   const launch = () => {
     setError("");
     startTransition(async () => {
+      // 1. Kick off the full discovery run in the background (we do not await its completion on screen!)
+      const discRes = await startFullDiscovery();
+      if (discRes.error || !discRes.job_id) {
+        setError(discRes.error ?? "Could not start full discovery in background.");
+        return;
+      }
+
       await finishDiscoveryStep();
       const res = await startAgentLaunch(agentName);
-      if (res.error || !res.job_id) {
-        setError(res.error ?? "Could not launch the agent.");
+      if (res.error) {
+        setError(res.error);
         return;
       }
       // Mark onboarding complete and jump straight to the dashboard.
-      // The agent job continues running in the background — the dashboard
+      // The discovery job continues running in the background — the dashboard
       // shows a live floating widget with real-time progress.
       await completeOnboarding();
-      router.push(`/dashboard?agent_job=${res.job_id}`);
+      router.push(`/dashboard?agent_job=${discRes.job_id}`);
     });
   };
 
@@ -193,7 +200,7 @@ export function DiscoveryStep({
               <p>
                 A quick sample from your top searches — {review.opportunities.length}{" "}
                 qualified {review.opportunities.length === 1 ? "lead" : "leads"} with
-                their best contact. Run the full discovery to find everyone.
+                their best contact. Launch the agent to run the full discovery and start outreach.
               </p>
             </div>
 
@@ -203,7 +210,7 @@ export function DiscoveryStep({
               <NextButton
                 label="Launch agent"
                 pending={pending}
-                onClick={runFull}
+                onClick={launch}
               />
             </div>
           </div>
@@ -297,6 +304,8 @@ export function DiscoveryStep({
 
 // Shared lead renderer. With onDecide it shows accept/reject controls; without,
 // it's the read-only preview.
+import { Briefcase, MapPin, Linkedin } from "lucide-react";
+
 function LeadList({
   opportunities,
   onDecide,
@@ -305,82 +314,121 @@ function LeadList({
   onDecide?: (companyId: string, accept: boolean) => void;
 }) {
   return (
-    <ul className={cn(onDecide ? "divide-y divide-ink/6" : "space-y-3")}>
+    <ul className="space-y-4">
       {opportunities.map((opp) => {
         const rejected = opp.status === "not_a_fit";
+        const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(opp.best_contact || opp.name)}&background=f0e6d2&color=5c7a5c&bold=true&rounded=true&size=128`;
+
         return (
           <li
             key={opp.company_id}
             className={cn(
-              "flex items-start gap-4 transition-opacity",
-              onDecide ? "px-5 py-4" : "rounded-2xl border border-ink/8 bg-white px-5 py-4",
-              rejected && "opacity-45"
+              "flex items-start gap-4 rounded-2xl border border-ink/8 bg-white px-5 py-4 transition-opacity duration-200",
+              rejected && "opacity-45 bg-ink/5"
             )}
           >
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-[15px] font-semibold text-ink">
-                  {opp.best_contact || opp.name}
+            {/* Left: Avatar */}
+            <div className="size-11 shrink-0 rounded-full overflow-hidden border border-ink/5 bg-cream flex items-center justify-center">
+              <img
+                src={avatarUrl}
+                alt={opp.best_contact || opp.name}
+                className="size-full object-cover"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+            </div>
+
+            {/* Middle: Details */}
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-[14.5px] font-semibold text-ink leading-none">
+                  {opp.best_contact || "Unnamed Contact"}
                 </p>
+                {opp.best_contact_linkedin ? (
+                  <a
+                    href={opp.best_contact_linkedin}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex size-4 items-center justify-center rounded bg-[#0077b5]/10 text-[#0077b5] hover:bg-[#0077b5]/20 transition-colors"
+                    aria-label="LinkedIn Profile"
+                  >
+                    <Linkedin className="size-2.5 fill-current" />
+                  </a>
+                ) : null}
                 <span
                   className={cn(
-                    "rounded-md border px-1.5 py-0.5 text-[11px] font-medium",
-                    opp.decision.toUpperCase() === "HOT_LEAD"
-                      ? "border-amber-100 bg-amber-50 text-amber-600"
-                      : "border-leaf-200 bg-leaf-50 text-leaf-700"
+                    "rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase",
+                    (opp.decision || "").toUpperCase() === "HOT_LEAD"
+                      ? "bg-amber-50 text-amber-700 border border-amber-200"
+                      : "bg-leaf-50 text-leaf-700 border border-leaf-200"
                   )}
                 >
-                  {opp.decision.toUpperCase() === "HOT_LEAD" ? "Hot lead" : "Qualified"}
+                  {(opp.decision || "").toUpperCase() === "HOT_LEAD" ? "Hot lead" : "Qualified"}
                 </span>
                 {opp.overall_score !== null ? (
-                  <span className="text-[12px] text-mist tabular-nums">
+                  <span className="text-[12px] font-medium text-mist tabular-nums">
                     {opp.overall_score}/100
                   </span>
                 ) : null}
               </div>
-              {opp.best_contact ? (
-                <p className="mt-0.5 text-[13px] font-medium text-ink-soft">
-                  {[opp.best_contact_title, opp.name].filter(Boolean).join(" · ")}
-                </p>
-              ) : null}
-              <p className="mt-0.5 text-[12.5px] text-mist">
-                {[opp.industry, opp.employee_count].filter(Boolean).join(" · ")}
+
+              <p className="text-[13px] font-medium text-ink-soft">
+                {[opp.best_contact_title, opp.name].filter(Boolean).join(" · ")}
               </p>
+
+              {/* Badges row */}
+              <div className="flex flex-wrap gap-2 pt-0.5">
+                {opp.industry ? (
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-ink/5 px-2.5 py-1 text-[11.5px] font-medium text-ink-soft">
+                    <Briefcase className="size-3 text-mist" />
+                    {opp.industry}
+                  </span>
+                ) : null}
+                {opp.location ? (
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-ink/5 px-2.5 py-1 text-[11.5px] font-medium text-ink-soft">
+                    <MapPin className="size-3 text-mist" />
+                    {opp.location}
+                  </span>
+                ) : null}
+                {opp.employee_count ? (
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-ink/5 px-2.5 py-1 text-[11.5px] font-medium text-ink-soft">
+                    {opp.employee_count} employees
+                  </span>
+                ) : null}
+              </div>
+
               {opp.reasoning ? (
-                <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-ink-soft">
+                <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
                   {opp.reasoning}
                 </p>
               ) : null}
             </div>
+
+            {/* Right: Decide (Reject/Accept) */}
             {onDecide ? (
-              <div className="flex shrink-0 gap-1.5">
+              <div className="shrink-0 pt-0.5">
                 <button
                   type="button"
-                  onClick={() => onDecide(opp.company_id, true)}
-                  aria-label={`Accept ${opp.name}`}
-                  aria-pressed={!rejected}
+                  onClick={() => onDecide(opp.company_id, rejected)}
                   className={cn(
-                    "flex size-8 items-center justify-center rounded-lg border outline-none focus-visible:ring-2 focus-visible:ring-leaf-500",
-                    !rejected
-                      ? "border-leaf-600 bg-leaf-600 text-white"
-                      : "border-ink/10 text-mist hover:text-leaf-700"
-                  )}
-                >
-                  <Check className="size-4" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDecide(opp.company_id, false)}
-                  aria-label={`Reject ${opp.name}`}
-                  aria-pressed={rejected}
-                  className={cn(
-                    "flex size-8 items-center justify-center rounded-lg border outline-none focus-visible:ring-2 focus-visible:ring-leaf-500",
+                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-semibold border transition-all outline-none",
                     rejected
-                      ? "border-ink bg-ink text-white"
-                      : "border-ink/10 text-mist hover:text-ink"
+                      ? "border-leaf-600 bg-leaf-50 text-leaf-700 hover:bg-leaf-100"
+                      : "border-ink/10 text-mist hover:text-ink hover:bg-ink/5"
                   )}
                 >
-                  <X className="size-4" aria-hidden />
+                  {rejected ? (
+                    <>
+                      <Check className="size-3.5" />
+                      Accept
+                    </>
+                  ) : (
+                    <>
+                      <X className="size-3.5" />
+                      Reject
+                    </>
+                  )}
                 </button>
               </div>
             ) : null}

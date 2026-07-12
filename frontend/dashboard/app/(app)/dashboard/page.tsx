@@ -9,7 +9,6 @@ import {
 } from "@/lib/api/dashboard";
 import { AgentCard } from "@/components/AgentCard";
 import { ActivityFeed } from "@/components/ActivityFeed";
-import { AgentStatusWidget } from "@/components/AgentStatusWidget";
 import { ResumeDiscoveryTrigger } from "@/components/ResumeDiscoveryTrigger";
 import {
   Avatar,
@@ -24,7 +23,7 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<{ website?: string; agent_job?: string; resume?: string }>;
 }) {
-  const { website, agent_job: agentJob, resume } = await searchParams;
+  const { website, resume } = await searchParams;
   const isResume = resume === "1";
   
   // Fetch dynamic data from API layer
@@ -45,8 +44,8 @@ export default async function DashboardPage({
 
   return (
     <div className="space-y-8">
-      {/* Floating live agent widget — injected by "Launch agent" redirect */}
-      {agentJob && <AgentStatusWidget jobId={agentJob} />}
+      {/* The floating live discovery widget is mounted app-wide from (app)/layout.tsx
+          so it persists across route changes until the discovery job completes. */}
 
       {/* Auto-resume trigger — fires when user signs back in after mid-discovery sign-out */}
       {isResume && <ResumeDiscoveryTrigger />}

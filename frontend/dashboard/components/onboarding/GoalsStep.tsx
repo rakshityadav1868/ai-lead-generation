@@ -53,8 +53,6 @@ const EMPTY: CampaignAnswers = {
   priority: "reply_rate",
   pain_points: [],
   objections: [],
-  cta: "",
-  language: "English",
 };
 
 type Phase = "suggesting" | "editing" | "strategy";
@@ -71,8 +69,6 @@ function answersFrom(source: Record<string, unknown>): CampaignAnswers {
     priority: str(source.priority, "reply_rate"),
     pain_points: arr(source.pain_points),
     objections: arr(source.objections),
-    cta: str(source.cta, ""),
-    language: str(source.language, "English"),
   };
 }
 
@@ -237,25 +233,7 @@ export function GoalsStep({
               values={answers.objections}
               onChange={(v) => set("objections", v)}
             />
-            <div className="grid gap-5 sm:grid-cols-[1fr_180px]">
-              <div>
-                <FieldLabel htmlFor="c-cta">Call to action</FieldLabel>
-                <TextField
-                  id="c-cta"
-                  value={answers.cta}
-                  onChange={(e) => set("cta", e.target.value)}
-                  placeholder="Open to a 20-minute walkthrough next week?"
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor="c-lang">Language</FieldLabel>
-                <TextField
-                  id="c-lang"
-                  value={answers.language}
-                  onChange={(e) => set("language", e.target.value)}
-                />
-              </div>
-            </div>
+
           </StepCard>
 
           <ErrorNote message={error} />

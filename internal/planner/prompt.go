@@ -152,6 +152,16 @@ or operational process.
 
 Strip the anchor. If what remains would match half of LinkedIn, delete the query.
 
+## Target Buyers, Not Providers or Competitors
+
+When generating search queries, you MUST target the **buyers/customers** of the user's business, NOT the competitors, partners, or providers of the user's services.
+
+- **The Rule**: Write queries that will match company descriptions of target buyers, or posts written by target buyers.
+- **Example**: If the user's business sells a "payment orchestration solution" (which connects Stripe/PayPal/Paysafe):
+  - **Wrong**: "payment gateway", "payment orchestration provider", "Paysafe integration", "Stripe partner" (these match other payment enablers, gateways, and competitors).
+  - **Right**: "payment orchestration for e-commerce", "multi-gateway payments", "accept payments globally", "e-commerce payment stack", "SaaS payment routing".
+- Always ask: "Will this query return companies who want to *buy* the user's solution, or will it return companies who *compete* with the user or *provide* the same service?" Only emit the former.
+
 ## Output
 
 Return ONLY a valid JSON object. No markdown, no fences, no prose.
