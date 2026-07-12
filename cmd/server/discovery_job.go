@@ -267,7 +267,13 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		ModelName:           s.model,
 		OutputGraph:         graph.NewKnowledgeGraph(profile.WebsiteURL),
 		WorkerCount:         pipelineWorkers,
-		KeepAllCompanies:    false, // preview enforces strict qualification gate so we only keep real qualified leads
+		// HarvestAPI (our only working people source right now) returns people with a
+		// company name + LinkedIn URL but NO website domain. The strict AI gate can't
+		// enrich/qualify a domain-less company, so it silently drops every lead → 0
+		// results. Keep all companies so those real, role-matched people surface; the
+		// people stage (TargetRoles) is what actually filters quality here. Revert to
+		// `false` once a domain-carrying source (e.g. paid Apollo) is wired in.
+		KeepAllCompanies:    true,
 		TargetRoles:         cfg.DecisionMakerRoles, // pick the CEO/CTO/… the user selected
 		Logger:              s.logger,
 	})
@@ -317,7 +323,7 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 
 	companyCap := 0
 	if req.Preview {
-		companyCap = 15 // preview processes at most 15 candidates total
+		companyCap = 10 // preview processes at most 10 candidates total
 	}
 
 	// Count companies as batches arrive while forwarding them to the consumer.
@@ -332,6 +338,41 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 			if capReached {
 				continue // drain remaining batches without forwarding
 			}
+
+			// Filter out massive companies during preview if the user hasn't explicitly
+			// selected only Enterprise as their target size.
+			if req.Preview {
+				filtered := make([]discovery.DiscoveryCandidate, 0, len(batch.Candidates))
+				for _, cand := range batch.Candidates {
+					empCount := strings.ToLower(cand.Company.EmployeeCount)
+					isMassive := strings.Contains(empCount, "10000+") ||
+						strings.Contains(empCount, "5000+") ||
+						strings.Contains(empCount, "over 5000") ||
+						strings.Contains(empCount, "over 10,000") ||
+						strings.Contains(empCount, "over 250,000") ||
+						strings.Contains(empCount, "10,001+")
+
+					onlyEnt := false
+					if cfg != nil && len(cfg.IdealCustomer.CompanySizes) > 0 {
+						hasSMBOrMid := false
+						for _, sz := range cfg.IdealCustomer.CompanySizes {
+							szLower := strings.ToLower(string(sz))
+							if strings.Contains(szLower, "smb") || strings.Contains(szLower, "mid") || strings.Contains(szLower, "medium") {
+								hasSMBOrMid = true
+							}
+						}
+						onlyEnt = !hasSMBOrMid
+					}
+
+					if isMassive && !onlyEnt {
+						s.logger.Info("preview: skipping massive company to prioritize smaller leads", "company", cand.Company.Name, "employees", cand.Company.EmployeeCount)
+						continue
+					}
+					filtered = append(filtered, cand)
+				}
+				batch.Candidates = filtered
+			}
+
 			if companyCap > 0 && forwarded+len(batch.Candidates) >= companyCap {
 				if forwarded+len(batch.Candidates) > companyCap {
 					batch.Candidates = batch.Candidates[:companyCap-forwarded]
@@ -339,6 +380,9 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 				capReached = true
 			}
 			n := len(batch.Candidates)
+			if n == 0 {
+				continue
+			}
 			forwarded += n
 			mu.Lock()
 			companiesFound += n
@@ -347,9 +391,6 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 			s.stageLabel(jobID, fmt.Sprintf("Finding decision makers… %d companies found", c), 0)
 			s.stage(jobID, "people", fmt.Sprintf("Finding decision makers… %d companies found", c), min(15+c/2, 60))
 			counted <- batch
-			if capReached {
-				cancelStream() // enough candidate companies — stop crawling
-			}
 		}
 	}()
 
@@ -403,6 +444,66 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		}
 		if _, err := s.store.SaveQualifiedLeads(persistCtx, req.CampaignID, []store.QualifiedLead{dbLead}); err != nil {
 			s.logger.Warn("save qualification failed", "company", lead.Company.Name, "error", err)
+		}
+	}
+
+	// Generate first drafts and refresh stats if it's the full discovery run (not preview)
+	if !req.Preview {
+		s.stage(jobID, "persist", "Generating first drafts for top leads…", 95)
+		maxDrafts := 5
+		topLeads, err := s.store.TopQualifiedLeads(persistCtx, req.CampaignID, maxDrafts)
+		if err == nil && len(topLeads) > 0 {
+			profileBriefText := ""
+			if _, profileID, err := s.store.GetCampaignConfig(persistCtx, req.CampaignID); err == nil && profileID != "" {
+				if profile, err := s.store.GetBusinessProfile(persistCtx, profileID); err == nil {
+					profileBriefText = profileBrief(profile)
+				}
+			}
+
+			drafted := 0
+			for _, lead := range topLeads {
+				var draft struct {
+					Subject string `json:"subject"`
+					Body    string `json:"body"`
+				}
+				system := "You write concise, personalized B2B cold emails. Respond with a single JSON object only — no prose, no markdown."
+				user := fmt.Sprintf(`Write the first cold email for this qualified lead.
+
+OUR BUSINESS:
+%s
+
+LEAD:
+Company: %s (%s)
+About: %s
+Contact: %s — %s
+Why qualified: %s
+Outreach angle: %s
+
+Rules: under 120 words, specific to the lead, one clear call to action, no buzzwords, no placeholder brackets.
+Return JSON: {"subject": "...", "body": "..."}`,
+					profileBriefText, lead.CompanyName, lead.Industry, lead.Description,
+					lead.PersonName, lead.PersonTitle, lead.Reasoning, lead.OutreachContext)
+
+				if err := s.completeJSON(persistCtx, system, user, &draft); err != nil {
+					s.logger.Warn("draft generation failed during discovery", "company", lead.CompanyName, "error", err)
+					continue
+				}
+				if err := s.store.SaveFirstDraft(persistCtx, req.CampaignID, lead, draft.Subject, draft.Body); err != nil {
+					s.logger.Warn("draft save failed during discovery", "company", lead.CompanyName, "error", err)
+					continue
+				}
+				drafted++
+			}
+			s.logger.Info("auto-generated drafts at end of discovery", "count", drafted)
+		}
+		// Refresh agent stats to reflect all leads & drafts found
+		_ = s.store.RefreshAgentStats(persistCtx, req.CampaignID, "GTM Agent")
+
+		// Auto-send LinkedIn connection invitations to the contacts that just became
+		// visible in the UI. Fire-and-forget: it runs as its own paced, capped job so
+		// it never blocks discovery completion.
+		if _, err := s.startLinkedInInviteJob(req.UserID, req.CampaignID); err != nil {
+			s.logger.Warn("failed to start linkedin invite job", "campaign", req.CampaignID, "error", err)
 		}
 	}
 

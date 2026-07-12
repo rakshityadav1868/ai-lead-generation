@@ -100,6 +100,7 @@ func main() {
 	mux.HandleFunc("POST /v1/plan/generate", srv.handlePlanGenerate)
 	mux.HandleFunc("POST /v1/discovery/run", srv.handleDiscoveryRun)
 	mux.HandleFunc("POST /v1/agent/launch", srv.handleAgentLaunch)
+	mux.HandleFunc("POST /v1/linkedin/invite", srv.handleLinkedInInviteRun)
 	mux.HandleFunc("GET /v1/jobs/{id}", srv.handleGetJob)
 	mux.HandleFunc("POST /v1/jobs/{id}/cancel", srv.handleCancelJob)
 	mux.HandleFunc("POST /v1/jobs/cancel-user", srv.handleCancelUserJobs)

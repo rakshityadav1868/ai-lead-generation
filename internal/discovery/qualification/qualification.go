@@ -179,6 +179,10 @@ Your task:
 
 Do NOT invent information. Only use the provided evidence.
 
+- CRITICAL: Differentiate between a target buyer (customer) and a competitor/supplier/enabler. 
+  For example, if the user sells a "payment orchestration platform" (which integrates Stripe/PayPal/Paysafe), target buyers are merchants/SaaS/e-commerce companies who *use* payments. Providers like Stripe, PayPal, or Paysafe are partners/competitors, NOT target buyers, and should be evaluated as REJECT or LOW_PRIORITY.
+  Always evaluate if the candidate company actually *needs to buy* the user's solution as a customer, rather than providing a similar/competing service themselves.
+
 Consider signals such as:
 - Industry relevance
 - Company type

@@ -5,8 +5,6 @@ import { Stepper } from "@/components/onboarding/Stepper";
 import { getOnboardingContext, setOnboardingStep, stepIndex } from "@/lib/onboarding/state";
 import { signOut } from "@/lib/auth/actions";
 
-const STEPS_WITH_LEADS = new Set(["discovery", "launch"]);
-
 // Onboarding shell — a calm, focused wizard frame in the Scout visual
 // language: cream field, soft leaf wash, single centered column.
 export default async function OnboardingLayout({
@@ -15,10 +13,6 @@ export default async function OnboardingLayout({
   const ctx = await getOnboardingContext();
   if (!ctx) redirect("/");
 
-  if (!ctx.completed && STEPS_WITH_LEADS.has(ctx.currentStep)) {
-    await setOnboardingStep(ctx.dbUserId, "done");
-    redirect("/dashboard?resume=1");
-  }
 
   return (
     <div className="relative min-h-dvh bg-cream">

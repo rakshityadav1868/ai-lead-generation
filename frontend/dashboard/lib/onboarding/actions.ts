@@ -5,6 +5,7 @@
 
 import { getSql } from "@/lib/db/client";
 import { getOnboardingContext, setOnboardingStep, type Step } from "./state";
+import { MAX_WEEKLY_INVITES } from "./constants";
 import { createClient } from "@/lib/supabase/server";
 
 const GO_API_URL = process.env.GO_API_URL ?? "http://localhost:8090";
@@ -191,8 +192,6 @@ export type CampaignAnswers = {
   priority: string; // reply_rate | meetings | pipeline | revenue
   pain_points: string[];
   objections: string[];
-  cta: string;
-  language: string;
 };
 
 // Maps onboarding goals onto the pipeline's campaign goal enum.
@@ -229,7 +228,7 @@ export async function saveCampaignGoals(
         name = ${answers.name},
         goal = ${GOAL_MAP[answers.goal] ?? "find_new_customers"},
         communication_style = ${TONE_MAP[answers.tone] ?? "professional"},
-        custom_instructions = ${answers.cta},
+        custom_instructions = '',
         qualification_preferences = ${answersJson}
       where id = ${campaignId}`;
   } else {
@@ -241,7 +240,7 @@ export async function saveCampaignGoals(
         ${ctx.dbUserId}, ${ctx.businessProfileId}, ${answers.name},
         ${GOAL_MAP[answers.goal] ?? "find_new_customers"},
         ${TONE_MAP[answers.tone] ?? "professional"},
-        ${answers.cta}, ${answersJson}, 'draft'
+        '', ${answersJson}, 'draft'
       ) returning id`;
     campaignId = row.id;
   }
@@ -521,7 +520,12 @@ export async function savePlan(
     return { error: `Could not save the plan: ${err.message}` };
   }
 
-  // Plan approved — redirect to LinkedIn connection.
+  // Plan approved — delete old jobs and leads to trigger a fresh preview run
+  await sql`delete from onboarding_jobs where campaign_id = ${ctx.campaignId}`;
+  await sql`delete from qualifications where campaign_id = ${ctx.campaignId}`;
+  await sql`delete from people where campaign_id = ${ctx.campaignId}`;
+  await sql`delete from companies where campaign_id = ${ctx.campaignId}`;
+
   await setOnboardingStep(ctx.dbUserId, "linkedin");
   return {};
 }
@@ -568,6 +572,10 @@ export async function connectLinkedin(
 export async function startPreviewDiscovery(): Promise<JobStart> {
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return { error: "No campaign yet." };
+
+  const sql = getSql();
+  await sql`delete from onboarding_jobs where campaign_id = ${ctx.campaignId} and kind = 'discovery_preview'`;
+
   return startGoJob("/v1/discovery/run", {
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
@@ -629,12 +637,14 @@ export type DiscoveryReview = {
     company_id: string;
     name: string;
     industry: string;
+    location: string;
     employee_count: string;
     decision: string;
     overall_score: number | null;
     reasoning: string;
     best_contact: string;
     best_contact_title: string;
+    best_contact_linkedin: string;
     status: string;
   }[];
 };
@@ -663,11 +673,13 @@ export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | n
     select * from (
       select distinct on (c.id)
              c.id as company_id, c.name, coalesce(c.industry, '') as industry,
+             coalesce(c.headquarters, '') as location,
              coalesce(c.employee_count, '') as employee_count,
              q.decision, q.overall_score,
              coalesce(q.reasoning, '') as reasoning,
              coalesce(p.name, '') as best_contact,
              coalesce(p.title, '') as best_contact_title,
+             coalesce(p.linkedin_url, '') as best_contact_linkedin,
              c.status
       from qualifications q
       join companies c on c.id = q.company_id
@@ -791,6 +803,74 @@ export async function getLatestJob(kind: string): Promise<JobView | null> {
     order by created_at desc limit 1`;
   if (!row) return null;
   return getJob(row.id);
+}
+
+// Latest still-active discovery job (preview or full) for the current campaign.
+// Powers the app-wide floating progress widget: as long as one of these is
+// queued/running, the widget stays up on every dashboard route; once it flips to
+// done/error the lookup returns null and the widget disappears.
+export async function getActiveDiscoveryJob(): Promise<JobView | null> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return null;
+  const sql = getSql();
+  const [row] = await sql<{ id: string }[]>`
+    select id from onboarding_jobs
+    where campaign_id = ${ctx.campaignId}
+      and kind in ('discovery', 'discovery_preview')
+      and status in ('queued', 'running')
+    order by created_at desc limit 1`;
+  if (!row) return null;
+  return getJob(row.id);
+}
+
+// ─── LinkedIn invitation weekly cap ──────────────────────────────────────────
+
+export type LinkedInInviteSettings = {
+  limit: number;
+  usedThisWeek: number;
+};
+
+export async function getLinkedInInviteSettings(): Promise<LinkedInInviteSettings> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { limit: MAX_WEEKLY_INVITES, usedThisWeek: 0 };
+  const sql = getSql();
+  const [limitRow] = await sql<{ linkedin_weekly_invite_limit: number | null }[]>`
+    select linkedin_weekly_invite_limit from onboarding_states where user_id = ${ctx.dbUserId}`;
+  let usedThisWeek = 0;
+  if (ctx.campaignId) {
+    const [usedRow] = await sql<{ n: number }[]>`
+      select count(*)::int as n from linkedin_invites
+      where campaign_id = ${ctx.campaignId}
+        and status = 'sent'
+        and sent_at > now() - interval '7 days'`;
+    usedThisWeek = usedRow?.n ?? 0;
+  }
+  return {
+    limit: limitRow?.linkedin_weekly_invite_limit ?? MAX_WEEKLY_INVITES,
+    usedThisWeek,
+  };
+}
+
+// Persists the weekly invitation cap. The cap can only be lowered — anything
+// above 150 is rejected, matching LinkedIn's safe ceiling (and the DB CHECK).
+export async function saveLinkedInInviteLimit(
+  value: number
+): Promise<{ ok: boolean; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx) return { ok: false, error: "Not signed in." };
+  if (!Number.isFinite(value) || !Number.isInteger(value)) {
+    return { ok: false, error: "Enter a whole number." };
+  }
+  if (value < 1) return { ok: false, error: "Must be at least 1." };
+  if (value > MAX_WEEKLY_INVITES) {
+    return { ok: false, error: `LinkedIn caps safe sending at ${MAX_WEEKLY_INVITES} per week.` };
+  }
+  const sql = getSql();
+  await sql`
+    update onboarding_states
+    set linkedin_weekly_invite_limit = ${value}
+    where user_id = ${ctx.dbUserId}`;
+  return { ok: true };
 }
 
 export async function getLinkedinAccountDraft(): Promise<{ email: string }> {

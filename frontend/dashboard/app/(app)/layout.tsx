@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/Sidebar";
+import { AgentStatusWidget } from "@/components/AgentStatusWidget";
 import { getSidebarPulse } from "@/lib/api/dashboard";
 import { getConversations } from "@/lib/api/inbox";
 import { getSessionUser } from "@/lib/auth/user";
+import { getActiveDiscoveryJob } from "@/lib/onboarding/actions";
 import { getOnboardingContext, setOnboardingStep } from "@/lib/onboarding/state";
 
 // Steps at which the user already has leads in the DB.
@@ -42,9 +44,16 @@ export default async function AppLayout({
   const conversations = await getConversations();
   const unreadCount = conversations.filter((c) => c.unread).length;
 
+  // App-wide discovery progress widget: rendered from the shell (not any single
+  // page) so it stays pinned top-right across every route until the running
+  // discovery job — company finding → people finding → qualification → persist —
+  // finishes, at which point the lookup returns null and it disappears.
+  const activeDiscoveryJob = await getActiveDiscoveryJob();
+
   return (
     <>
       <Sidebar pulse={pulse} unreadCount={unreadCount} user={user} />
+      {activeDiscoveryJob && <AgentStatusWidget jobId={activeDiscoveryJob.id} />}
       <main className="min-h-screen px-4 pt-20 pb-16 sm:px-6 lg:ml-60 lg:px-10 lg:pt-10">
         <div className="mx-auto w-full max-w-6xl">{children}</div>
       </main>

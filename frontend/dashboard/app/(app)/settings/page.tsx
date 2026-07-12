@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { getWorkspaceSettings } from "@/lib/api/dashboard";
+import { getLinkedInInviteSettings } from "@/lib/onboarding/actions";
 import { Linkedin, LogOut, Mail } from "lucide-react";
 import { Card, PageHeader } from "@/components/ui";
+import { LinkedInInviteLimit } from "@/components/LinkedInInviteLimit";
 import { getSessionUser } from "@/lib/auth/user";
 import { signOut } from "@/lib/auth/actions";
 
@@ -39,6 +41,7 @@ export default async function SettingsPage() {
   const user = await getSessionUser();
   if (!user) redirect("/");
   const settings = await getWorkspaceSettings();
+  const inviteSettings = await getLinkedInInviteSettings();
 
   return (
     <div className="space-y-8">
@@ -138,6 +141,18 @@ export default async function SettingsPage() {
                 {settings.isLinkedinConnected ? "Reconnect" : "Connect"}
               </button>
             </div>
+          </Card>
+        </section>
+
+        <section aria-labelledby="linkedin-outreach">
+          <h2 id="linkedin-outreach" className="mb-3 text-[15px] font-semibold text-ink">
+            LinkedIn outreach
+          </h2>
+          <Card className="divide-y divide-ink/6">
+            <LinkedInInviteLimit
+              initialLimit={inviteSettings.limit}
+              usedThisWeek={inviteSettings.usedThisWeek}
+            />
           </Card>
         </section>
 
