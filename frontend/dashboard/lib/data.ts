@@ -81,11 +81,15 @@ export interface Contact {
   role: string;
   email: string;
   linkedin: string;
+  linkedinUrl: string;
   confidence: number;
   why: string;
+  signal: string;
   status: ContactStatus;
   agentId: string;
   foundAt: string;
+  createdAt: string;
+  source: string;
 }
 
 export interface Draft {

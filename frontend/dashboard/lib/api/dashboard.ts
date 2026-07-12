@@ -56,12 +56,9 @@ export async function getWorkspaceSettings() {
     return {
       workspaceName: profile?.name || "Scout HQ",
       userName: "Founder",
-      email: "founder@" + (profile?.website_url || "workspace.local")
-        .replace(/^https?:\/\//, "")
-        .replace(/^www\./, "")
-        .replace(/\/.*$/, ""),
       website: profile?.website_url || "",
       isLinkedinConnected,
+      linkedinEmail: ctx.linkedinEmail ?? "",
       llmProvider: "claude",
       tone:
         campaign?.communication_style ||
@@ -72,8 +69,9 @@ export async function getWorkspaceSettings() {
     return {
       workspaceName: "Scout HQ",
       userName: "Founder",
-      email: "",
       website: "",
+      isLinkedinConnected: false,
+      linkedinEmail: "",
       llmProvider: "claude",
       tone: "Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords.",
     };

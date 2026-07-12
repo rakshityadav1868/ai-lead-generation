@@ -168,6 +168,16 @@ BUSINESS:
 CAMPAIGN ANSWERS (from the founder):
 %s
 
+CRITICAL PERSONA RULE: The primary_persona and secondary_persona MUST reflect who actually holds budget authority and business responsibility for the problem this product solves. Derive the buyer role directly from the product's core value prop:
+- Sales/CRM/outreach tool → VP Sales, Head of Sales, CRO, Sales Director
+- Marketing tool → CMO, VP Marketing, Head of Demand Gen, Marketing Director
+- HR/recruiting tool → CHRO, VP People, Head of Talent, Recruiting Manager
+- Finance/billing tool → CFO, VP Finance, Head of Finance
+- Developer/infra tool → CTO, VP Engineering, Head of Platform
+- Data/analytics tool → Chief Data Officer, VP Data, Head of Analytics
+- Legal/compliance tool → General Counsel, Chief Compliance Officer
+NEVER default to CTO or VP Engineering unless the product is explicitly a developer or infrastructure tool.
+
 Return JSON with exactly these fields:
 {
   "campaign_strategy": "3-4 sentence overall campaign strategy",
@@ -238,6 +248,16 @@ BUSINESS:
 
 CAMPAIGN:
 %s
+
+CRITICAL PERSONA RULE: buyer_personas and job_titles MUST reflect who actually holds budget authority and business responsibility for the problem this product solves. Derive the buyer roles directly from the product's value prop — do NOT use generic defaults:
+- Sales/CRM/outreach/lead gen tool → VP Sales, Head of Sales, CRO, Sales Director, Revenue Operations
+- Marketing/SEO/ads tool → CMO, VP Marketing, Head of Demand Gen, Growth Lead
+- HR/recruiting/people tool → CHRO, VP People, Head of Talent, Recruiting Manager
+- Finance/billing/payments tool → CFO, VP Finance, Head of Finance, Controller
+- Developer/API/infra tool → CTO, VP Engineering, Head of Platform, Staff Engineer
+- Data/analytics/BI tool → Chief Data Officer, VP Data, Head of Analytics
+- Legal/compliance/security tool → General Counsel, CISO, Chief Compliance Officer
+NEVER put CTO or VP Engineering as the primary buyer unless the product is explicitly a developer or infrastructure tool.
 
 Return JSON with exactly these fields:
 {

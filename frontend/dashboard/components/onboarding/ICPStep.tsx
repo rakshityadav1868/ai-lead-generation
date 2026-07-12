@@ -117,28 +117,6 @@ export function ICPStep({
 
       {icp ? (
         <div className="space-y-5">
-          {icp.buyer_personas.length > 0 ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {icp.buyer_personas.slice(0, 2).map((persona, i) => (
-                <StepCard key={`${persona.title}-${i}`} className="p-5 sm:p-5">
-                  <p className="text-[11px] font-semibold tracking-[0.12em] text-mist uppercase">
-                    {i === 0 ? "Primary persona" : "Secondary persona"}
-                  </p>
-                  <p className="mt-1.5 text-[16px] font-medium text-ink">
-                    {persona.title}
-                  </p>
-                  <p className="mt-0.5 text-[13px] text-ink-soft">
-                    {[persona.seniority, persona.department].filter(Boolean).join(" · ")}
-                  </p>
-                  {persona.why ? (
-                    <p className="mt-2 text-[13px] leading-relaxed text-mist">
-                      {persona.why}
-                    </p>
-                  ) : null}
-                </StepCard>
-              ))}
-            </div>
-          ) : null}
 
           <StepCard className="space-y-6">
             <TagEditor

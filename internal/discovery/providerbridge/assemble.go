@@ -12,6 +12,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/apollo"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/github"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/harvest"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/hiring"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/news"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/website"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
@@ -45,6 +46,14 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 			harvest.WithSearchActor(os.Getenv("APIFY_PROFILE_SEARCH_ACTOR")),
 			harvest.WithScraperActor(os.Getenv("APIFY_PROFILE_SCRAPER_ACTOR")),
 		)))
+		// Hiring-intent source: companies hiring salespeople right now → SignalHiring.
+		// Additive to the ICP people search; disable with PROVIDER_DISABLE_HIRING=true.
+		if !disabled("HIRING") {
+			reg.Register(wrap(hiring.New(tok,
+				hiring.WithActor(os.Getenv("APIFY_JOBS_ACTOR")),
+				hiring.WithRoles(os.Getenv("HIRING_JOB_TITLES")),
+			)))
+		}
 	}
 
 	// Keyless HTTP providers (company website, news, GitHub). They cost nothing
@@ -132,9 +141,23 @@ func Run(ctx context.Context, plan *planner.LeadSearchPlan, reg *provider.Regist
 	}
 	// Generous per-provider timeout: API providers finish in seconds, but the
 	// optional browser provider (non-serverless) needs real room to crawl.
-	orch := provider.NewOrchestrator(reg, log).WithProviderTimeout(providerTimeout())
+	orch := provider.NewOrchestrator(reg, log).
+		WithProviderTimeout(providerTimeout()).
+		WithMaxEmployees(maxCompanyEmployees())
 	res := orch.Discover(ctx, ICPFromPlan(plan))
 	return NewBridge(res), res.Metrics
+}
+
+// maxCompanyEmployees is the headcount ceiling above which companies are dropped
+// as too big to buy (default 1000). Override with MAX_COMPANY_EMPLOYEES; set 0 to
+// disable the filter entirely.
+func maxCompanyEmployees() int {
+	if v := strings.TrimSpace(os.Getenv("MAX_COMPANY_EMPLOYEES")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			return n
+		}
+	}
+	return 1000
 }
 
 // providerTimeout is the per-provider ceiling (default 10m). Override with

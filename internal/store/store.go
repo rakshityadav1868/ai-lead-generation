@@ -88,6 +88,12 @@ func (s *Store) Close() {
 	}
 }
 
+// Exec executes a raw query on the underlying connection pool.
+func (s *Store) Exec(ctx context.Context, query string, args ...any) error {
+	_, err := s.pool.Exec(ctx, query, args...)
+	return err
+}
+
 // Migrate applies all embedded migrations that have not run yet, tracked in
 // schema_migrations by filename.
 func (s *Store) Migrate(ctx context.Context) error {

@@ -92,8 +92,18 @@ export async function getBusinessProfileDraft(
     from business_profiles where id = ${profileId}`;
   if (!row) return null;
 
-  const names = (items: unknown[]): string[] =>
-    (items ?? [])
+  // Normalises a DB value that may be null, a JSON string, or a parsed array.
+  const toArr = (v: unknown): unknown[] => {
+    if (!v) return [];
+    if (Array.isArray(v)) return v;
+    if (typeof v === "string") {
+      try { return JSON.parse(v) as unknown[]; } catch { return []; }
+    }
+    return [];
+  };
+
+  const names = (items: unknown): string[] =>
+    toArr(items)
       .map((it) =>
         typeof it === "object" && it !== null && "name" in it
           ? String((it as { name: unknown }).name)
@@ -101,15 +111,15 @@ export async function getBusinessProfileDraft(
       )
       .filter(Boolean);
 
-  const pricingLabels = (items: unknown[]): string[] =>
-    (items ?? []).map((it) => {
+  const pricingLabels = (items: unknown): string[] =>
+    toArr(items).map((it) => {
       if (typeof it !== "object" || it === null) return String(it);
       const t = it as { name?: string; model?: string; starting_price?: string };
       return [t.name, t.model, t.starting_price].filter(Boolean).join(" · ");
     });
 
-  const namedCustomers = (items: unknown[]): string[] =>
-    (items ?? [])
+  const namedCustomers = (items: unknown): string[] =>
+    toArr(items)
       .filter(
         (it) =>
           typeof it === "object" && it !== null && (it as { named?: boolean }).named
@@ -117,20 +127,21 @@ export async function getBusinessProfileDraft(
       .map((it) => String((it as { name?: string }).name ?? ""))
       .filter(Boolean);
 
+
   return {
     id: row.id,
     name: row.name,
     tagline: row.tagline ?? "",
     description: row.description ?? "",
     website_url: row.website_url,
-    industry: row.industry ?? row.target_industries[0] ?? "",
+    industry: row.industry ?? (toArr(row.target_industries) as string[])[0] ?? "",
     value_proposition: row.tagline ?? "",
     features: names(row.features),
-    competitors: row.competitors ?? [],
-    pain_points: row.pain_points ?? [],
-    target_industries: row.target_industries ?? [],
-    target_company_sizes: row.target_company_sizes ?? [],
-    keywords: row.keywords ?? [],
+    competitors: toArr(row.competitors) as string[],
+    pain_points: toArr(row.pain_points) as string[],
+    target_industries: toArr(row.target_industries) as string[],
+    target_company_sizes: toArr(row.target_company_sizes) as string[],
+    keywords: toArr(row.keywords) as string[],
     pricing: pricingLabels(row.pricing),
     social_proof: namedCustomers(row.target_customers),
   };
@@ -225,11 +236,14 @@ export async function saveCampaignGoals(
   if (campaignId) {
     await sql`
       update campaigns set
+        business_profile_id = ${ctx.businessProfileId},
         name = ${answers.name},
         goal = ${GOAL_MAP[answers.goal] ?? "find_new_customers"},
         communication_style = ${TONE_MAP[answers.tone] ?? "professional"},
         custom_instructions = '',
-        qualification_preferences = ${answersJson}
+        qualification_preferences = ${answersJson},
+        icp = null,
+        strategy = null
       where id = ${campaignId}`;
   } else {
     const [row] = await sql<{ id: string }[]>`

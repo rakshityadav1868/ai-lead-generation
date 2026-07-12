@@ -29,6 +29,7 @@ import {
   type Activity,
 } from "@/lib/data";
 import { ActivityFeed } from "@/components/ActivityFeed";
+import { ContactsView } from "@/components/ContactsView";
 import {
   Avatar,
   Card,
@@ -161,7 +162,7 @@ export function AgentWorkspace({
         >
           {tab === "Overview" && <Overview agent={agent} drafts={agentDrafts.length} />}
           {tab === "Discovery" && <Discovery companies={agentCompanies} initialContacts={agentContacts} />}
-          {tab === "Contacts" && <Contacts list={agentContacts} />}
+          {tab === "Contacts" && <ContactsView initialContacts={agentContacts} />}
           {tab === "Queue" && <Queue agentId={agent.id} initialDrafts={agentDrafts} initialContacts={agentContacts} />}
           {tab === "Activity" && (
             <Card className="max-w-2xl p-6">
@@ -538,42 +539,6 @@ function TagRow({ items }: { items: string[] }) {
   );
 }
 
-/* ---------- Contacts ---------- */
-
-function Contacts({ list }: { list: typeof contacts }) {
-  return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {list.map((c) => (
-        <Card key={c.id} className="p-5">
-          <div className="flex items-start gap-3">
-            <Avatar initials={c.initials} tint={c.tint} className="size-11 text-[13px]" />
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-semibold text-ink">{c.name}</p>
-              <p className="text-[13px] text-mist">
-                {c.role} · {c.company}
-              </p>
-            </div>
-            <StatusBadge status={c.status} />
-          </div>
-          <p className="mt-3 rounded-xl bg-cream p-3 text-[13px] leading-relaxed text-ink-soft">
-            {c.why}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-mist">
-            <span className="inline-flex items-center gap-1.5">
-              <Mail className="size-3.5" /> {c.email}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Linkedin className="size-3.5" /> {c.linkedin.replace("linkedin.com/in/", "")}
-            </span>
-            <span className="ml-auto">
-              <FitBadge value={c.confidence} />
-            </span>
-          </div>
-        </Card>
-      ))}
-    </div>
-  );
-}
 
 /* ---------- Queue ---------- */
 

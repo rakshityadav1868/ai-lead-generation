@@ -23,6 +23,10 @@ create table if not exists linkedin_invites (
 create index if not exists linkedin_invites_campaign_idx on linkedin_invites (campaign_id);
 -- Drives the rolling-window budget query (count where sent_at > now() - 7 days).
 create index if not exists linkedin_invites_sent_idx on linkedin_invites (campaign_id, sent_at);
+-- Idempotent: a prior partial apply may have created this trigger without the
+-- migration being recorded, so drop-then-create keeps re-runs from failing
+-- (Postgres has no CREATE TRIGGER IF NOT EXISTS).
+drop trigger if exists linkedin_invites_updated_at on linkedin_invites;
 create trigger linkedin_invites_updated_at before update on linkedin_invites
   for each row execute function set_updated_at();
 

@@ -99,13 +99,22 @@ func toInternalPeople(companyID string, c provider.Company) []people.Person {
 		if len(cp.Sources) > 0 {
 			src = cp.Sources[0]
 		}
+		// Intent signals (job change, hiring, funding…) become the headline reason
+		// when present — a real trigger beats generic ICP fit. Fall back to the ICP
+		// match only when there is no intent signal to lead with.
+		sigs := toPeopleSignals(cp.Signals)
+		reason := "Matched ICP via " + src
+		if lead := leadSignalLabel(cp.Signals); lead != "" {
+			reason = lead
+		}
 		p := people.Person{
 			ID:               personID(cp),
 			CompanyID:        companyID,
 			Name:             cp.FullName,
 			Title:            cp.Title,
 			LinkedIn:         cp.LinkedInURL,
-			ReasonDiscovered: "Matched ICP via " + src,
+			ReasonDiscovered: reason,
+			Signals:          sigs,
 			Sources:          cp.Sources,
 			Confidence:       int(cp.Confidence * 100),
 			Evidence: []people.PersonEvidence{{
@@ -161,6 +170,63 @@ func contactMethods(cp provider.Person) []people.ContactMethod {
 		})
 	}
 	return cms
+}
+
+// toPeopleSignals maps canonical provider signals into the internal people.Signal
+// shape, keeping only the intent-bearing kinds (a LinkedIn post is context, not a
+// buying trigger, so it is not surfaced as a signal node).
+func toPeopleSignals(sigs []provider.Signal) []people.Signal {
+	out := make([]people.Signal, 0, len(sigs))
+	for _, s := range sigs {
+		kind, ok := peopleSignalKind(s.Kind)
+		if !ok || s.Text == "" {
+			continue
+		}
+		out = append(out, people.Signal{Kind: kind, Label: s.Text, Source: s.Source})
+	}
+	return out
+}
+
+// leadSignalLabel returns the label of the strongest intent signal to headline as
+// the discovery reason, or "" when the person carries only ICP-fit context. Job
+// change (a buyer just changed seats) outranks hiring, which outranks the rest.
+func leadSignalLabel(sigs []provider.Signal) string {
+	rank := func(k provider.SignalKind) int {
+		switch k {
+		case provider.SignalJobChange:
+			return 3
+		case provider.SignalHiring, provider.SignalFunding:
+			return 2
+		case provider.SignalBuying, provider.SignalExpansion:
+			return 1
+		default:
+			return 0
+		}
+	}
+	best, bestRank := "", 0
+	for _, s := range sigs {
+		if r := rank(s.Kind); r > bestRank && s.Text != "" {
+			best, bestRank = s.Text, r
+		}
+	}
+	return best
+}
+
+// peopleSignalKind maps a provider signal kind onto the internal vocabulary,
+// reporting false for kinds that carry no buying intent (posts).
+func peopleSignalKind(k provider.SignalKind) (people.SignalKind, bool) {
+	switch k {
+	case provider.SignalJobChange, provider.SignalBuying:
+		return people.SignalBuying, true
+	case provider.SignalHiring:
+		return people.SignalHiring, true
+	case provider.SignalExpansion, provider.SignalFunding:
+		return people.SignalExpansion, true
+	case provider.SignalTechnology:
+		return people.SignalTechnology, true
+	default:
+		return "", false
+	}
 }
 
 var slugNonAlnum = regexp.MustCompile(`[^a-z0-9]+`)

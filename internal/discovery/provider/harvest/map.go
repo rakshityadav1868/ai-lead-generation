@@ -1,6 +1,7 @@
 package harvest
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -34,6 +35,20 @@ func mapProfile(raw map[string]any) (provider.Person, bool) {
 	p.CompanyName = name
 	p.CompanyLinkedIn = companyLinkedIn
 
+	// Job-change signal (the intent layer). If the person started their current
+	// role within the last 90 days, they are in the "new leader re-tools and buys"
+	// window — a timing signal, not just ICP fit. This is additive: it tags the
+	// person so new-in-role buyers surface; nobody is dropped for lacking it.
+	if days := currentTenureDays(raw); days >= 0 && days <= jobChangeWindowDays {
+		p.Signals = append(p.Signals, provider.Signal{
+			Kind:       provider.SignalJobChange,
+			Text:       jobChangeText(p.Title, days),
+			Source:     "harvestapi",
+			ObservedAt: time.Now(),
+			Confidence: 0.75,
+		})
+	}
+
 	// Recent posts → post signals (the freshness layer).
 	for _, txt := range strList(raw["recentPosts"]) {
 		p.Signals = append(p.Signals, provider.Signal{
@@ -45,6 +60,71 @@ func mapProfile(raw map[string]any) (provider.Person, bool) {
 		})
 	}
 	return p, true
+}
+
+// jobChangeWindowDays is the tenure ceiling (in days) under which a person counts
+// as "recently changed jobs" — the strategic buying window.
+const jobChangeWindowDays = 90
+
+// jobChangeText renders a human-readable job-change signal label.
+func jobChangeText(title string, days int) string {
+	weeks := days / 7
+	when := "just started"
+	if weeks >= 1 {
+		when = fmt.Sprintf("started ~%dw ago", weeks)
+	}
+	if strings.TrimSpace(title) != "" {
+		return fmt.Sprintf("New in role: %s (%s, <90d)", title, when)
+	}
+	return fmt.Sprintf("Recently changed jobs (%s, <90d)", when)
+}
+
+// currentTenureDays returns how many days ago the person started their current
+// ("Present") role, or -1 when it cannot be determined. It reads the startDate of
+// the experience entry marked Present, falling back to currentPosition. HarvestAPI
+// reports dates as a {year, month, text} object, so a missing month is treated as
+// January (a conservative upper bound on tenure — never over-flags someone as new).
+func currentTenureDays(raw map[string]any) int {
+	start := func(m map[string]any) (int, bool) {
+		sd, ok := m["startDate"].(map[string]any)
+		if !ok {
+			return -1, false
+		}
+		year := intField(sd["year"])
+		if year <= 0 {
+			return -1, false
+		}
+		month := intField(sd["month"])
+		if month < 1 || month > 12 {
+			month = 1
+		}
+		t := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+		return int(time.Since(t).Hours() / 24), true
+	}
+
+	// Prefer the experience entry flagged "Present".
+	if exps, ok := raw["experience"].([]any); ok {
+		for _, e := range exps {
+			m, ok := e.(map[string]any)
+			if !ok {
+				continue
+			}
+			if end, ok := m["endDate"].(map[string]any); ok && str(end["text"]) == "Present" {
+				if d, ok := start(m); ok {
+					return d
+				}
+			}
+		}
+	}
+	// Fallback: currentPosition[0].
+	if cur, ok := raw["currentPosition"].([]any); ok && len(cur) > 0 {
+		if m, ok := cur[0].(map[string]any); ok {
+			if d, ok := start(m); ok {
+				return d
+			}
+		}
+	}
+	return -1
 }
 
 func joinName(first, last string) string {

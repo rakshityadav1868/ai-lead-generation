@@ -97,7 +97,7 @@ export default async function SettingsPage() {
           <Card className="divide-y divide-ink/6">
             <Field id="ws-name" label="Workspace name" defaultValue={settings.workspaceName} />
             <Field id="ws-user" label="Your name" defaultValue={settings.userName} />
-            <Field id="ws-email" label="Email" type="email" defaultValue={settings.email} />
+            <Field id="ws-email" label="Email" type="email" defaultValue={user.email ?? ""} />
             <Field id="ws-website" label="Company website" defaultValue={settings.website} />
           </Card>
         </section>
@@ -112,7 +112,7 @@ export default async function SettingsPage() {
                 <Mail className="size-4" />
               </span>
               <div className="flex-1">
-                <p className="text-[13px] font-medium text-ink">Email — {settings.email}</p>
+                <p className="text-[13px] font-medium text-ink">Email — {user.email}</p>
                 <p className="text-[12px] text-leaf-700">Connected · sending healthy</p>
               </div>
               <button
@@ -127,7 +127,9 @@ export default async function SettingsPage() {
                 <Linkedin className="size-4" />
               </span>
               <div className="flex-1">
-                <p className="text-[13px] font-medium text-ink">LinkedIn — {settings.email}</p>
+                <p className="text-[13px] font-medium text-ink">
+                  LinkedIn{settings.linkedinEmail ? ` — ${settings.linkedinEmail}` : ""}
+                </p>
                 {settings.isLinkedinConnected ? (
                   <p className="text-[12px] text-leaf-700">Connected · ready to scan</p>
                 ) : (
@@ -155,46 +157,6 @@ export default async function SettingsPage() {
             />
           </Card>
         </section>
-
-        <section aria-labelledby="ai-settings">
-          <h2 id="ai-settings" className="mb-3 text-[15px] font-semibold text-ink">
-            AI
-          </h2>
-          <Card className="divide-y divide-ink/6">
-            <div className="grid gap-1.5 px-5 py-4 sm:grid-cols-[180px_1fr] sm:items-center sm:gap-4">
-              <label htmlFor="ai-provider" className="text-[13px] font-medium text-ink-soft">
-                LLM provider
-              </label>
-              <select
-                id="ai-provider"
-                defaultValue={settings.llmProvider}
-                className="min-h-11 w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
-              >
-                <option value="claude">Claude (Anthropic)</option>
-                <option value="openai">GPT (OpenAI)</option>
-                <option value="gemini">Gemini (Google)</option>
-              </select>
-            </div>
-            <div className="grid gap-1.5 px-5 py-4 sm:grid-cols-[180px_1fr] sm:items-start sm:gap-4">
-              <label htmlFor="ai-tone" className="pt-2 text-[13px] font-medium text-ink-soft">
-                Outreach tone
-              </label>
-              <textarea
-                id="ai-tone"
-                rows={2}
-                defaultValue={settings.tone}
-                className="w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 py-2.5 text-[13px] leading-relaxed text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
-              />
-            </div>
-          </Card>
-        </section>
-
-        <button
-          type="button"
-          className="inline-flex min-h-11 items-center rounded-full bg-leaf-600 px-6 text-[14px] font-medium text-white transition-colors outline-none hover:bg-leaf-700 focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-offset-2"
-        >
-          Save settings
-        </button>
       </div>
     </div>
   );

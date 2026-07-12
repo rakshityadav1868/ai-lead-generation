@@ -1,19 +1,62 @@
 "use client";
 
 import { useState } from "react";
-import { Linkedin, Mail } from "lucide-react";
-import { agentById, contacts, type ContactStatus, type Contact, type Agent } from "@/lib/data";
-import { Avatar, Card, FitBadge, StatusBadge } from "@/components/ui";
+import { Linkedin, Search, Plus, MoreHorizontal, ChevronRight } from "lucide-react";
+import { agentById, contacts, type Contact, type Agent } from "@/lib/data";
+import { Avatar } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-const FILTERS = [
-  "All",
-  "Qualified",
-  "Contacted",
-  "Replied",
-  "Meeting Booked",
-] as const;
+// ── Fire score ──────────────────────────────────────────────────────────────
+// Maps confidence (0–100) to 1–3 fires.
+// 1 fire  = confidence < 55   (cool lead)
+// 2 fires = confidence 55–79  (warm lead)
+// 3 fires = confidence >= 80  (hot lead)
+function FireScore({ confidence }: { confidence: number }) {
+  const filled = confidence >= 80 ? 3 : confidence >= 55 ? 2 : 1;
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-label={`Priority: ${filled} of 3`}>
+      {[1, 2, 3].map((i) => (
+        <span
+          key={i}
+          className={cn(
+            "text-[15px] leading-none select-none",
+            i <= filled ? "opacity-100" : "opacity-20",
+          )}
+        >
+          🔥
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// ── Formatted date ──────────────────────────────────────────────────────────
+function fmtDate(iso: string): string {
+  if (!iso) return "—";
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      month: "numeric",
+      day: "numeric",
+      year: "2-digit",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+// ── Filter tabs ─────────────────────────────────────────────────────────────
+const FILTERS = ["All contacts", "Qualified", "Contacted", "Replied", "Meeting Booked"] as const;
 type Filter = (typeof FILTERS)[number];
+
+const filterToStatus: Record<Filter, string | null> = {
+  "All contacts": null,
+  Qualified: "Qualified",
+  Contacted: "Contacted",
+  Replied: "Replied",
+  "Meeting Booked": "Meeting Booked",
+};
 
 export function ContactsView({
   initialContacts,
@@ -22,100 +65,200 @@ export function ContactsView({
   initialContacts?: Contact[];
   initialAgents?: Agent[];
 }) {
-  const [filter, setFilter] = useState<Filter>("All");
+  const [filter, setFilter] = useState<Filter>("All contacts");
+  const [search, setSearch] = useState("");
 
-  const listContacts = initialContacts || contacts;
-  const listAgents = initialAgents || [];
+  const all = initialContacts ?? contacts;
 
-  const getAgentById = (id: string) => {
-    return listAgents.find((a) => a.id === id) || agentById(id);
-  };
-
-  const list =
-    filter === "All"
-      ? listContacts
-      : listContacts.filter((c) => c.status === (filter as ContactStatus));
+  const list = all.filter((c) => {
+    const statusOk = !filterToStatus[filter] || c.status === filterToStatus[filter];
+    const q = search.toLowerCase();
+    const searchOk =
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      c.company.toLowerCase().includes(q) ||
+      c.role.toLowerCase().includes(q) ||
+      c.email.toLowerCase().includes(q);
+    return statusOk && searchOk;
+  });
 
   return (
-    <div className="space-y-5">
-      <div
-        role="group"
-        aria-label="Filter contacts by status"
-        className="flex flex-wrap gap-2"
-      >
-        {FILTERS.map((f) => {
-          const count =
-            f === "All"
-              ? listContacts.length
-              : listContacts.filter((c) => c.status === f).length;
-          return (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={filter === f}
-              onClick={() => setFilter(f)}
-              className={cn(
-                "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-leaf-500",
-                filter === f
-                  ? "border-leaf-600 bg-leaf-600 text-white"
-                  : "border-ink/10 bg-white text-ink-soft hover:border-ink/25",
-              )}
-            >
+    <div className="space-y-4">
+      {/* ── Top bar ── */}
+      <div className="flex flex-wrap items-center gap-3">
+        {/* Search */}
+        <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-mist" />
+          <input
+            type="search"
+            placeholder="Search by name, email, company, job…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full h-9 rounded-xl border border-ink/10 bg-white pl-8 pr-3 text-[13px] text-ink placeholder:text-mist outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+          />
+        </div>
+
+        {/* Filter dropdown */}
+        <select
+          value={filter}
+          onChange={(e) => setFilter(e.target.value as Filter)}
+          className="h-9 rounded-xl border border-ink/10 bg-white px-3 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+        >
+          {FILTERS.map((f) => (
+            <option key={f} value={f}>
               {f}
-              <span
-                className={cn(
-                  "text-[11px]",
-                  filter === f ? "text-leaf-100" : "text-mist",
-                )}
-              >
-                {count}
-              </span>
-            </button>
-          );
-        })}
+            </option>
+          ))}
+        </select>
+
+        {/* Lead count */}
+        <span className="text-[13px] text-ink-soft">{all.length} leads</span>
+
+        {/* Add lead sources */}
+        <button
+          type="button"
+          className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-xl bg-ink px-4 text-[13px] font-medium text-white outline-none hover:bg-ink/80 focus-visible:ring-2 focus-visible:ring-leaf-500"
+        >
+          <Plus className="size-3.5" />
+          Add lead sources
+        </button>
       </div>
 
+      {/* ── Table ── */}
       {list.length === 0 ? (
-        <Card className="flex min-h-40 items-center justify-center border-dashed p-6">
-          <p className="text-[13px] text-mist">No contacts with this status yet.</p>
-        </Card>
+        <div className="flex min-h-40 items-center justify-center rounded-2xl border border-dashed border-ink/10 p-6">
+          <p className="text-[13px] text-mist">No contacts found.</p>
+        </div>
       ) : (
-        <Card>
-          <ul className="divide-y divide-ink/6">
-            {list.map((c) => (
-              <li key={c.id} className="px-4 py-4 sm:px-5">
-                <div className="flex items-start gap-3">
-                  <Avatar initials={c.initials} tint={c.tint} className="size-10" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <p className="text-[14px] font-semibold text-ink">{c.name}</p>
-                      <FitBadge value={c.confidence} />
-                      <StatusBadge status={c.status} />
-                    </div>
-                    <p className="mt-0.5 text-[13px] text-mist">
-                      {c.role} · {c.company} · via{" "}
-                      {getAgentById(c.agentId)?.name ?? "—"}
-                    </p>
-                    <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-                      {c.why}
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-mist">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Mail className="size-3.5" /> {c.email}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Linkedin className="size-3.5" />{" "}
-                        {c.linkedin.replace("linkedin.com/in/", "")}
-                      </span>
-                      <span>Found {c.foundAt}</span>
-                    </div>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <div className="overflow-x-auto rounded-2xl border border-ink/8 bg-white">
+          <table className="w-full min-w-[900px] border-collapse text-[13px]">
+            <thead>
+              <tr className="border-b border-ink/8">
+                {["CONTACT", "SIGNAL", "SCORE", "EMAIL", "OUTREACH STEP", "CREATED", "SOURCE", ""].map(
+                  (h) => (
+                    <th
+                      key={h}
+                      className="px-4 py-3 text-left text-[11px] font-semibold tracking-[0.08em] text-mist first:pl-5 last:pr-4"
+                    >
+                      {h}
+                    </th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ink/6">
+              {list.map((c) => (
+                <ContactRow key={c.id} contact={c} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
+  );
+}
+
+// ── Row component ────────────────────────────────────────────────────────────
+function ContactRow({ contact: c }: { contact: Contact }) {
+  const [rejected, setRejected] = useState(false);
+  if (rejected) return null;
+
+  return (
+    <tr className="group hover:bg-paper/60 transition-colors">
+      {/* CONTACT */}
+      <td className="px-4 py-3 pl-5">
+        <div className="flex items-center gap-3 min-w-[180px] max-w-[220px]">
+          <Avatar initials={c.initials} tint={c.tint} className="size-9 shrink-0" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <p className="truncate font-semibold text-ink leading-tight">{c.name}</p>
+              {c.linkedinUrl ? (
+                <a
+                  href={c.linkedinUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${c.name} on LinkedIn`}
+                  className="shrink-0 text-[#0077B5] hover:opacity-75"
+                >
+                  <Linkedin className="size-3.5" fill="currentColor" strokeWidth={0} />
+                </a>
+              ) : null}
+            </div>
+            <p className="truncate text-[12px] text-ink-soft leading-tight mt-0.5">{c.role}</p>
+            <p className="truncate text-[11px] text-mist leading-tight mt-0.5 flex items-center gap-1">
+              <span className="inline-block size-1.5 rounded-full bg-mist/50" />
+              {c.company}
+            </p>
+          </div>
+        </div>
+      </td>
+
+      {/* SIGNAL */}
+      <td className="px-4 py-3 max-w-[180px]">
+        <p className="text-[12px] text-ink-soft leading-snug line-clamp-2">{c.signal}</p>
+      </td>
+
+      {/* SCORE (fire) */}
+      <td className="px-4 py-3">
+        <FireScore confidence={c.confidence} />
+      </td>
+
+      {/* EMAIL */}
+      <td className="px-4 py-3">
+        {c.email ? (
+          <a
+            href={`mailto:${c.email}`}
+            className="inline-flex items-center rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11.5px] font-medium text-amber-700 hover:bg-amber-100 transition-colors"
+          >
+            {c.status === "Contacted" || c.status === "Replied" ? "Sent" : "Enrich"}
+          </a>
+        ) : (
+          <span className="text-mist text-[12px]">—</span>
+        )}
+      </td>
+
+      {/* OUTREACH STEP */}
+      <td className="px-4 py-3">
+        <span className="text-[12px] text-ink-soft">
+          {c.status === "Contacted"
+            ? "1st message"
+            : c.status === "Replied"
+            ? "Replied"
+            : c.status === "Meeting Booked"
+            ? "Meeting booked"
+            : "—"}
+        </span>
+      </td>
+
+      {/* CREATED */}
+      <td className="px-4 py-3 whitespace-nowrap">
+        <span className="text-[12px] text-ink-soft">{fmtDate(c.createdAt) || c.foundAt}</span>
+      </td>
+
+      {/* SOURCE */}
+      <td className="px-4 py-3 max-w-[160px]">
+        <p className="truncate text-[12px] font-medium text-leaf-700">{c.source}</p>
+      </td>
+
+      {/* ACTIONS */}
+      <td className="px-4 py-3 pr-4">
+        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button
+            type="button"
+            onClick={() => setRejected(true)}
+            className="text-[12px] font-medium text-ink-soft hover:text-red-600 transition-colors"
+          >
+            Reject
+          </button>
+          <button
+            type="button"
+            className="rounded-lg p-1 text-mist hover:bg-paper hover:text-ink transition-colors"
+            aria-label="More options"
+          >
+            <MoreHorizontal className="size-4" />
+          </button>
+        </div>
+      </td>
+    </tr>
   );
 }

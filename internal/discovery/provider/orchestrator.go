@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -25,6 +27,10 @@ type Orchestrator struct {
 	// perProviderTimeout caps how long any single provider call may run so one
 	// slow source can't stall the whole discovery.
 	perProviderTimeout time.Duration
+	// maxEmployees drops companies known to be larger than this headcount — big
+	// companies don't buy from a young vendor, so surfacing them wastes budget.
+	// 0 disables the filter. Companies with an unknown size are always kept.
+	maxEmployees int
 }
 
 // NewOrchestrator builds an orchestrator over a populated registry.
@@ -32,13 +38,22 @@ func NewOrchestrator(reg *Registry, log *slog.Logger) *Orchestrator {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Orchestrator{reg: reg, log: log, perProviderTimeout: 90 * time.Second}
+	return &Orchestrator{reg: reg, log: log, perProviderTimeout: 90 * time.Second, maxEmployees: 1000}
 }
 
 // WithProviderTimeout overrides the per-provider call timeout.
 func (o *Orchestrator) WithProviderTimeout(d time.Duration) *Orchestrator {
 	if d > 0 {
 		o.perProviderTimeout = d
+	}
+	return o
+}
+
+// WithMaxEmployees sets the headcount ceiling above which companies are dropped
+// (0 disables the filter). Companies whose size is unknown are never dropped.
+func (o *Orchestrator) WithMaxEmployees(n int) *Orchestrator {
+	if n >= 0 {
+		o.maxEmployees = n
 	}
 	return o
 }
@@ -148,6 +163,8 @@ func (o *Orchestrator) Discover(ctx context.Context, icp ICP) Result {
 
 	// 3 + 4. MERGE + DEDUPE.
 	merged := mergeCompanies(rawCos)
+	// 4b. Drop companies we KNOW are too big to buy (unknown-size companies stay).
+	merged = o.dropOversizedCompanies(merged)
 	merged = applyLimits(merged, icp)
 
 	// Flatten deduped people for callers that want the person list directly.
@@ -170,6 +187,59 @@ func (o *Orchestrator) Discover(ctx context.Context, icp ICP) Result {
 			Duration:         time.Since(start),
 		},
 	}
+}
+
+// dropOversizedCompanies removes companies whose known headcount exceeds the
+// configured ceiling. A company whose size is unknown (blank/unparseable) is
+// always kept — the filter only ever removes companies we can positively confirm
+// are too big, so it never silently discards the people-search's main output.
+func (o *Orchestrator) dropOversizedCompanies(companies []Company) []Company {
+	if o.maxEmployees <= 0 {
+		return companies
+	}
+	out := companies[:0]
+	dropped := 0
+	for _, c := range companies {
+		if n := lowerBoundEmployees(c.EmployeeSize); n > 0 && n > o.maxEmployees {
+			dropped++
+			continue
+		}
+		out = append(out, c)
+	}
+	if dropped > 0 {
+		o.log.Info("dropped oversized companies", "dropped", dropped, "max_employees", o.maxEmployees)
+	}
+	return out
+}
+
+// lowerBoundEmployees parses the free-form EmployeeSize ("1001-5000", "5000+",
+// "201-500", "12000") and returns the LOWER bound of the range, or 0 when it
+// cannot be parsed. Using the lower bound means "501-1000" (lower 501) survives a
+// 1000 ceiling while "1001-5000" (lower 1001) is dropped.
+func lowerBoundEmployees(s string) int {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	// Read the leading run of digits (with commas stripped).
+	var digits []rune
+	for _, r := range s {
+		if r == ',' {
+			continue
+		}
+		if r < '0' || r > '9' {
+			break
+		}
+		digits = append(digits, r)
+	}
+	if len(digits) == 0 {
+		return 0
+	}
+	n, err := strconv.Atoi(string(digits))
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // attachLooserPeople folds top-level people (from people-search providers, which

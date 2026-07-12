@@ -95,6 +95,10 @@ const (
 	SignalNews       SignalKind = "news"
 	SignalPost       SignalKind = "post" // LinkedIn post / social engagement
 	SignalExpansion  SignalKind = "expansion"
+	// SignalJobChange marks a person who recently started a new role — a timing
+	// signal (new leaders re-tool and buy in their first quarter). This is intent,
+	// not just ICP fit.
+	SignalJobChange SignalKind = "job_change"
 )
 
 // Signal is one provider-neutral buying/intent signal attached to a Company or
