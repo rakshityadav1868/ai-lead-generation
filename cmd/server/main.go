@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/providerbridge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
@@ -75,7 +76,10 @@ func main() {
 		logger.Error("failed to apply migrations", "error", err)
 		os.Exit(1)
 	}
-	logger.Info("database ready")
+	// Voyager discovery path reads ICP-matched rows from the Signal Store —
+	// register the Postgres adapter before any BuildRegistryFromEnv / Run call.
+	providerbridge.SetSignalRepository(store.SignalStoreAdapter{S: st})
+	logger.Info("database ready", "voyager_signal_store", true)
 
 	provider, model := buildProvider(logger, *providerFlag, *modelFlag)
 	srv := &server{

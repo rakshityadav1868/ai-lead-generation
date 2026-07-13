@@ -13,7 +13,6 @@ const STEPS = [
   { slug: "icp", label: "ICP" },
   { slug: "plan", label: "Plan" },
   { slug: "linkedin", label: "LinkedIn" },
-  { slug: "discovery", label: "Discovery" },
   { slug: "launch", label: "Launch" },
 ] as const;
 

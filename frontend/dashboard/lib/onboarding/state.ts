@@ -4,13 +4,14 @@
 import { getSql } from "@/lib/db/client";
 import { getSessionUser, type SessionUser } from "@/lib/auth/user";
 
+// New arc: no mid-wizard discovery preview — leads arrive on the Agent page
+// after launch via the always-on Watcher + Signal Store (see docs/new_arc.md).
 export const STEPS = [
   "business",
   "goals",
   "icp",
   "plan",
   "linkedin",
-  "discovery",
   "launch",
 ] as const;
 export type Step = (typeof STEPS)[number] | "done";
@@ -27,6 +28,77 @@ export type OnboardingContext = {
   linkedinEmail: string;
 };
 
+/**
+ * Ensure a `users` row for this session.
+ *
+ * Postgres has UNIQUE on both `id` (PK) and `email`. A single
+ * `ON CONFLICT (email)` upsert throws users_pkey when the auth UUID already
+ * exists with a different email (or the reverse leaves an email collision).
+ * Resolve by id first, then email, then insert — keeping the existing row id
+ * when email matches a prior account (auth uid may differ).
+ */
+async function ensureDbUser(user: SessionUser): Promise<string> {
+  const sql = getSql();
+  const email = (user.email ?? "").trim().toLowerCase();
+  const name = user.name ?? "";
+
+  // 1) Already linked by auth id
+  const [byId] = await sql<{ id: string; email: string }[]>`
+    select id, email from users where id = ${user.id}::uuid`;
+  if (byId) {
+    // Refresh name; only move email if it won't collide with another row.
+    await sql`
+      update users set
+        name = coalesce(nullif(${name}, ''), name),
+        email = case
+          when ${email} = '' then email
+          when ${email} = lower(email) then email
+          when exists (
+            select 1 from users u
+            where lower(u.email) = ${email} and u.id <> users.id
+          ) then email
+          else ${email}
+        end
+      where id = ${byId.id}::uuid`;
+    return byId.id;
+  }
+
+  // 2) Same email, different auth id — reuse the row (stable dbUserId)
+  if (email) {
+    const [byEmail] = await sql<{ id: string }[]>`
+      select id from users where lower(email) = ${email} limit 1`;
+    if (byEmail) {
+      await sql`
+        update users set
+          name = coalesce(nullif(${name}, ''), name)
+        where id = ${byEmail.id}::uuid`;
+      return byEmail.id;
+    }
+  }
+
+  // 3) Fresh user
+  try {
+    const [created] = await sql<{ id: string }[]>`
+      insert into users (id, email, name)
+      values (
+        ${user.id}::uuid,
+        ${email || `${user.id}@unknown.local`},
+        ${name}
+      )
+      returning id`;
+    return created.id;
+  } catch (err) {
+    // Race: concurrent request created the row — re-resolve.
+    const [again] = await sql<{ id: string }[]>`
+      select id from users
+      where id = ${user.id}::uuid
+         or (${email} <> '' and lower(email) = ${email})
+      limit 1`;
+    if (again) return again.id;
+    throw err;
+  }
+}
+
 // Ensures a users row exists for the authenticated account and returns the
 // onboarding pointer, creating it on first visit.
 export async function getOnboardingContext(): Promise<OnboardingContext | null> {
@@ -34,11 +106,7 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
   if (!user) return null;
 
   const sql = getSql();
-  const [dbUser] = await sql<{ id: string }[]>`
-    insert into users (id, email, name)
-    values (${user.id}, ${user.email}, ${user.name})
-    on conflict (email) do update set name = coalesce(nullif(excluded.name, ''), users.name)
-    returning id`;
+  const dbUserId = await ensureDbUser(user);
 
   const [state] = await sql<
     {
@@ -50,13 +118,13 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
     }[]
   >`
     insert into onboarding_states (user_id)
-    values (${dbUser.id})
+    values (${dbUserId}::uuid)
     on conflict (user_id) do update set user_id = excluded.user_id
     returning current_step, business_profile_id, campaign_id, completed_at, linkedin_email`;
 
   return {
     user,
-    dbUserId: dbUser.id,
+    dbUserId,
     currentStep: (state.current_step as Step) ?? "business",
     businessProfileId: state.business_profile_id,
     campaignId: state.campaign_id,

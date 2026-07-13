@@ -64,3 +64,80 @@ export async function getAgentActivities(agentId: string) {
   const data = await processGtmData();
   return data.activities.filter((a) => a.agentId === agentId);
 }
+
+/** Priority rank for Agent signal feed (lower = higher priority). */
+function signalPriority(kind: string): number {
+  switch (kind) {
+    case "competitor_engagement":
+      return 1;
+    case "hiring":
+    case "job_change":
+    case "pain_post":
+      return 2;
+    case "funding":
+      return 3;
+    default:
+      return 99;
+  }
+}
+
+export type IntentSignal = {
+  id: string;
+  signalKind: string;
+  personName: string;
+  personTitle: string;
+  personLinkedInUrl: string;
+  companyName: string;
+  companyDomain: string;
+  sourceUrl: string;
+  textSnippet: string;
+  observedAt: string;
+  priority: number;
+};
+
+// Live ICP-matched signals for an agent campaign, ordered by priority then recency.
+export async function getAgentIntentSignals(agentId: string): Promise<IntentSignal[]> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.dbUserId) return [];
+  const sql = getSql();
+  const rows = await sql<
+    {
+      id: string;
+      signal_kind: string;
+      person_name: string;
+      person_title: string;
+      person_linkedin_url: string;
+      company_name: string;
+      company_domain: string;
+      source_url: string;
+      text_snippet: string;
+      observed_at: string;
+    }[]
+  >`
+    select s.id, s.signal_kind, s.person_name, s.person_title, s.person_linkedin_url,
+           s.company_name, s.company_domain, s.source_url, s.text_snippet, s.observed_at
+    from linkedin_signals s
+    join campaigns c on c.id = s.campaign_id
+    join agents a on a.campaign_id = c.id
+    where a.id = ${agentId}::uuid
+      and c.user_id = ${ctx.dbUserId}::uuid
+      and s.icp_match = true
+    order by s.observed_at desc
+    limit 200`;
+
+  return rows
+    .map((r) => ({
+      id: r.id,
+      signalKind: r.signal_kind,
+      personName: r.person_name,
+      personTitle: r.person_title,
+      personLinkedInUrl: r.person_linkedin_url,
+      companyName: r.company_name,
+      companyDomain: r.company_domain,
+      sourceUrl: r.source_url,
+      textSnippet: r.text_snippet,
+      observedAt: r.observed_at,
+      priority: signalPriority(r.signal_kind),
+    }))
+    .sort((a, b) => a.priority - b.priority || (a.observedAt < b.observedAt ? 1 : -1));
+}

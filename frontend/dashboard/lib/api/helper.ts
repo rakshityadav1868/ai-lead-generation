@@ -117,9 +117,10 @@ function signalLabel(signals: unknown): string {
   const funding = find("funding");
   if (funding) return text(funding) || "Recently funded";
   const hiring = find("hiring");
-  if (hiring) return "Actively hiring — building the team";
-  const buying = find("buying");
-  if (buying) return "Buying signal on their site";
+  if (hiring) {
+    const lbl = text(hiring);
+    return lbl ? `Hiring: ${lbl}` : "Actively hiring — building the team";
+  }
   return "Active in your ICP (LinkedIn)";
 }
 

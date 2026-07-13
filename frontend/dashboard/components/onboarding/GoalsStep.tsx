@@ -157,7 +157,7 @@ export function GoalsStep({
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 2 of 7"
+        eyebrow="Step 2 of 6"
         title={
           <>
             What should this campaign <em className="serif-accent">achieve?</em>

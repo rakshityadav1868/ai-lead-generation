@@ -122,14 +122,14 @@ func New(apiKey string, opts ...Option) *Provider {
 
 func (p *Provider) Name() string { return "coresignal" }
 
-// Capabilities: Coresignal is our clean, API-native intent source — job-change
-// people, funded companies, and last-mile person enrichment (email/phone).
+// Capabilities: Coresignal is kept ONLY for job-change people while a cheaper
+// replacement for that one signal is built. FindFunding is dropped — the free
+// `news` RSS provider already covers funding — and EnrichPerson/FindEmails move
+// to the `emailfinder` waterfall (see internal/discovery/provider/emailfinder),
+// which costs a fraction of a Coresignal collect credit per email.
 func (p *Provider) Capabilities() []provider.Capability {
 	return []provider.Capability{
 		provider.SearchPeople,
-		provider.FindFunding,
-		provider.EnrichPerson,
-		provider.FindEmails,
 	}
 }
 

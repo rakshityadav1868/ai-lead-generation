@@ -85,13 +85,13 @@ export function PlanStep({
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 4 of 7"
+        eyebrow="Step 4 of 6"
         title={
           <>
             The <em className="serif-accent">search plan</em> your agent will run
           </>
         }
-        lede="Built from your ICP: where to look, which signals to weigh, and what to skip. Approving it starts discovery."
+        lede="Built from your ICP: where to look, which signals to weigh, and what to skip. Approving moves you to LinkedIn connect."
       />
 
       {jobId ? (
@@ -158,7 +158,7 @@ export function PlanStep({
           <ErrorNote message={error} />
           <div className="flex justify-end">
             <NextButton
-              label="Approve plan & start discovery"
+              label="Approve plan & continue"
               pending={pending}
               onClick={next}
             />

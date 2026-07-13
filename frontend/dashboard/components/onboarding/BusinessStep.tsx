@@ -109,7 +109,7 @@ export function BusinessStep({
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 1 of 7"
+        eyebrow="Step 1 of 6"
         title={
           <>
             First, let&rsquo;s understand{" "}

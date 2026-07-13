@@ -139,7 +139,7 @@ func (o *Orchestrator) Discover(ctx context.Context, icp ICP) Result {
 			defer mu.Unlock()
 			if err != nil {
 				errCount++
-				o.log.Warn("provider fetch failed",
+				o.log.Debug("provider fetch failed",
 					"provider", p.Name(), "capability", string(c), "error", err)
 				return
 			}

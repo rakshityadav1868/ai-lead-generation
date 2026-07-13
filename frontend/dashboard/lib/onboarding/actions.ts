@@ -550,31 +550,119 @@ export async function savePlan(
   return {};
 }
 
-// enableOutreachAndPreview confirms the outreach step and kicks off the fast
-// preview discovery run. Outreach (LinkedIn connection invites) is sent by the
-// server-configured LinkedIn account, so no per-user credentials are collected
-// here — discovery itself never touches LinkedIn at all (it sources leads from
-// Coresignal + Apify APIs).
+// connectLinkedInAccount saves the user's single LinkedIn session (li_at) and
+// advances to launch. No discovery preview job is started — the Watcher picks
+// up watcher_jobs registered at launch (docs/new_arc.md).
+export async function connectLinkedInAccount(input: {
+  liAt?: string;
+  email?: string;
+}): Promise<{ error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { error: "No campaign yet." };
+
+  const sql = getSql();
+  const liAt = (input.liAt ?? "").trim();
+  const email = (input.email ?? "").trim();
+
+  // Allow continue with previously saved cookie when the form leaves li_at blank.
+  if (!liAt) {
+    const [row] = await sql<{ linkedin_li_at: string | null }[]>`
+      select linkedin_li_at from onboarding_states where user_id = ${ctx.dbUserId}`;
+    if (!row?.linkedin_li_at) {
+      return { error: "Paste your LinkedIn li_at cookie to connect one account." };
+    }
+  } else {
+    await sql`
+      update onboarding_states set
+        linkedin_li_at = ${liAt},
+        linkedin_email = coalesce(nullif(${email}, ''), linkedin_email)
+      where user_id = ${ctx.dbUserId}`;
+  }
+  if (email) {
+    await sql`
+      update onboarding_states set linkedin_email = ${email}
+      where user_id = ${ctx.dbUserId}`;
+  }
+
+  await setOnboardingStep(ctx.dbUserId, "launch");
+  return {};
+}
+
+// registerWatcherJobs seeds watcher_jobs from campaign competitor_urls +
+// pain_keywords + titles so the always-on Watcher can start immediately.
+export async function registerWatcherJobs(): Promise<{ count: number; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.campaignId) return { count: 0, error: "No campaign yet." };
+
+  const sql = getSql();
+  const [camp] = await sql<
+    {
+      competitor_urls: string[] | null;
+      pain_keywords: string[] | null;
+      decision_maker_roles: string[] | null;
+    }[]
+  >`
+    select competitor_urls, pain_keywords, decision_maker_roles
+    from campaigns where id = ${ctx.campaignId}`;
+
+  const competitors = camp?.competitor_urls ?? [];
+  const keywords = camp?.pain_keywords ?? [];
+  const titles = camp?.decision_maker_roles ?? [];
+
+  // Clear prior pending jobs for this campaign so re-launch is idempotent-ish.
+  await sql`
+    delete from watcher_jobs
+    where campaign_id = ${ctx.campaignId} and status in ('pending', 'active')`;
+
+  let count = 0;
+  for (const u of competitors) {
+    if (!u?.trim()) continue;
+    await sql`
+      insert into watcher_jobs (campaign_id, job_kind, target_url, status, payload)
+      values (
+        ${ctx.campaignId},
+        'competitor_posts',
+        ${u.trim()},
+        'pending',
+        ${JSON.stringify({ icp_titles: titles })}
+      )`;
+    count++;
+  }
+  for (const kw of keywords) {
+    if (!kw?.trim()) continue;
+    await sql`
+      insert into watcher_jobs (campaign_id, job_kind, target_keyword, status, payload)
+      values (
+        ${ctx.campaignId},
+        'pain_keywords',
+        ${kw.trim()},
+        'pending',
+        ${JSON.stringify({ icp_titles: titles })}
+      )`;
+    count++;
+  }
+  for (const kind of ["hiring", "job_change"] as const) {
+    await sql`
+      insert into watcher_jobs (campaign_id, job_kind, status, payload)
+      values (
+        ${ctx.campaignId},
+        ${kind},
+        'pending',
+        ${JSON.stringify({ icp_titles: titles })}
+      )`;
+    count++;
+  }
+  return { count };
+}
+
+/** @deprecated discovery preview removed — kept as alias for any stale imports */
 export async function enableOutreachAndPreview(): Promise<{
   jobId?: string;
   error?: string;
 }> {
-  const ctx = await getOnboardingContext();
-  if (!ctx?.campaignId) return { error: "No campaign yet." };
-
-  // Kick off a fast PREVIEW run — the first few signals, ~4 fully enriched and
-  // qualified companies — so the user can eyeball real leads before the full run.
-  const job = await startGoJob("/v1/discovery/run", {
-    user_id: ctx.dbUserId,
-    campaign_id: ctx.campaignId,
-    preview: true,
-    max_queries: 5,
-    max_companies: 10,
-  });
-  if (job.error) return { error: job.error };
-
-  await setOnboardingStep(ctx.dbUserId, "discovery");
-  return { jobId: job.job_id };
+  const res = await connectLinkedInAccount({});
+  if (res.error) return { error: res.error };
+  return {};
 }
 
 
@@ -693,9 +781,10 @@ function deriveContactSignal(signals: unknown): string {
   const funding = find("funding");
   if (funding) return text(funding) || "Recently funded";
   const hiring = find("hiring");
-  if (hiring) return "Actively hiring — building the team";
-  const buying = find("buying");
-  if (buying) return "Buying signal on their site";
+  if (hiring) {
+    const lbl = text(hiring);
+    return lbl ? `Hiring: ${lbl}` : "Actively hiring — building the team";
+  }
   return "Top 5% most active in your ICP (LinkedIn)";
 }
 
@@ -795,6 +884,14 @@ export async function startAgentLaunch(agentName: string): Promise<JobStart> {
   if (!ctx?.campaignId) return { error: "No campaign yet." };
   const sql = getSql();
   await sql`update campaigns set status = 'active' where id = ${ctx.campaignId}`;
+
+  // Register Watcher work items before agent launch so the first signal pass
+  // can begin as soon as voyagerwatcher is running.
+  const jobs = await registerWatcherJobs();
+  if (jobs.error) {
+    return { error: jobs.error };
+  }
+
   return startGoJob("/v1/agent/launch", {
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
