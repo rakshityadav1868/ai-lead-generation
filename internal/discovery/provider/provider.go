@@ -41,20 +41,26 @@ const (
 // supports and ignores the rest. One ICP fans out to many providers.
 type ICP struct {
 	// Firmographic targeting.
-	Industries    []string
-	Keywords      []string // free-text intent ("using Stripe", "hiring SDRs")
-	CompanySizes  []string // ranges as strings ("1-10", "11-50", "51-200")
-	Locations     []string // countries / regions / cities
-	Technologies  []string
+	Industries   []string
+	Keywords     []string // free-text intent / pain-point phrases ("can't find leads")
+	CompanySizes []string // ranges as strings ("1-10", "11-50", "51-200")
+	Locations    []string // countries / regions / cities
+	Technologies []string
+
+	// Intent-signal seeds. CompetitorURLs are the competitor LinkedIn company
+	// pages whose post engagers are high-intent leads; Keywords double as the
+	// pain-point phrases whose public posters are high-intent leads. Both feed the
+	// FindLinkedInSignals capability (the LinkedIn posts provider).
+	CompetitorURLs []string
 
 	// People targeting.
-	Titles     []string // exact/である target titles ("VP Sales")
+	Titles      []string // exact/である target titles ("VP Sales")
 	Seniorities []string // "c_suite", "vp", "director", "manager"
-	Roles      []string // human role labels from onboarding ("CEO", "CTO")
+	Roles       []string // human role labels from onboarding ("CEO", "CTO")
 
 	// Known seeds for enrichment-style capabilities (URLs/identifiers/domains).
-	PersonURLs    []string
-	PersonHandles []string
+	PersonURLs     []string
+	PersonHandles  []string
 	CompanyDomains []string
 
 	// Limits. MaxPeople is the hard ceiling the product wants surfaced; providers
@@ -81,8 +87,8 @@ type FetchResult struct {
 	Cost float64
 }
 
-// Provider is one data source. Every source — Apollo, HarvestAPI, a website
-// crawler, the legacy chromedp engine — implements this identical interface.
+// Provider is one data source. Every source — Coresignal, Apollo, HarvestAPI, the
+// LinkedIn posts source, a website crawler — implements this identical interface.
 type Provider interface {
 	// Name is a stable identifier used in provenance (Company.Sources) and logs.
 	Name() string

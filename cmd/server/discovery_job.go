@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -16,19 +14,18 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/contacts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/enrichment"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/session"
 	ltypes "github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/types"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/providerbridge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/qualification"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/people"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/pipeline"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
+
+// discoveryFlushEvery is how many leads the full run computes + persists per
+// wave, so results surface in the UI in batches instead of all at the very end.
+const discoveryFlushEvery = 10
 
 type discoveryRequest struct {
 	UserID       string `json:"user_id"`
@@ -52,6 +49,18 @@ func (s *server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "campaign_id is required")
 		return
 	}
+	jobID, err := s.startDiscoveryJob(req)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to start job: %v", err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
+}
+
+// startDiscoveryJob creates and launches a discovery job (preview or full) for a
+// campaign, returning its job id. Shared by the HTTP handler and the background
+// lead-sourcing scheduler so both take the exact same pipeline path.
+func (s *server) startDiscoveryJob(req discoveryRequest) (string, error) {
 	kind := "discovery"
 	timeout := 4 * time.Hour
 	if req.Preview {
@@ -71,15 +80,10 @@ func (s *server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 		{Key: "qualify", Label: "Scoring qualification"},
 		{Key: "persist", Label: "Saving results"},
 	}
-	jobID, err := s.runJob(req.UserID, req.CampaignID, kind, stages, timeout,
+	return s.runJob(req.UserID, req.CampaignID, kind, stages, timeout,
 		func(ctx context.Context, jobID string) (any, error) {
 			return s.runDiscovery(ctx, jobID, req)
 		})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to start job: %v", err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
 }
 
 func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRequest) (any, error) {
@@ -88,6 +92,17 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 	plan, err := s.store.GetLatestLeadSearchPlan(ctx, req.CampaignID)
 	if err != nil {
 		return nil, fmt.Errorf("no lead search plan found — complete the planner step first: %w", err)
+	}
+
+	// Load the campaign's intent-signal seeds and attach them to the plan so the
+	// provider layer's ICP carries them: competitor LinkedIn pages (competitor
+	// engagement signal) and pain-point keywords (public pain-post signal). Both
+	// are optional — absent seeds simply skip those signals.
+	if competitorURLs, painKeywords, err := s.store.GetSignalInputs(ctx, req.CampaignID); err != nil {
+		s.logger.Warn("could not load signal inputs; skipping post signals", "campaign", req.CampaignID, "error", err)
+	} else {
+		plan.CompetitorURLs = competitorURLs
+		plan.PainKeywords = painKeywords
 	}
 
 	// Limit queries in preview mode to keep onboarding discovery fast
@@ -101,20 +116,6 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		}
 	}
 
-	// The LinkedIn discovery engine only executes queries whose source is
-	// linkedin_company / linkedin_posts and silently drops everything else. The
-	// planner frequently tags queries "web", which would leave the engine with
-	// zero queries to run (0 companies found). Coerce any non-LinkedIn source to
-	// a LinkedIn company search so the query text actually runs.
-	for i := range plan.SearchQueries {
-		switch plan.SearchQueries[i].Source {
-		case planner.SourceLinkedInCompany, planner.SourceLinkedInPosts:
-			// already runnable
-		default:
-			plan.SearchQueries[i].Source = planner.SourceLinkedInCompany
-		}
-	}
-
 	cfg, profileID, err := s.store.GetCampaignConfig(ctx, req.CampaignID)
 	if err != nil {
 		return nil, err
@@ -124,64 +125,11 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		return nil, err
 	}
 
-	chromeProfile := s.chromeProfile
-	if chromeProfile == "" {
-		home, err := os.UserHomeDir()
-		if err == nil {
-			chromeProfile = filepath.Join(home, ".ai-lead-generation", "chrome-profile")
-		}
-	}
-
-	// ── Account Pool Setup ───────────────────────────────────────────────────
-	var accounts []string
-	userLiAt := strings.TrimSpace(os.Getenv("LINKEDIN_LI_AT"))
-	if userLiAt != "" {
-		accounts = append(accounts, userLiAt)
-	}
-	sysEnv := os.Getenv("SYSTEM_LINKEDIN_LI_ATS")
-	if sysEnv != "" {
-		for _, token := range strings.Split(sysEnv, ",") {
-			token = strings.TrimSpace(token)
-			if token != "" {
-				accounts = append(accounts, token)
-			}
-		}
-	}
-	if len(accounts) == 0 {
-		accounts = []string{""}
-	}
-
-	runAccounts := accounts
-
 	// ── Engines ──────────────────────────────────────────────────────────────
-	discoCfg := discovery.DefaultConfig(s.provider)
-	if req.MaxCompanies > 0 {
-		discoCfg.MaxCompanies = req.MaxCompanies
-	}
-	discoCfg.ModelName = s.model
-	discoCfg.BrowserEngine = s.browserEngine
-	discoCfg.Headless = s.headless
-	discoCfg.ChromeProfile = chromeProfile
-	discoCfg.FirefoxProfile = s.firefoxProfile
-
-	// Preview: aggressively trim the crawl so a handful of leads land fast
-	// (target well under 2 min). One search page, near-zero polite delays, and
-	// tight LinkedIn request spacing — acceptable because it's a tiny one-off
-	// pass; the full run keeps the conservative anti-ban defaults.
-	if req.Preview {
-		discoCfg.ResultsPerQuery = 4
-		discoCfg.Search.MaxPages = 1
-		discoCfg.Search.MinDelay = 0
-		discoCfg.Search.MaxDelay = 1
-		discoCfg.MaximumPagesPerQuery = 1
-		discoCfg.MaximumRuntime = 2 * time.Minute
-		discoCfg.LinkedInRequestInterval = 1500 * time.Millisecond
-		discoCfg.RequestJitter = 500 * time.Millisecond
-		discoCfg.RequestJitterMin = 100 * time.Millisecond
-		discoCfg.RequestJitterMax = 400 * time.Millisecond
-		discoCfg.RateLimitRPS = 3
-		discoCfg.RateLimitBurst = 3
-	}
+	// Discovery is now sourced entirely from API providers (Coresignal, Apify
+	// HarvestAPI/hiring/posts, website/news/GitHub) — no LinkedIn browser crawler,
+	// so there is no Chrome profile, account pool, or crawler config to set up here.
+	// The local LinkedIn account is used only for outreach (invites), not discovery.
 
 	// Contacts is an extra network stage (verified emails/handles). The preview
 	// only needs the best decision-maker from people discovery, so skip it.
@@ -217,25 +165,13 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 	defer cancelStream()
 
 	// ── Discovery Engine = Orchestrator (single path) ──────────────────────────
-	// The Discovery Engine no longer owns browser scraping — it owns orchestration.
-	// It routes the ICP to whichever providers satisfy each capability (Apollo,
-	// HarvestAPI, website/news/GitHub, and — only where a browser can actually run
-	// — the legacy browser crawler), merges + dedupes them, and serves the People
-	// stage from what they found (falling back to the HTTP people engine). The AI
+	// The Discovery Engine owns orchestration only. It routes the ICP to whichever
+	// API providers satisfy each capability (Coresignal funding/job-change, Apify
+	// HarvestAPI people + hiring + post engagement, website/news/GitHub), merges +
+	// dedupes them, and serves the People stage from what they found (falling back
+	// to the HTTP people engine). No LinkedIn browser scraper participates. The AI
 	// Qualification + Outreach engines downstream stay completely unchanged.
 	reg := providerbridge.BuildRegistryFromEnv(s.logger)
-
-	// The browser crawler is just one provider now, registered ONLY where it can
-	// run: never on Vercel (which sets VERCEL=1) and not when explicitly disabled.
-	// Everywhere else it joins the same merge as every other source.
-	browserAvailable := os.Getenv("VERCEL") == "" &&
-		!strings.EqualFold(os.Getenv("PROVIDER_DISABLE_BROWSER"), "true")
-	if browserAvailable {
-		reg.Register(providerbridge.NewLegacyProvider(
-			func(runCtx context.Context, _ provider.ICP) ([]merge.CandidateCompany, error) {
-				return s.browserDiscover(runCtx, jobID, plan, runAccounts, chromeProfile, userLiAt, discoCfg)
-			}))
-	}
 
 	s.stage(jobID, "companies", "Running discovery across providers…", 6)
 	provBridge, pm := providerbridge.Run(streamCtx, plan, reg, s.logger)
@@ -246,16 +182,22 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		"est_cost_usd", pm.EstimatedCost, "duration", pm.Duration)
 
 	enrichTimeout := 30 * time.Second
-	// Preview processes ~12 companies but must land in under 2 min, so fan the
-	// graph-free stages out across several workers. The full run stays serial (its
-	// throughput is governed by the discovery engine's own concurrency).
+	// Preview fans enrichment + qualification across 3 workers (only ~10 companies,
+	// so it never sustains enough LLM calls to get 429'd). The full run stays SERIAL
+	// (1 worker): with 100+ companies, 3 concurrent workers sustain enough calls to
+	// trip the LLM provider's per-minute rate limit (429), which made qualification
+	// and people discovery fail — i.e. leads stopped processing. Serial is slower but
+	// reliable; the slowness is bounded instead by fullRunCompanyCap below.
 	pipelineWorkers := 1
 	if req.Preview {
 		enrichTimeout = 12 * time.Second
-		// 3 workers balances speed against the LLM provider's per-minute rate
-		// limit — 5+ bursts enough enrichment/qualification calls to get 429'd.
 		pipelineWorkers = 3
 	}
+
+	// Shared output graph — held here (not just returned at the end) so each wave
+	// of ~10 leads can be persisted (graph + people + qualifications) as it
+	// completes, instead of everything landing only after the whole run finishes.
+	outputGraph := graph.NewKnowledgeGraph(profile.WebsiteURL)
 
 	pl := pipeline.New(pipeline.Config{
 		Enrichment:          enrichment.NewEnrichmentEngine(s.provider, enrichTimeout),
@@ -265,7 +207,7 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		BusinessDescription: businessDescription(profile),
 		ICP:                 icpFromCampaign(cfg.IdealCustomer.Industries, cfg.DecisionMakerRoles, cfg.IdealCustomer.Countries, companySizeStrings(cfg)),
 		ModelName:           s.model,
-		OutputGraph:         graph.NewKnowledgeGraph(profile.WebsiteURL),
+		OutputGraph:         outputGraph,
 		WorkerCount:         pipelineWorkers,
 		// HarvestAPI (our only working people source right now) returns people with a
 		// company name + LinkedIn URL but NO website domain. The strict AI gate can't
@@ -273,9 +215,9 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		// results. Keep all companies so those real, role-matched people surface; the
 		// people stage (TargetRoles) is what actually filters quality here. Revert to
 		// `false` once a domain-carrying source (e.g. paid Apollo) is wired in.
-		KeepAllCompanies:    true,
-		TargetRoles:         cfg.DecisionMakerRoles, // pick the CEO/CTO/… the user selected
-		Logger:              s.logger,
+		KeepAllCompanies: true,
+		TargetRoles:      cfg.DecisionMakerRoles, // pick the CEO/CTO/… the user selected
+		Logger:           s.logger,
 	})
 
 	// ── Stream + consume ─────────────────────────────────────────────────────
@@ -284,20 +226,47 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 	var mu sync.Mutex
 	companiesFound, qualifiedCount := 0, 0
 	var leads []pipeline.QualifiedLead
+	var pending []pipeline.QualifiedLead // leads awaiting their turn to be flushed
+
+	// flushWave persists a wave of leads (graph + people + qualifications) so they
+	// appear in the UI mid-run. Uses its own context so a cancelled pipeline ctx
+	// never aborts a save that is already in flight.
+	flushWave := func(wave []pipeline.QualifiedLead) {
+		if len(wave) == 0 {
+			return
+		}
+		ctxFlush, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		s.persistLeadBatch(ctxFlush, req.CampaignID, outputGraph, wave)
+		if !req.Preview {
+			_ = s.store.RefreshAgentStats(ctxFlush, req.CampaignID, "GTM Agent")
+		}
+	}
 
 	emit := func(lead pipeline.QualifiedLead) {
 		mu.Lock()
 		leads = append(leads, lead)
+		pending = append(pending, lead)
 		if strings.EqualFold(string(lead.Qualification.Decision), "QUALIFIED") ||
 			strings.EqualFold(string(lead.Qualification.Decision), "HOT_LEAD") {
 			qualifiedCount++
 		}
 		q, c := qualifiedCount, companiesFound
 		shouldCancel := req.Preview && q >= 5
+		// Full run flushes every discoveryFlushEvery leads so they land in the UI
+		// in waves; preview (only ~10 leads) persists once at the end.
+		var wave []pipeline.QualifiedLead
+		if !req.Preview && len(pending) >= discoveryFlushEvery {
+			wave = pending
+			pending = nil
+		}
 		mu.Unlock()
 
 		if shouldCancel {
 			cancelStream()
+		}
+		if len(wave) > 0 {
+			flushWave(wave)
 		}
 
 		s.stageLabel(jobID, fmt.Sprintf("Scoring qualification… %d companies · %d qualified leads", c, q),
@@ -390,17 +359,33 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 			mu.Unlock()
 			s.stageLabel(jobID, fmt.Sprintf("Finding decision makers… %d companies found", c), 0)
 			s.stage(jobID, "people", fmt.Sprintf("Finding decision makers… %d companies found", c), min(15+c/2, 60))
-			counted <- batch
+
+			// Feed the pipeline in chunks so each processBatch computes + emits a
+			// wave of ~discoveryFlushEvery leads, instead of computing every
+			// candidate before a single emit at the very end. This is what makes
+			// leads surface progressively.
+			for start := 0; start < n; start += discoveryFlushEvery {
+				end := start + discoveryFlushEvery
+				if end > n {
+					end = n
+				}
+				sub := batch
+				sub.Candidates = batch.Candidates[start:end]
+				select {
+				case counted <- sub:
+				case <-streamCtx.Done():
+					return
+				}
+			}
 		}
 	}()
 
 	var wg sync.WaitGroup
-	var outGraph *graph.KnowledgeGraph
 	var consumeErr error
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		outGraph, consumeErr = pl.Consume(ctx, counted, emit)
+		_, consumeErr = pl.Consume(ctx, counted, emit)
 	}()
 
 	streamErr := <-errCh
@@ -412,38 +397,22 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		return nil, fmt.Errorf("discovery error: %w", streamErr)
 	}
 
-	// ── Persist everything ───────────────────────────────────────────────────
+	// ── Persist the final wave ────────────────────────────────────────────────
+	// Most leads were already saved in waves during the run; flush whatever is
+	// left over (the last, smaller wave). A final graph save catches any company
+	// enrichment that landed after the last wave.
 	s.stage(jobID, "persist", "Saving companies, people and qualifications…", 92)
 	persistCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	if outGraph != nil {
-		if _, err := s.store.SaveDiscoveryGraph(persistCtx, req.CampaignID, outGraph); err != nil {
+	mu.Lock()
+	remaining := pending
+	pending = nil
+	mu.Unlock()
+	s.persistLeadBatch(persistCtx, req.CampaignID, outputGraph, remaining)
+	if len(remaining) == 0 && outputGraph != nil {
+		if _, err := s.store.SaveDiscoveryGraph(persistCtx, req.CampaignID, outputGraph); err != nil {
 			return nil, fmt.Errorf("save companies: %w", err)
-		}
-	}
-	for _, lead := range leads {
-		if len(lead.People) > 0 {
-			res := &people.PeopleResult{
-				Companies: []people.CompanyPeople{{
-					CompanyID:   firstNonEmptyStr(lead.Company.LinkedInURL, lead.Company.Website, lead.Company.Name),
-					CompanyName: lead.Company.Name,
-					Website:     lead.Company.Website,
-					Status:      "ok",
-					People:      lead.People,
-				}},
-				GeneratedAt: time.Now(),
-			}
-			if _, err := s.store.SavePeopleResult(persistCtx, req.CampaignID, res); err != nil {
-				s.logger.Warn("save people failed", "company", lead.Company.Name, "error", err)
-			}
-		}
-		dbLead := store.QualifiedLead{
-			Company: companySummary(lead),
-			Result:  leadResult(lead),
-		}
-		if _, err := s.store.SaveQualifiedLeads(persistCtx, req.CampaignID, []store.QualifiedLead{dbLead}); err != nil {
-			s.logger.Warn("save qualification failed", "company", lead.Company.Name, "error", err)
 		}
 	}
 
@@ -514,112 +483,6 @@ Return JSON: {"subject": "...", "body": "..."}`,
 	return summary, nil
 }
 
-// browserDiscover is the legacy LinkedIn browser crawler, now packaged as the
-// runner behind the Discovery Engine's browser Provider. It runs the multi-
-// account pool + session validation + streaming engine exactly as before, but
-// COLLECTS the discovered companies into a slice instead of streaming them —
-// because the orchestrator merges every provider's output before the pipeline
-// runs. It is only ever invoked where a browser can actually run (never Vercel).
-func (s *server) browserDiscover(ctx context.Context, jobID string, plan *planner.LeadSearchPlan, runAccounts []string, chromeProfile, userLiAt string, discoCfg discovery.Config) ([]merge.CandidateCompany, error) {
-	var collected []merge.CandidateCompany
-
-	chunks := divideQueriesIntoChunks(plan.SearchQueries, len(runAccounts))
-	for idx, chunk := range chunks {
-		if ctx.Err() != nil {
-			break
-		}
-
-		var b browser.Browser
-		var err error
-		validated := false
-		var lastValErr error
-
-		for attempt := 0; attempt < len(runAccounts); attempt++ {
-			if ctx.Err() != nil {
-				break
-			}
-			activeTokenIdx := (idx + attempt) % len(runAccounts)
-			token := runAccounts[activeTokenIdx]
-
-			s.logger.Info("attempting segment login", "chunk_index", idx, "attempt", attempt, "using_system_account", token != userLiAt && token != "")
-			s.stage(jobID, "prepare", fmt.Sprintf("Starting browser session (%d/%d, attempt %d)...", idx+1, len(chunks), attempt+1), 4)
-
-			b, err = s.launchBrowser(chromeProfile)
-			if err != nil {
-				lastValErr = fmt.Errorf("could not start browser: %w", err)
-				continue
-			}
-
-			if strings.ToLower(os.Getenv("MOCK_LINKEDIN")) == "true" || token == "" {
-				validated = true
-				break
-			}
-
-			sm := session.NewSessionManager(chromeProfile, true)
-			s.stage(jobID, "prepare", fmt.Sprintf("Validating LinkedIn session (%d/%d, attempt %d)...", idx+1, len(chunks), attempt+1), 6)
-			if err = sm.ValidateWithToken(b, token); err == nil {
-				validated = true
-				break
-			} else {
-				s.logger.Warn("LinkedIn validation failed, trying next pool account", "chunk_index", idx, "attempt", attempt, "error", err)
-				lastValErr = err
-				b.Close()
-			}
-		}
-
-		if !validated {
-			return collected, fmt.Errorf("all accounts in pool failed validation for segment %d: %w", idx, lastValErr)
-		}
-
-		subPlan := &planner.LeadSearchPlan{
-			PlanID:             plan.PlanID,
-			CampaignID:         plan.CampaignID,
-			BusinessName:       plan.BusinessName,
-			Goal:               plan.Goal,
-			GeneratedAt:        plan.GeneratedAt,
-			Generator:          plan.Generator,
-			SearchRegions:      plan.SearchRegions,
-			SearchSources:      plan.SearchSources,
-			TargetIndustries:   plan.TargetIndustries,
-			TargetCompanySizes: plan.TargetCompanySizes,
-			DecisionMakerRoles: plan.DecisionMakerRoles,
-			BuyingSignals:      plan.BuyingSignals,
-			Filters:            plan.Filters,
-			SearchQueries:      chunk,
-		}
-
-		engine := discovery.NewEngine(discoCfg, b, s.logger, false)
-		subBatchCh, subErrCh := engine.Stream(ctx, subPlan, &graph.KnowledgeGraph{}, discovery.PipelineConfig{
-			DiscoveryBatchSize: discovery.DefaultDiscoveryBatchSize,
-		})
-		for batch := range subBatchCh {
-			for _, cand := range batch.Candidates {
-				collected = append(collected, cand.Company)
-			}
-		}
-		engine.Close()
-		b.Close()
-
-		select {
-		case err := <-subErrCh:
-			if err != nil {
-				return collected, err
-			}
-		default:
-		}
-	}
-	return collected, nil
-}
-
-func (s *server) launchBrowser(chromeProfile string) (browser.Browser, error) {
-	switch strings.ToLower(strings.TrimSpace(s.browserEngine)) {
-	case "firefox":
-		return browser.NewFirefoxBrowser(s.headless, os.Getenv("LINKEDIN_LI_AT"), s.firefoxProfile)
-	default:
-		return browser.NewChromedpBrowser(s.headless, chromeProfile)
-	}
-}
-
 func businessDescription(p *business.BusinessProfile) string {
 	parts := []string{p.Description}
 	if len(p.PainPoints) > 0 {
@@ -633,6 +496,46 @@ func businessDescription(p *business.BusinessProfile) string {
 		desc = p.Name + " — " + p.Tagline
 	}
 	return desc
+}
+
+// persistLeadBatch writes one wave of qualified leads: the discovery graph
+// (companies) first — so qualifications attach to the enriched company row, not
+// a bare stub — then each lead's people and qualification. Called repeatedly
+// during a run so leads surface in the UI in waves. Every write is an idempotent
+// upsert, so re-running it over overlapping leads is safe.
+func (s *server) persistLeadBatch(ctx context.Context, campaignID string, g *graph.KnowledgeGraph, leads []pipeline.QualifiedLead) {
+	if len(leads) == 0 {
+		return
+	}
+	if g != nil {
+		if _, err := s.store.SaveDiscoveryGraph(ctx, campaignID, g); err != nil {
+			s.logger.Warn("persist wave: save graph failed", "error", err)
+		}
+	}
+	for _, lead := range leads {
+		if len(lead.People) > 0 {
+			res := &people.PeopleResult{
+				Companies: []people.CompanyPeople{{
+					CompanyID:   firstNonEmptyStr(lead.Company.LinkedInURL, lead.Company.Website, lead.Company.Name),
+					CompanyName: lead.Company.Name,
+					Website:     lead.Company.Website,
+					Status:      "ok",
+					People:      lead.People,
+				}},
+				GeneratedAt: time.Now(),
+			}
+			if _, err := s.store.SavePeopleResult(ctx, campaignID, res); err != nil {
+				s.logger.Warn("persist wave: save people failed", "company", lead.Company.Name, "error", err)
+			}
+		}
+		dbLead := store.QualifiedLead{
+			Company: companySummary(lead),
+			Result:  leadResult(lead),
+		}
+		if _, err := s.store.SaveQualifiedLeads(ctx, campaignID, []store.QualifiedLead{dbLead}); err != nil {
+			s.logger.Warn("persist wave: save qualification failed", "company", lead.Company.Name, "error", err)
+		}
+	}
 }
 
 func companySummary(lead pipeline.QualifiedLead) qualification.CompanySummary {
@@ -701,26 +604,4 @@ func firstNonEmptyStr(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func divideQueriesIntoChunks(queries []planner.SearchQuery, numAccounts int) [][]planner.SearchQuery {
-	if len(queries) == 0 {
-		return nil
-	}
-	if numAccounts <= 0 {
-		numAccounts = 1
-	}
-	chunkSize := (len(queries) + numAccounts - 1) / numAccounts
-	if chunkSize <= 0 {
-		chunkSize = 1
-	}
-	var chunks [][]planner.SearchQuery
-	for i := 0; i < len(queries); i += chunkSize {
-		end := i + chunkSize
-		if end > len(queries) {
-			end = len(queries)
-		}
-		chunks = append(chunks, queries[i:end])
-	}
-	return chunks
 }

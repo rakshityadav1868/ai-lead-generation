@@ -9,7 +9,7 @@ export const AgentRepository = {
     return sql<AgentRow[]>`
       select
         a.id, a.campaign_id, a.name, a.status, a.healthy, a.health_note,
-        a.last_run_at, a.companies_processed, a.contacts_found,
+        a.last_run_at, a.leads_sourcing_enabled, a.companies_processed, a.contacts_found,
         a.qualified_count, a.drafts_generated, a.replies_count, a.meetings_count,
         cp.name                 as campaign_name,
         cp.industries,

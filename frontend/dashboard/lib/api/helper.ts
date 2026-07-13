@@ -90,6 +90,39 @@ function splitCsv(v: string | null): string[] {
     .filter(Boolean);
 }
 
+// Derive the clean SIGNAL label from a contact's REAL people.signals (jsonb).
+// Signals persist as {kind, label} (lowercase — Go json tags on people.Signal).
+// Intent signals (a real trigger, freshest first) beat generic ICP fit; we lead
+// with the strongest one present and show its descriptive label when we have it.
+function deriveContactSignal(signals: unknown): string {
+  return signalLabel(signals);
+}
+
+// signalLabel is the shared SIGNAL-column derivation (used by the dashboard and
+// the onboarding discovery review) so both read the same real signal.
+function signalLabel(signals: unknown): string {
+  const list = Array.isArray(signals) ? signals : [];
+  const find = (kind: string) =>
+    list.find((s: { kind?: string; Kind?: string }) => (s?.kind ?? s?.Kind) === kind) as
+      | { kind?: string; label?: string; Text?: string }
+      | undefined;
+  const text = (s: { label?: string; Text?: string } | undefined) =>
+    (s?.label ?? s?.Text ?? "").trim();
+
+  // Priority: real buying triggers first (freshest intent), then generic fit.
+  const jc = find("job_change");
+  if (jc) return text(jc) || "Strategic window: recently changed roles";
+  const post = find("post");
+  if (post) return text(post) || "Engaged with a competitor / posted publicly";
+  const funding = find("funding");
+  if (funding) return text(funding) || "Recently funded";
+  const hiring = find("hiring");
+  if (hiring) return "Actively hiring — building the team";
+  const buying = find("buying");
+  if (buying) return "Buying signal on their site";
+  return "Active in your ICP (LinkedIn)";
+}
+
 // ── Row → UI mapping ─────────────────────────────────────────────────────────
 
 function mapCompanyStatus(row: CompanyRow): CompanyStatus {
@@ -153,6 +186,7 @@ function buildGtmData(
       qualifiedContacts: a.qualified_count,
       lastActivity: timeAgo(a.last_run_at),
       healthy: a.healthy,
+      leadsSourcingEnabled: a.leads_sourcing_enabled ?? true,
       ...(a.health_note ? { healthNote: a.health_note } : {}),
       stats: {
         companies: a.companies_processed,
@@ -267,12 +301,57 @@ function buildGtmData(
   const companyById = new Map<string, Company>();
   for (const c of companies) companyById.set(c.id, c);
 
+  // Group personRows by company_id to select the single best contact per company.
+  const bestPersonByCompany = new Map<string, PersonRow>();
+  for (const p of personRows) {
+    const existing = bestPersonByCompany.get(p.company_id);
+    if (!existing) {
+      bestPersonByCompany.set(p.company_id, p);
+      continue;
+    }
+
+    // Prioritize:
+    // 1. is_best_contact flag
+    if (p.is_best_contact && !existing.is_best_contact) {
+      bestPersonByCompany.set(p.company_id, p);
+      continue;
+    }
+    if (!p.is_best_contact && existing.is_best_contact) {
+      continue;
+    }
+
+    // 2. outreach presence (already has messages/drafts ready/sent)
+    const hasOutreach = outreachByPerson.has(p.id);
+    const hasExistingOutreach = outreachByPerson.has(existing.id);
+    if (hasOutreach && !hasExistingOutreach) {
+      bestPersonByCompany.set(p.company_id, p);
+      continue;
+    }
+    if (!hasOutreach && hasExistingOutreach) {
+      continue;
+    }
+
+    // 3. higher confidence score
+    const score = p.confidence ?? 0;
+    const existingScore = existing.confidence ?? 0;
+    if (score > existingScore) {
+      bestPersonByCompany.set(p.company_id, p);
+    }
+  }
+
+  const bestPersonIds = new Set(
+    Array.from(bestPersonByCompany.values()).map((p) => p.id)
+  );
+
   // ── Contacts + drafts ─────────────────────────────────────────────────────
   const contacts: Contact[] = [];
   const drafts: Draft[] = [];
   const tints: ("leaf" | "amber" | "violet")[] = ["leaf", "amber", "violet"];
 
   personRows.forEach((p, index) => {
+    // Skip if not the selected best contact for the company.
+    if (!bestPersonIds.has(p.id)) return;
+
     // ── Skip garbage rows ─────────────────────────────────────────────────────
     // The crawler sometimes scrapes markdown / wiki table-of-contents entries,
     // anchor links, or internal doc headings as if they were real people.
@@ -319,11 +398,9 @@ function buildGtmData(
     const q = qualByCompany.get(p.company_id);
     const companyQualified = company?.status === "Qualified";
 
-    // Signal text: prefer qualification buying signal, then discovery reason
-    const signal =
-      q?.buying_signals?.[0] ||
-      p.reason_discovered ||
-      "Top match in your ICP";
+    // Signal: clean, standardized label derived from the contact's REAL signals
+    // (recent job change → strategic window; else active-in-ICP framing).
+    const signal = deriveContactSignal(p.signals);
 
     // Source label: job title segment + first region from ICP
     const sourceLabel = [
@@ -551,6 +628,7 @@ export async function getTracerootAgent(): Promise<Agent> {
     qualifiedContacts: 0,
     lastActivity: "—",
     healthy: true,
+    leadsSourcingEnabled: false,
     stats: { companies: 0, people: 0, qualified: 0, contacted: 0, replies: 0, meetings: 0 },
     settings: {
       website: "",

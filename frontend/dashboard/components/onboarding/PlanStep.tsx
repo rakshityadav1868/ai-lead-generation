@@ -152,25 +152,7 @@ export function PlanStep({
             />
           </StepCard>
 
-          <StepCard className="space-y-6">
-            <TagEditor
-              label="Competitors (excluded)"
-              values={plan.competitors}
-              onChange={(v) => set("competitors", v)}
-            />
-            <div className="grid gap-6 sm:grid-cols-2">
-              <TagEditor
-                label="Negative filters"
-                values={plan.negative_filters}
-                onChange={(v) => set("negative_filters", v)}
-              />
-              <TagEditor
-                label="Excluded industries"
-                values={plan.exclusions}
-                onChange={(v) => set("exclusions", v)}
-              />
-            </div>
-          </StepCard>
+
 
 
           <ErrorNote message={error} />

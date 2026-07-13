@@ -156,6 +156,10 @@ const (
 	SignalExpansion  SignalKind = "expansion"
 	SignalTechnology SignalKind = "technology"
 	SignalHiring     SignalKind = "hiring"
+	SignalJobChange  SignalKind = "job_change"
+	SignalFunding    SignalKind = "funding"
+	SignalPost       SignalKind = "post"
+	SignalNews       SignalKind = "news"
 )
 
 // Signal is one deterministic signal attributed to a person (surfaced as a

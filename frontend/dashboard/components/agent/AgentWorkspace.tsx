@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition, useRef, useEffect } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -15,7 +15,10 @@ import {
   RefreshCw,
   Check,
   X,
+  ChevronDown,
+  Search,
 } from "lucide-react";
+import { setLeadsSourcing } from "@/lib/api/agents";
 import {
   type Agent,
   activities,
@@ -93,23 +96,7 @@ export function AgentWorkspace({
           <h1 className="font-display text-[26px] font-semibold tracking-[-0.01em] text-ink sm:text-[30px]">
             {agent.name}
           </h1>
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
-              running
-                ? "border-leaf-200 bg-leaf-50 text-leaf-700"
-                : "border-ink/10 bg-paper text-mist",
-            )}
-          >
-            <span
-              className={cn(
-                "size-1.5 rounded-full",
-                running ? "pulse-dot bg-leaf-500" : "bg-mist/60",
-              )}
-              aria-hidden
-            />
-            {agent.status}
-          </span>
+          <AgentStatusControl agent={agent} />
         </div>
         <p className="mt-1 max-w-2xl text-[14px] text-mist">{agent.icp}</p>
       </div>
@@ -172,6 +159,121 @@ export function AgentWorkspace({
           {tab === "Settings" && <AgentSettings agent={agent} />}
         </motion.div>
       </AnimatePresence>
+    </div>
+  );
+}
+
+/* ---------- Agent status + Leads sourcing control ---------- */
+
+function AgentStatusControl({ agent }: { agent: Agent }) {
+  const running = agent.status === "Running";
+  const [open, setOpen] = useState(false);
+  const [sourcing, setSourcing] = useState(agent.leadsSourcingEnabled);
+  const [pending, startTransition] = useTransition();
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Keep local state in sync if the server value changes on refresh.
+  useEffect(() => setSourcing(agent.leadsSourcingEnabled), [agent.leadsSourcingEnabled]);
+
+  // Close on outside click / Escape.
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const toggleSourcing = () => {
+    const next = !sourcing;
+    setSourcing(next); // optimistic
+    startTransition(async () => {
+      const res = await setLeadsSourcing(agent.id, next);
+      if (!res.ok) setSourcing(!next); // revert on failure
+    });
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-leaf-500",
+          running
+            ? "border-leaf-200 bg-leaf-50 text-leaf-700 hover:bg-leaf-100"
+            : "border-ink/10 bg-paper text-mist hover:bg-ink/5",
+        )}
+      >
+        <span
+          className={cn("size-1.5 rounded-full", running ? "pulse-dot bg-leaf-500" : "bg-mist/60")}
+          aria-hidden
+        />
+        {agent.status}
+        <ChevronDown className={cn("size-3 transition-transform", open && "rotate-180")} />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full z-40 mt-2 w-[300px] rounded-2xl border border-ink/10 bg-white p-2 shadow-xl">
+          <div className="px-2.5 pb-2 pt-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-mist">
+              Agent status
+            </p>
+            <p className="text-[13px] font-semibold text-ink">{agent.status}</p>
+          </div>
+
+          <div className="flex items-start gap-3 rounded-xl border border-ink/8 bg-paper/60 px-3 py-3">
+            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+              <Search className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <p className="text-[13px] font-semibold text-ink">Leads sourcing</p>
+                {sourcing && running && (
+                  <span className="rounded-full bg-leaf-100 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-leaf-700">
+                    Active
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11.5px] leading-snug text-mist">
+                AI re-runs discovery every 14h to find new leads matching your criteria.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={sourcing}
+              aria-label="Toggle lead sourcing"
+              disabled={pending || !running}
+              onClick={toggleSourcing}
+              className={cn(
+                "relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-leaf-500 disabled:opacity-50",
+                sourcing && running ? "bg-leaf-600" : "bg-ink/15",
+              )}
+            >
+              <span
+                className={cn(
+                  "absolute top-0.5 size-4 rounded-full bg-white shadow transition-all",
+                  sourcing && running ? "left-[18px]" : "left-0.5",
+                )}
+              />
+            </button>
+          </div>
+
+          {!running && (
+            <p className="px-2.5 pb-1 pt-2 text-[11px] text-mist">
+              Agent is paused — sourcing runs resume when the agent is running.
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

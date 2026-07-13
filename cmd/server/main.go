@@ -89,6 +89,10 @@ func main() {
 		firefoxProfile: *firefoxProf,
 	}
 
+	// Background lead-sourcing scheduler: re-runs discovery for agents whose
+	// "Leads sourcing" switch is on, on a LinkedIn-safe interval. Stops with ctx.
+	go srv.startSourcingScheduler(ctx)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

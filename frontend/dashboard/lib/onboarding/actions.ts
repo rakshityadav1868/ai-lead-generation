@@ -349,6 +349,12 @@ export async function saveICP(
       company_sizes = ${icp.company_sizes},
       decision_maker_roles = ${icp.job_titles},
       buying_signals = ${icp.buying_signals},
+      -- Positive intent-signal seeds: competitor LinkedIn pages whose post
+      -- engagers are high-intent leads, and pain-point phrases whose public
+      -- posters are high-intent leads. (Competitors are ALSO kept in exclusions
+      -- below so they're never contacted as buyers.)
+      competitor_urls = ${icp.competitors},
+      pain_keywords = ${icp.keywords},
       exclusions = ${JSON.stringify({
         companies: icp.competitors,
         keywords: icp.exclusions,
@@ -544,27 +550,19 @@ export async function savePlan(
   return {};
 }
 
-export async function connectLinkedin(
-  email: string,
-  password: string
-): Promise<{ jobId?: string; error?: string }> {
+// enableOutreachAndPreview confirms the outreach step and kicks off the fast
+// preview discovery run. Outreach (LinkedIn connection invites) is sent by the
+// server-configured LinkedIn account, so no per-user credentials are collected
+// here — discovery itself never touches LinkedIn at all (it sources leads from
+// Coresignal + Apify APIs).
+export async function enableOutreachAndPreview(): Promise<{
+  jobId?: string;
+  error?: string;
+}> {
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return { error: "No campaign yet." };
-  if (!email.trim()) return { error: "LinkedIn email is required." };
-  if (!password.trim()) return { error: "LinkedIn password is required." };
 
-  const { encryptText } = await import("@/lib/crypto");
-  const encryptedPassword = encryptText(password.trim());
-
-  // Persist LinkedIn email and encrypted password to the database.
-  const sql = getSql();
-  await sql`
-    update onboarding_states
-    set linkedin_email    = ${email.trim()},
-        linkedin_password = ${encryptedPassword}
-    where user_id = ${ctx.dbUserId}`;
-
-  // Kick off a fast PREVIEW run — the first few queries, ~4 fully enriched and
+  // Kick off a fast PREVIEW run — the first few signals, ~4 fully enriched and
   // qualified companies — so the user can eyeball real leads before the full run.
   const job = await startGoJob("/v1/discovery/run", {
     user_id: ctx.dbUserId,
@@ -656,12 +654,50 @@ export type DiscoveryReview = {
     decision: string;
     overall_score: number | null;
     reasoning: string;
+    signal: string;
     best_contact: string;
     best_contact_title: string;
     best_contact_linkedin: string;
     status: string;
   }[];
 };
+
+// One provider-neutral signal as persisted on people.signals (jsonb). Go marshals
+// the struct field names verbatim, so keys are lowercase (kind, label), but we
+// handle PascalCase as well for safety.
+type PersonSignal = {
+  kind?: string;
+  Kind?: string;
+  label?: string;
+  Label?: string;
+  text?: string;
+  Text?: string;
+};
+
+// Derive the clean, standardized SIGNAL label shown in discovery — the same two
+// framings the dashboard uses. Gated on the contact's REAL signals:
+//   • a recent job change (<90d)  → strategic buying window
+//   • otherwise an ICP-matched, active contact → LinkedIn activity
+function deriveContactSignal(signals: unknown): string {
+  const list: PersonSignal[] = Array.isArray(signals) ? signals : [];
+  const find = (kind: string) =>
+    list.find((s) => (s?.kind ?? s?.Kind) === kind);
+  const text = (s: PersonSignal | undefined) =>
+    (s?.label ?? s?.Label ?? s?.text ?? s?.Text ?? "").trim();
+
+  // Priority: real buying triggers first (freshest intent), then generic fit.
+  const jc = find("job_change");
+  if (jc) return text(jc) || "Strategic Window: Just hired (<90d)";
+  const post = find("post");
+  if (post) return text(post) || "Engaged with a competitor / posted publicly";
+  const funding = find("funding");
+  if (funding) return text(funding) || "Recently funded";
+  const hiring = find("hiring");
+  if (hiring) return "Actively hiring — building the team";
+  const buying = find("buying");
+  if (buying) return "Buying signal on their site";
+  return "Top 5% most active in your ICP (LinkedIn)";
+}
 
 export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | null> {
   const ctx = await getOnboardingContext();
@@ -683,7 +719,11 @@ export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | n
   // distinct on (company): keep the single best qualification per company so the
   // same company (and its contact) never appears twice — even if both the preview
   // and full run produced a qualification row for it. Then take the top N.
-  const opportunities = await sql<DiscoveryReview["opportunities"]>`
+  const rows = await sql<
+    (Omit<DiscoveryReview["opportunities"][number], "signal"> & {
+      contact_signals: unknown;
+    })[]
+  >`
     select * from (
       select distinct on (c.id)
              c.id as company_id, c.name, coalesce(c.industry, '') as industry,
@@ -691,6 +731,7 @@ export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | n
              coalesce(c.employee_count, '') as employee_count,
              q.decision, q.overall_score,
              coalesce(q.reasoning, '') as reasoning,
+             coalesce(p.signals, '[]'::jsonb) as contact_signals,
              coalesce(p.name, '') as best_contact,
              coalesce(p.title, '') as best_contact_title,
              coalesce(p.linkedin_url, '') as best_contact_linkedin,
@@ -705,6 +746,14 @@ export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | n
     order by (t.best_contact <> '') desc, (upper(t.decision) = 'HOT_LEAD') desc,
              t.overall_score desc nulls last
     limit ${limit}`;
+
+  // Turn each best contact's real signals into the clean SIGNAL label.
+  const opportunities: DiscoveryReview["opportunities"] = rows.map(
+    ({ contact_signals, ...o }) => ({
+      ...o,
+      signal: deriveContactSignal(contact_signals),
+    })
+  );
 
   return { summary, opportunities };
 }
@@ -885,15 +934,6 @@ export async function saveLinkedInInviteLimit(
     set linkedin_weekly_invite_limit = ${value}
     where user_id = ${ctx.dbUserId}`;
   return { ok: true };
-}
-
-export async function getLinkedinAccountDraft(): Promise<{ email: string }> {
-  try {
-    const ctx = await getOnboardingContext();
-    return { email: ctx?.linkedinEmail ?? "" };
-  } catch {
-    return { email: "" };
-  }
 }
 
 export async function goBackToPlan(): Promise<void> {

@@ -10,24 +10,25 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/apollo"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/coresignal"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/github"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/harvest"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/hiring"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/linkedinposts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/news"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/website"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
 
-// The provider layer is always the discovery path — there is no on/off switch.
-// Which SOURCES participate is decided per-environment: API providers register
-// when their keys are present; the browser provider registers only where a
-// browser can run (the caller gates that on VERCEL/PROVIDER_DISABLE_BROWSER).
+// The provider layer is the entire discovery path — every source is an API
+// provider (no LinkedIn browser crawler). Which SOURCES participate is decided by
+// which credentials are present; a provider with no key is simply never
+// registered.
 
 // BuildRegistryFromEnv wires whichever providers have credentials configured, in
-// priority order: Apollo (breadth) first, then HarvestAPI (live LinkedIn +
-// email). Order is priority — registration order is preserved by the registry.
-// The legacy browser provider is added by the caller only when a runner is
-// available (never on serverless).
+// priority order: Apollo (breadth), Coresignal (funding/job-change + enrichment),
+// then the Apify family (HarvestAPI people/email, hiring, post engagement). Order
+// is priority — registration order is preserved by the registry.
 func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 	reg := provider.NewRegistry()
 
@@ -38,6 +39,16 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 
 	if key := strings.TrimSpace(os.Getenv("APOLLO_API_KEY")); key != "" {
 		reg.Register(wrap(apollo.New(key)))
+	}
+
+	// Coresignal — API-native intent source (funded companies + job-change people)
+	// and last-mile email/phone enrichment. Runs its own data infra: no LinkedIn
+	// cookie, zero ban risk. Registers only when its key is present.
+	if key := strings.TrimSpace(os.Getenv("CORESIGNAL_API_KEY")); key != "" {
+		reg.Register(wrap(coresignal.New(key,
+			coresignal.WithEmployeeDataset(os.Getenv("CORESIGNAL_EMPLOYEE_DATASET")),
+			coresignal.WithCompanyDataset(os.Getenv("CORESIGNAL_COMPANY_DATASET")),
+		)))
 	}
 	if tok := strings.TrimSpace(os.Getenv("APIFY_TOKEN")); tok != "" {
 		withEmail := strings.EqualFold(os.Getenv("HARVEST_EMAIL_SEARCH"), "true")
@@ -52,6 +63,16 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 			reg.Register(wrap(hiring.New(tok,
 				hiring.WithActor(os.Getenv("APIFY_JOBS_ACTOR")),
 				hiring.WithRoles(os.Getenv("HIRING_JOB_TITLES")),
+			)))
+		}
+		// LinkedIn post-engagement source → SignalPost: competitor post engagers
+		// (ICP.CompetitorURLs) + public pain-post authors (ICP.Keywords). The two
+		// intent signals no static database can serve. Disable with
+		// PROVIDER_DISABLE_POSTS=true.
+		if !disabled("POSTS") {
+			reg.Register(wrap(linkedinposts.New(tok,
+				linkedinposts.WithCompanyPostsActor(os.Getenv("APIFY_COMPANY_POSTS_ACTOR")),
+				linkedinposts.WithPostSearchActor(os.Getenv("APIFY_POST_SEARCH_ACTOR")),
 			)))
 		}
 	}
@@ -114,33 +135,44 @@ func ICPFromPlan(plan *planner.LeadSearchPlan) provider.ICP {
 			icp.Seniorities = append(icp.Seniorities, r.Seniority)
 		}
 	}
-	// Planner queries carry the free-text intent; feed them as keywords so
-	// keyword-search providers benefit from the LLM's phrasing.
+	// Competitor LinkedIn pages seed the competitor-engagement signal.
+	icp.CompetitorURLs = append(icp.CompetitorURLs, plan.CompetitorURLs...)
+
+	// Keywords carry the pain-point phrases (public-pain-post signal). The planner's
+	// own query phrasings are also folded in so keyword-search providers benefit
+	// from the LLM's wording. Deduped.
 	seen := make(map[string]struct{})
-	for _, q := range plan.SearchQueries {
-		kw := strings.TrimSpace(q.Query)
+	addKeyword := func(kw string) {
+		kw = strings.TrimSpace(kw)
 		if kw == "" {
-			continue
+			return
 		}
 		if _, ok := seen[kw]; ok {
-			continue
+			return
 		}
 		seen[kw] = struct{}{}
 		icp.Keywords = append(icp.Keywords, kw)
+	}
+	for _, kw := range plan.PainKeywords {
+		addKeyword(kw)
+	}
+	for _, q := range plan.SearchQueries {
+		addKeyword(q.Query)
 	}
 	return icp
 }
 
 // Run executes the full provider layer for a plan and returns a ready bridge.
 // The caller then uses bridge.Batch(query) to feed the pipeline and
-// bridge.People() as the pipeline's PeopleDiscoverer. reg lets the caller add a
-// legacy provider before running; when nil it is built from env.
+// bridge.People() as the pipeline's PeopleDiscoverer. reg is built from env when
+// nil; callers may pass a pre-built registry (e.g. tests).
 func Run(ctx context.Context, plan *planner.LeadSearchPlan, reg *provider.Registry, log *slog.Logger) (*Bridge, provider.RunMetrics) {
 	if reg == nil {
 		reg = BuildRegistryFromEnv(log)
 	}
-	// Generous per-provider timeout: API providers finish in seconds, but the
-	// optional browser provider (non-serverless) needs real room to crawl.
+	// Generous per-provider timeout: most API providers finish in seconds, but the
+	// Apify post/hiring actors run a live scrape on the vendor's side and can take
+	// a minute or two.
 	orch := provider.NewOrchestrator(reg, log).
 		WithProviderTimeout(providerTimeout()).
 		WithMaxEmployees(maxCompanyEmployees())

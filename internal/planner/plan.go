@@ -144,6 +144,14 @@ type LeadSearchPlan struct {
 	// HOW to search.
 	SearchQueries []SearchQuery `json:"search_queries"`
 
+	// Intent-signal seeds (populated at discovery time from the campaign, not by
+	// the planner LLM). CompetitorURLs are competitor LinkedIn company pages whose
+	// post engagers are high-intent leads; PainKeywords are the pain-point phrases
+	// whose public posters are high-intent leads. Both drive the LinkedIn posts
+	// provider (FindLinkedInSignals).
+	CompetitorURLs []string `json:"competitor_urls,omitempty"`
+	PainKeywords   []string `json:"pain_keywords,omitempty"`
+
 	// What to exclude.
 	ExcludedIndustries   []string `json:"excluded_industries,omitempty"`
 	ExcludedCompanies    []string `json:"excluded_companies,omitempty"`

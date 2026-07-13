@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight, CircleAlert } from "lucide-react";
 import type { Agent } from "@/lib/data";
 import { cn } from "@/lib/cn";
+import { LeadsSourcingToggle } from "@/components/LeadsSourcingToggle";
 
 export function AgentCard({ agent }: { agent: Agent }) {
   const running = agent.status === "Running";
@@ -64,6 +65,13 @@ export function AgentCard({ agent }: { agent: Agent }) {
           {agent.healthNote}
         </p>
       )}
+
+      <LeadsSourcingToggle
+        agentId={agent.id}
+        enabled={agent.leadsSourcingEnabled}
+        running={running}
+        className="mt-4"
+      />
     </Link>
   );
 }
