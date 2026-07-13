@@ -306,6 +306,25 @@ export function DiscoveryStep({
 // it's the read-only preview.
 import { Briefcase, MapPin, Linkedin } from "lucide-react";
 
+function FireScore({ confidence }: { confidence: number }) {
+  const filled = confidence >= 80 ? 3 : confidence >= 55 ? 2 : 1;
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-label={`Priority: ${filled} of 3`}>
+      {[1, 2, 3].map((i) => (
+        <span
+          key={i}
+          className={cn(
+            "text-[15px] leading-none select-none",
+            i <= filled ? "opacity-100" : "opacity-20"
+          )}
+        >
+          🔥
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function LeadList({
   opportunities,
   onDecide,
@@ -314,127 +333,149 @@ function LeadList({
   onDecide?: (companyId: string, accept: boolean) => void;
 }) {
   return (
-    <ul className="space-y-4">
-      {opportunities.map((opp) => {
-        const rejected = opp.status === "not_a_fit";
-        const avatarUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(opp.best_contact || opp.name)}&background=f0e6d2&color=5c7a5c&bold=true&rounded=true&size=128`;
-
-        return (
-          <li
-            key={opp.company_id}
-            className={cn(
-              "flex items-start gap-4 rounded-2xl border border-ink/8 bg-white px-5 py-4 transition-opacity duration-200",
-              rejected && "opacity-45 bg-ink/5"
+    <div className="overflow-x-auto rounded-2xl border border-ink/8 bg-white">
+      <table className="w-full min-w-[900px] border-collapse text-[13px]">
+        <thead>
+          <tr className="border-b border-ink/8">
+            {["CONTACT", "SIGNAL", "SCORE", "EMAIL", "OUTREACH STEP", "SOURCE", ""].map(
+              (h) => (
+                <th
+                  key={h}
+                  className="px-4 py-3 text-left text-[11px] font-semibold tracking-[0.08em] text-mist first:pl-5 last:pr-4"
+                >
+                  {h}
+                </th>
+              )
             )}
-          >
-            {/* Left: Avatar */}
-            <div className="size-11 shrink-0 rounded-full overflow-hidden border border-ink/5 bg-cream flex items-center justify-center">
-              <img
-                src={avatarUrl}
-                alt={opp.best_contact || opp.name}
-                className="size-full object-cover"
-                onError={(e) => {
-                  e.currentTarget.style.display = "none";
-                }}
-              />
-            </div>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-ink/6">
+          {opportunities.map((opp) => {
+            const rejected = opp.status === "not_a_fit";
+            const initials = (opp.best_contact || opp.name)
+              .split(" ")
+              .map((n) => n[0])
+              .join("")
+              .toUpperCase()
+              .slice(0, 2);
 
-            {/* Middle: Details */}
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <p className="text-[14.5px] font-semibold text-ink leading-none">
-                  {opp.best_contact || "Unnamed Contact"}
-                </p>
-                {opp.best_contact_linkedin ? (
-                  <a
-                    href={opp.best_contact_linkedin}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex size-4 items-center justify-center rounded bg-[#0077b5]/10 text-[#0077b5] hover:bg-[#0077b5]/20 transition-colors"
-                    aria-label="LinkedIn Profile"
-                  >
-                    <Linkedin className="size-2.5 fill-current" />
-                  </a>
-                ) : null}
-                <span
-                  className={cn(
-                    "rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase",
-                    (opp.decision || "").toUpperCase() === "HOT_LEAD"
-                      ? "bg-amber-50 text-amber-700 border border-amber-200"
-                      : "bg-leaf-50 text-leaf-700 border border-leaf-200"
-                  )}
-                >
-                  {(opp.decision || "").toUpperCase() === "HOT_LEAD" ? "Hot lead" : "Qualified"}
-                </span>
-                {opp.overall_score !== null ? (
-                  <span className="text-[12px] font-medium text-mist tabular-nums">
-                    {opp.overall_score}/100
+            const score = opp.overall_score ?? 85;
+
+            // Generate clean URL if not starts with http
+            const rawLinkedin = opp.best_contact_linkedin ?? "";
+            const linkedinUrl = rawLinkedin.startsWith("http")
+              ? rawLinkedin
+              : rawLinkedin
+              ? `https://www.linkedin.com/in/${rawLinkedin.replace(/^.*\/in\//, "")}`
+              : "";
+
+            return (
+              <tr
+                key={opp.company_id}
+                className={cn(
+                  "group hover:bg-paper/60 transition-colors",
+                  rejected && "opacity-45 bg-ink/5"
+                )}
+              >
+                {/* CONTACT */}
+                <td className="px-4 py-3 pl-5">
+                  <div className="flex items-center gap-3 min-w-[180px] max-w-[220px]">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold bg-leaf-100 text-leaf-700">
+                      {initials}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate font-semibold text-ink leading-tight">
+                          {opp.best_contact || "Unnamed Contact"}
+                        </p>
+                        {linkedinUrl ? (
+                          <a
+                            href={linkedinUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${opp.best_contact} on LinkedIn`}
+                            className="shrink-0 text-[#0077B5] hover:opacity-75"
+                          >
+                            <Linkedin className="size-3.5" fill="currentColor" strokeWidth={0} />
+                          </a>
+                        ) : null}
+                      </div>
+                      <p className="truncate text-[12px] text-ink-soft leading-tight mt-0.5">
+                        {opp.best_contact_title || "Decision Maker"}
+                      </p>
+                      <p className="truncate text-[11px] text-mist leading-tight mt-0.5 flex items-center gap-1">
+                        <span className="inline-block size-1.5 rounded-full bg-mist/50" />
+                        {opp.name}
+                      </p>
+                    </div>
+                  </div>
+                </td>
+
+                {/* SIGNAL */}
+                <td className="px-4 py-3 max-w-[200px]">
+                  <p className="text-[12px] font-medium text-ink leading-snug line-clamp-2">
+                    {opp.signal}
+                  </p>
+                </td>
+
+                {/* SCORE */}
+                <td className="px-4 py-3">
+                  <FireScore confidence={score} />
+                </td>
+
+                {/* EMAIL */}
+                <td className="px-4 py-3">
+                  <span className="inline-flex items-center rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11.5px] font-medium text-amber-700">
+                    Enrich
                   </span>
-                ) : null}
-              </div>
+                </td>
 
-              <p className="text-[13px] font-medium text-ink-soft">
-                {[opp.best_contact_title, opp.name].filter(Boolean).join(" · ")}
-              </p>
+                {/* OUTREACH STEP */}
+                <td className="px-4 py-3">
+                  <span className="text-[12px] text-ink-soft">—</span>
+                </td>
 
-              {/* Badges row */}
-              <div className="flex flex-wrap gap-2 pt-0.5">
-                {opp.industry ? (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-ink/5 px-2.5 py-1 text-[11.5px] font-medium text-ink-soft">
-                    <Briefcase className="size-3 text-mist" />
-                    {opp.industry}
-                  </span>
-                ) : null}
-                {opp.location ? (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-ink/5 px-2.5 py-1 text-[11.5px] font-medium text-ink-soft">
-                    <MapPin className="size-3 text-mist" />
-                    {opp.location}
-                  </span>
-                ) : null}
-                {opp.employee_count ? (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-ink/5 px-2.5 py-1 text-[11.5px] font-medium text-ink-soft">
-                    {opp.employee_count} employees
-                  </span>
-                ) : null}
-              </div>
+                {/* SOURCE */}
+                <td className="px-4 py-3 max-w-[160px]">
+                  <p className="truncate text-[12px] font-medium text-leaf-700">
+                    {opp.best_contact_title || "ICP Match"}
+                  </p>
+                </td>
 
-              {opp.reasoning ? (
-                <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
-                  {opp.reasoning}
-                </p>
-              ) : null}
-            </div>
-
-            {/* Right: Decide (Reject/Accept) */}
-            {onDecide ? (
-              <div className="shrink-0 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => onDecide(opp.company_id, rejected)}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-semibold border transition-all outline-none",
-                    rejected
-                      ? "border-leaf-600 bg-leaf-50 text-leaf-700 hover:bg-leaf-100"
-                      : "border-ink/10 text-mist hover:text-ink hover:bg-ink/5"
-                  )}
-                >
-                  {rejected ? (
-                    <>
-                      <Check className="size-3.5" />
-                      Accept
-                    </>
-                  ) : (
-                    <>
-                      <X className="size-3.5" />
-                      Reject
-                    </>
-                  )}
-                </button>
-              </div>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
+                {/* ACTIONS */}
+                <td className="px-4 py-3 pr-4">
+                  {onDecide ? (
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onDecide(opp.company_id, rejected)}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold border transition-all outline-none",
+                          rejected
+                            ? "border-leaf-600 bg-leaf-50 text-leaf-700 hover:bg-leaf-100"
+                            : "border-ink/10 text-mist hover:text-ink hover:bg-ink/5"
+                        )}
+                      >
+                        {rejected ? (
+                          <>
+                            <Check className="size-3.5" />
+                            Accept
+                          </>
+                        ) : (
+                          <>
+                            <X className="size-3.5" />
+                            Reject
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ) : null}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

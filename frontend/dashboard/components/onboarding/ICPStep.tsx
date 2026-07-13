@@ -155,7 +155,8 @@ export function ICPStep({
               onChange={(v) => set("buying_signals", v)}
             />
             <TagEditor
-              label="Keywords"
+              label="Pain-point phrases buyers post"
+              placeholder="e.g. can't find enough leads"
               values={icp.keywords}
               onChange={(v) => set("keywords", v)}
             />
@@ -166,7 +167,8 @@ export function ICPStep({
                 onChange={(v) => set("exclusions", v)}
               />
               <TagEditor
-                label="Competitors (never contact)"
+                label="Competitor LinkedIn pages to watch"
+                placeholder="linkedin.com/company/…"
                 values={icp.competitors}
                 onChange={(v) => set("competitors", v)}
               />

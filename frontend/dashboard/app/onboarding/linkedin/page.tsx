@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { LinkedinStep } from "@/components/onboarding/LinkedinStep";
-import { getLinkedinAccountDraft } from "@/lib/onboarding/actions";
 import { getOnboardingContext } from "@/lib/onboarding/state";
 
 export default async function LinkedinPage() {
@@ -8,7 +7,5 @@ export default async function LinkedinPage() {
   if (!ctx) redirect("/");
   if (!ctx.campaignId) redirect("/onboarding/goals");
 
-  const { email } = await getLinkedinAccountDraft();
-
-  return <LinkedinStep initialEmail={email} />;
+  return <LinkedinStep />;
 }

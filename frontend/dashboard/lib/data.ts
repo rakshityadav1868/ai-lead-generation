@@ -20,6 +20,9 @@ export interface Agent {
   lastActivity: string;
   healthy: boolean;
   healthNote?: string;
+  // When true (and the agent is Running), the backend re-runs lead sourcing
+  // (discovery) automatically on a LinkedIn-safe interval.
+  leadsSourcingEnabled: boolean;
   stats: {
     companies: number;
     people: number;

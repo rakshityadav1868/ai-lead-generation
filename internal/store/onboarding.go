@@ -131,12 +131,12 @@ func (s *Store) GetBusinessProfile(ctx context.Context, id string) (*business.Bu
 // campaigns row and returns it with the linked business profile id.
 func (s *Store) GetCampaignConfig(ctx context.Context, campaignID string) (*campaign.CampaignConfig, string, error) {
 	var (
-		cfg                        campaign.CampaignConfig
-		name, goal, style, instr   string
-		industries, countries      []string
-		sizes, roles, signals      []string
-		filtersJSON, exclJSON      []byte
-		businessProfileID          *string
+		cfg                      campaign.CampaignConfig
+		name, goal, style, instr string
+		industries, countries    []string
+		sizes, roles, signals    []string
+		filtersJSON, exclJSON    []byte
+		businessProfileID        *string
 	)
 	err := s.pool.QueryRow(ctx, `
 		select name, goal, industries, countries, company_sizes,
@@ -224,6 +224,21 @@ func (s *Store) GetLatestLeadSearchPlan(ctx context.Context, campaignID string) 
 		return nil, fmt.Errorf("store: parse lead search plan: %w", err)
 	}
 	return &plan, nil
+}
+
+// GetSignalInputs returns the campaign's intent-signal seeds: competitor LinkedIn
+// URLs (for the competitor-post-engagement signal) and pain-point keywords (for
+// the public-pain-post signal). Both are best-effort — a campaign with neither
+// returns empty slices, and discovery simply skips those two signals.
+func (s *Store) GetSignalInputs(ctx context.Context, campaignID string) (competitorURLs, painKeywords []string, err error) {
+	err = s.pool.QueryRow(ctx, `
+		select coalesce(competitor_urls, '{}'), coalesce(pain_keywords, '{}')
+		from campaigns where id = $1`, campaignID,
+	).Scan(&competitorURLs, &painKeywords)
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: get signal inputs: %w", err)
+	}
+	return competitorURLs, painKeywords, nil
 }
 
 // ─── Onboarding jobs ─────────────────────────────────────────────────────────
@@ -386,7 +401,6 @@ func (s *Store) GetRunningJobsByUser(ctx context.Context, userID string) ([]stri
 	}
 	return ids, rows.Err()
 }
-
 
 // DiscoverySummary aggregates what discovery persisted for a campaign.
 type DiscoverySummary struct {

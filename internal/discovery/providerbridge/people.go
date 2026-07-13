@@ -212,18 +212,25 @@ func leadSignalLabel(sigs []provider.Signal) string {
 	return best
 }
 
-// peopleSignalKind maps a provider signal kind onto the internal vocabulary,
-// reporting false for kinds that carry no buying intent (posts).
+// peopleSignalKind maps a provider signal kind onto the internal vocabulary.
 func peopleSignalKind(k provider.SignalKind) (people.SignalKind, bool) {
 	switch k {
-	case provider.SignalJobChange, provider.SignalBuying:
+	case provider.SignalJobChange:
+		return people.SignalJobChange, true
+	case provider.SignalFunding:
+		return people.SignalFunding, true
+	case provider.SignalPost:
+		return people.SignalPost, true
+	case provider.SignalBuying:
 		return people.SignalBuying, true
 	case provider.SignalHiring:
 		return people.SignalHiring, true
-	case provider.SignalExpansion, provider.SignalFunding:
+	case provider.SignalExpansion:
 		return people.SignalExpansion, true
 	case provider.SignalTechnology:
 		return people.SignalTechnology, true
+	case provider.SignalNews:
+		return people.SignalNews, true
 	default:
 		return "", false
 	}

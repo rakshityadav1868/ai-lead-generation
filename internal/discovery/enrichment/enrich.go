@@ -145,6 +145,36 @@ type ExtractedField struct {
 	SourceURL  string      `json:"source_url"`
 }
 
+// UnmarshalJSON tolerates shape drift from the LLM. The prompt asks for a
+// {value, confidence, source_url} envelope, but models sometimes emit the bare
+// value instead — e.g. "technologies": [] or "industry": "SaaS". Without this,
+// one stray field aborts the whole enrichment unmarshal, wasting the LLM call
+// and forcing the company through with no enriched data. Here a non-object token
+// is simply kept as Value so the rest of the result survives.
+func (f *ExtractedField) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	if trimmed[0] == '{' {
+		// Normal envelope. Alias drops the custom method to avoid recursion.
+		type alias ExtractedField
+		var a alias
+		if err := json.Unmarshal(data, &a); err != nil {
+			return err
+		}
+		*f = ExtractedField(a)
+		return nil
+	}
+	// Array or scalar — keep the raw value, no confidence/source available.
+	var v interface{}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	f.Value = v
+	return nil
+}
+
 type ExtractedBuyingSignal struct {
 	SignalType string `json:"signal_type"`
 	Statement  string `json:"statement"`

@@ -107,6 +107,7 @@ export interface PersonRow {
   email: string | null;
   confidence: number | null;
   reason_discovered: string | null;
+  signals: { Kind?: string; Text?: string }[];
   is_best_contact: boolean;
   status: string;
   created_at: string;
@@ -166,6 +167,7 @@ export interface AgentRow {
   healthy: boolean;
   health_note: string | null;
   last_run_at: string | null;
+  leads_sourcing_enabled: boolean;
   companies_processed: number;
   contacts_found: number;
   qualified_count: number;
