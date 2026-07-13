@@ -7,11 +7,6 @@ import { getSessionUser } from "@/lib/auth/user";
 import { getActiveDiscoveryJob } from "@/lib/onboarding/actions";
 import { getOnboardingContext, setOnboardingStep } from "@/lib/onboarding/state";
 
-// Steps at which the user already has leads in the DB.
-// If they sign out here and sign back in, skip the remaining wizard
-// and land them straight on the dashboard so they see their leads.
-const STEPS_WITH_LEADS = new Set(["discovery", "launch"]);
-
 // Authenticated shell for every dashboard route. Middleware already guards
 // these paths; this is defense in depth for direct rendering.
 export default async function AppLayout({
@@ -27,13 +22,10 @@ export default async function AppLayout({
 
     if (step === "done") {
       // Already complete — fall through to dashboard.
-    } else if (STEPS_WITH_LEADS.has(step)) {
-      // User has leads already (discovery preview ran). Auto-complete
-      // onboarding so they never see the wizard again, then land on
-      // the dashboard with a ?resume=1 flag so it can restart
-      // the remaining discovery queries automatically.
-      await setOnboardingStep(onboarding.dbUserId, "done");
-      redirect("/dashboard?resume=1");
+    } else if ((step as string) === "discovery") {
+      // Legacy mid-wizard discovery removed — send to launch.
+      await setOnboardingStep(onboarding.dbUserId, "launch");
+      redirect("/onboarding/launch");
     } else {
       // Early steps — user still needs to finish onboarding wizard.
       redirect("/onboarding");

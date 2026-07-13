@@ -1,0 +1,229 @@
+package signalstore
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Memory is an in-process Signal Store used by unit tests and dry-run watchers.
+// It implements the same behaviors as the Postgres path: insert, icp filter,
+// job claim, without requiring a live database.
+type Memory struct {
+	mu      sync.Mutex
+	signals map[string]Signal
+	jobs    map[string]WatcherJob
+}
+
+// NewMemory builds an empty store.
+func NewMemory() *Memory {
+	return &Memory{
+		signals: make(map[string]Signal),
+		jobs:    make(map[string]WatcherJob),
+	}
+}
+
+// InsertSignal writes a signal row. If ID is empty, one is generated.
+// Dedupes on (campaign, kind, person URL, source URL) when person URL is set.
+func (m *Memory) InsertSignal(ctx context.Context, s Signal) (Signal, error) {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := time.Now().UTC()
+	if s.ID == "" {
+		s.ID = newID()
+	}
+	if s.ObservedAt.IsZero() {
+		s.ObservedAt = now
+	}
+	if s.CreatedAt.IsZero() {
+		s.CreatedAt = now
+	}
+	if s.PersonLinkedInURL != "" {
+		for _, existing := range m.signals {
+			if existing.CampaignID == s.CampaignID &&
+				existing.SignalKind == s.SignalKind &&
+				existing.PersonLinkedInURL == s.PersonLinkedInURL &&
+				existing.SourceURL == s.SourceURL {
+				return existing, nil
+			}
+		}
+	}
+	m.signals[s.ID] = s
+	return s, nil
+}
+
+// ListSignals returns signals for a campaign. When onlyICPMatch is true, only
+// rows with ICPMatch=true are returned. Results are priority-sorted.
+func (m *Memory) ListSignals(ctx context.Context, campaignID string, onlyICPMatch bool) ([]Signal, error) {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var out []Signal
+	for _, s := range m.signals {
+		if campaignID != "" && s.CampaignID != campaignID {
+			continue
+		}
+		if onlyICPMatch && !s.ICPMatch {
+			continue
+		}
+		out = append(out, s)
+	}
+	return SortSignalsByPriority(out), nil
+}
+
+// InsertJob registers a watcher job.
+func (m *Memory) InsertJob(ctx context.Context, j WatcherJob) (WatcherJob, error) {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := time.Now().UTC()
+	if j.ID == "" {
+		j.ID = newID()
+	}
+	if j.Status == "" {
+		j.Status = StatusPending
+	}
+	if j.CreatedAt.IsZero() {
+		j.CreatedAt = now
+	}
+	j.UpdatedAt = now
+	m.jobs[j.ID] = j
+	return j, nil
+}
+
+// ClaimJobs returns up to limit jobs that are pending/active and due for a poll,
+// marking them active and stamping last_polled_at.
+func (m *Memory) ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration) ([]WatcherJob, error) {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if limit <= 0 {
+		limit = 10
+	}
+	now := time.Now().UTC()
+	type pair struct {
+		id string
+		j  WatcherJob
+	}
+	var candidates []pair
+	for id, j := range m.jobs {
+		if j.Status != StatusPending && j.Status != StatusActive {
+			continue
+		}
+		if j.LastPolledAt != nil && now.Sub(*j.LastPolledAt) < staleAfter {
+			continue
+		}
+		candidates = append(candidates, pair{id, j})
+	}
+	sort.Slice(candidates, func(i, k int) bool {
+		a, b := candidates[i].j, candidates[k].j
+		if a.LastPolledAt == nil && b.LastPolledAt != nil {
+			return true
+		}
+		if a.LastPolledAt != nil && b.LastPolledAt == nil {
+			return false
+		}
+		if a.LastPolledAt != nil && b.LastPolledAt != nil {
+			return a.LastPolledAt.Before(*b.LastPolledAt)
+		}
+		return a.CreatedAt.Before(b.CreatedAt)
+	})
+	if len(candidates) > limit {
+		candidates = candidates[:limit]
+	}
+	out := make([]WatcherJob, 0, len(candidates))
+	for _, c := range candidates {
+		j := c.j
+		j.Status = StatusActive
+		t := now
+		j.LastPolledAt = &t
+		j.UpdatedAt = now
+		m.jobs[c.id] = j
+		out = append(out, j)
+	}
+	return out, nil
+}
+
+// ListJobs returns all jobs for a campaign.
+func (m *Memory) ListJobs(ctx context.Context, campaignID string) ([]WatcherJob, error) {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []WatcherJob
+	for _, j := range m.jobs {
+		if campaignID != "" && j.CampaignID != campaignID {
+			continue
+		}
+		out = append(out, j)
+	}
+	return out, nil
+}
+
+// RegisterCampaignJobs seeds the standard job set for a campaign at launch.
+func (m *Memory) RegisterCampaignJobs(ctx context.Context, campaignID string, competitorURLs, keywords []string, titles, seniorities []string) (int, error) {
+	n := 0
+	for _, u := range competitorURLs {
+		u = strings.TrimSpace(u)
+		if u == "" {
+			continue
+		}
+		if _, err := m.InsertJob(ctx, WatcherJob{
+			CampaignID:     campaignID,
+			JobKind:        JobCompetitorPosts,
+			TargetURL:      u,
+			Status:         StatusPending,
+			ICPTitles:      titles,
+			ICPSeniorities: seniorities,
+		}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	for _, kw := range keywords {
+		kw = strings.TrimSpace(kw)
+		if kw == "" {
+			continue
+		}
+		if _, err := m.InsertJob(ctx, WatcherJob{
+			CampaignID:     campaignID,
+			JobKind:        JobPainKeywords,
+			TargetKeyword:  kw,
+			Status:         StatusPending,
+			ICPTitles:      titles,
+			ICPSeniorities: seniorities,
+		}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	for _, kind := range []string{JobHiring, JobJobChange} {
+		if _, err := m.InsertJob(ctx, WatcherJob{
+			CampaignID:     campaignID,
+			JobKind:        kind,
+			Status:         StatusPending,
+			ICPTitles:      titles,
+			ICPSeniorities: seniorities,
+		}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func newID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}

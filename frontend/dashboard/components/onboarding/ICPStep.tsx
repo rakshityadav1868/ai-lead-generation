@@ -84,7 +84,7 @@ export function ICPStep({
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 3 of 7"
+        eyebrow="Step 3 of 6"
         title={
           <>
             Your <em className="serif-accent">ideal customer</em>, drafted by AI

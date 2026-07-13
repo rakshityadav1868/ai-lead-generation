@@ -1,0 +1,142 @@
+package voyager
+
+import (
+	"math/rand"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Pool is the multi-account Voyager rotation (1 user + env backups).
+type Pool struct {
+	mu       sync.Mutex
+	accounts []*Account
+	rr       int
+	rng      *rand.Rand
+	limits   AccountLimits
+}
+
+// PoolOption configures the pool.
+type PoolOption func(*Pool)
+
+// WithPoolLimits sets per-account limits for every account added later.
+func WithPoolLimits(l AccountLimits) PoolOption {
+	return func(p *Pool) { p.limits = l }
+}
+
+// WithRNG injects a deterministic RNG for tests.
+func WithRNG(r *rand.Rand) PoolOption {
+	return func(p *Pool) {
+		if r != nil {
+			p.rng = r
+		}
+	}
+}
+
+// NewPool builds an empty pool.
+func NewPool(opts ...PoolOption) *Pool {
+	p := &Pool{
+		limits: DefaultAccountLimits(),
+		rng:    rand.New(rand.NewSource(time.Now().UnixNano())),
+	}
+	for _, o := range opts {
+		o(p)
+	}
+	return p
+}
+
+// Add registers an account (skips empty li_at).
+func (p *Pool) Add(id, liAt string) {
+	liAt = strings.TrimSpace(liAt)
+	if liAt == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.accounts = append(p.accounts, NewAccount(id, liAt, p.limits))
+}
+
+// Len returns configured account count.
+func (p *Pool) Len() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.accounts)
+}
+
+// Accounts returns a snapshot of accounts (for tests/metrics).
+func (p *Pool) Accounts() []*Account {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]*Account, len(p.accounts))
+	copy(out, p.accounts)
+	return out
+}
+
+// RNG returns the pool's RNG (for gap sampling in the Watcher).
+func (p *Pool) RNG() *rand.Rand {
+	return p.rng
+}
+
+// NextAvailable round-robins across accounts that can accept a call now.
+// Returns nil when none are available.
+func (p *Pool) NextAvailable(now time.Time) *Account {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := len(p.accounts)
+	if n == 0 {
+		return nil
+	}
+	for i := 0; i < n; i++ {
+		idx := (p.rr + i) % n
+		a := p.accounts[idx]
+		if a.Available(now) {
+			p.rr = (idx + 1) % n
+			return a
+		}
+	}
+	return nil
+}
+
+// PoolFromEnv loads user + backup cookies.
+// userLiAt is the single end-user cookie from onboarding (may be empty).
+// Backups (any of these, de-duped by cookie value):
+//   - LINKEDIN_BACKUP_LI_AT_1..3
+//   - SYSTEM_LINKEDIN_LI_ATS (comma-separated legacy pool used by invite job)
+// Also accepts LINKEDIN_LI_AT as user when userLiAt is empty.
+func PoolFromEnv(userLiAt string, opts ...PoolOption) *Pool {
+	p := NewPool(opts...)
+	if strings.TrimSpace(userLiAt) == "" {
+		userLiAt = strings.TrimSpace(os.Getenv("LINKEDIN_LI_AT"))
+	}
+	p.Add("user", userLiAt)
+	seen := map[string]struct{}{}
+	if userLiAt != "" {
+		seen[userLiAt] = struct{}{}
+	}
+	add := func(id, liAt string) {
+		liAt = strings.TrimSpace(liAt)
+		if liAt == "" {
+			return
+		}
+		if _, ok := seen[liAt]; ok {
+			return
+		}
+		seen[liAt] = struct{}{}
+		p.Add(id, liAt)
+	}
+	for i := 1; i <= 3; i++ {
+		key := "LINKEDIN_BACKUP_LI_AT_" + strconv.Itoa(i)
+		add("backup_"+strconv.Itoa(i), os.Getenv(key))
+	}
+	// Legacy comma-separated owner accounts.
+	if raw := strings.TrimSpace(os.Getenv("SYSTEM_LINKEDIN_LI_ATS")); raw != "" {
+		n := 0
+		for _, part := range strings.Split(raw, ",") {
+			n++
+			add("system_"+strconv.Itoa(n), part)
+		}
+	}
+	return p
+}

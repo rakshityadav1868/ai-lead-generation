@@ -11,14 +11,27 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/apollo"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/coresignal"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/emailfinder"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/github"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/harvest"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/hiring"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/linkedinposts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/news"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/voyager"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/website"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
+
+// signalRepo is the optional Signal Store used by the voyager reader. Set via
+// SetSignalRepository (tests / process wiring). When nil, voyager stays inert.
+var signalRepo signalstore.Repository
+
+// SetSignalRepository injects the Signal Store for voyager.Provider registration.
+func SetSignalRepository(repo signalstore.Repository) {
+	signalRepo = repo
+}
+
 
 // The provider layer is the entire discovery path — every source is an API
 // provider (no LinkedIn browser crawler). Which SOURCES participate is decided by
@@ -41,15 +54,25 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 		reg.Register(wrap(apollo.New(key)))
 	}
 
-	// Coresignal — API-native intent source (funded companies + job-change people)
-	// and last-mile email/phone enrichment. Runs its own data infra: no LinkedIn
-	// cookie, zero ban risk. Registers only when its key is present.
+	// Coresignal — kept ONLY for the job-change signal (its priciest capability,
+	// funding + enrichment, has been dropped in favor of the free `news` provider
+	// and the `emailfinder` waterfall below) while a cheaper job-change source is
+	// built. Registers only when its key is present.
 	if key := strings.TrimSpace(os.Getenv("CORESIGNAL_API_KEY")); key != "" {
 		reg.Register(wrap(coresignal.New(key,
 			coresignal.WithEmployeeDataset(os.Getenv("CORESIGNAL_EMPLOYEE_DATASET")),
 			coresignal.WithCompanyDataset(os.Getenv("CORESIGNAL_COMPANY_DATASET")),
 		)))
 	}
+
+	// emailfinder — cheap per-lookup waterfall (Findymail → Prospeo →
+	// Anymailfinder) replacing Coresignal's collect-credit enrichment. Registers
+	// only the finders whose key is present; if none are set, no-ops.
+	reg.Register(wrap(emailfinder.New(
+		os.Getenv("FINDYMAIL_API_KEY"),
+		os.Getenv("PROSPEO_API_KEY"),
+		os.Getenv("ANYMAILFINDER_API_KEY"),
+	)))
 	if tok := strings.TrimSpace(os.Getenv("APIFY_TOKEN")); tok != "" {
 		withEmail := strings.EqualFold(os.Getenv("HARVEST_EMAIL_SEARCH"), "true")
 		reg.Register(wrap(harvest.New(tok,
@@ -88,6 +111,18 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 	}
 	if !disabled("GITHUB") {
 		reg.Register(wrap(github.New()))
+	}
+
+	// Voyager Signal Store reader — DB read of icp_match rows, never live LinkedIn
+	// in Fetch. Registered when a repository was injected (or an in-process
+	// memory store for tests). Disable with PROVIDER_DISABLE_VOYAGER=true.
+	if !disabled("VOYAGER") && signalRepo != nil {
+		pool := voyager.PoolFromEnv("")
+		reg.Register(wrap(voyager.New(signalRepo,
+			voyager.WithLogger(log),
+			voyager.WithAccountsConfigured(pool.Len() > 0),
+			voyager.WithCampaignID(strings.TrimSpace(os.Getenv("VOYAGER_CAMPAIGN_ID"))),
+		)))
 	}
 	return reg
 }

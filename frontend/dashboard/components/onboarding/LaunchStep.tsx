@@ -50,20 +50,21 @@ export function LaunchStep({
   const onLaunched = () => {
     startTransition(async () => {
       await completeOnboarding();
-      router.push("/dashboard");
+      // Agent list is the live signal surface post-launch.
+      router.push("/agents");
     });
   };
 
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 7 of 7"
+        eyebrow="Step 6 of 6"
         title={
           <>
             Ready for <em className="serif-accent">liftoff</em>
           </>
         }
-        lede="Launching creates your agent, queues outreach for your qualified leads, and writes the first drafts for your approval."
+        lede="Launch registers intent-signal watch jobs and starts your agent. Leads appear live on the Agent page as the Watcher finds ICP matches — no mid-wizard preview."
       />
 
       {jobId ? (
@@ -109,9 +110,9 @@ export function LaunchStep({
               />
             </div>
             <ul className="space-y-1.5 text-[13.5px] text-ink-soft">
-              <li>· Creates and starts monitoring your agent</li>
-              <li>· Prepares the outreach queue from accepted leads</li>
-              <li>· Writes first email drafts — nothing sends without your approval</li>
+              <li>· Registers Watcher jobs (competitors, pain keywords, hiring)</li>
+              <li>· Creates your agent and opens the live signal feed</li>
+              <li>· Shows ICP-matched leads as they arrive — nothing sends without approval</li>
             </ul>
             <ErrorNote message={error} />
             <div className="flex justify-end">
