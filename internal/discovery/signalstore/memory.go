@@ -14,16 +14,18 @@ import (
 // It implements the same behaviors as the Postgres path: insert, icp filter,
 // job claim, without requiring a live database.
 type Memory struct {
-	mu      sync.Mutex
-	signals map[string]Signal
-	jobs    map[string]WatcherJob
+	mu       sync.Mutex
+	signals  map[string]Signal
+	jobs     map[string]WatcherJob
+	warmURLs map[string]struct{} // campaignID|linkedinURL already promoted (unique count)
 }
 
 // NewMemory builds an empty store.
 func NewMemory() *Memory {
 	return &Memory{
-		signals: make(map[string]Signal),
-		jobs:    make(map[string]WatcherJob),
+		signals:  make(map[string]Signal),
+		jobs:     make(map[string]WatcherJob),
+		warmURLs: make(map[string]struct{}),
 	}
 }
 
@@ -153,6 +155,22 @@ func (m *Memory) ClaimJobs(ctx context.Context, limit int, staleAfter time.Durat
 	return out, nil
 }
 
+// ReleaseJob clears last_polled_at so the job is claimable again immediately.
+func (m *Memory) ReleaseJob(ctx context.Context, jobID string) error {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j, ok := m.jobs[jobID]
+	if !ok {
+		return nil
+	}
+	j.LastPolledAt = nil
+	j.Status = StatusPending
+	j.UpdatedAt = time.Now().UTC()
+	m.jobs[jobID] = j
+	return nil
+}
+
 // ListJobs returns all jobs for a campaign.
 func (m *Memory) ListJobs(ctx context.Context, campaignID string) ([]WatcherJob, error) {
 	_ = ctx
@@ -166,6 +184,29 @@ func (m *Memory) ListJobs(ctx context.Context, campaignID string) ([]WatcherJob,
 		out = append(out, j)
 	}
 	return out, nil
+}
+
+// PromoteWarmLead records unique warm leads for batch counting in tests.
+// isNew is true only the first time a (campaign, linkedin URL) is promoted.
+func (m *Memory) PromoteWarmLead(ctx context.Context, s Signal) (bool, error) {
+	_ = ctx
+	if !s.ICPMatch {
+		return false, nil
+	}
+	key := s.CampaignID + "|" + strings.ToLower(strings.TrimSpace(s.PersonLinkedInURL))
+	if key == s.CampaignID+"|" {
+		key = s.CampaignID + "|name:" + strings.ToLower(strings.TrimSpace(s.PersonName))
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.warmURLs == nil {
+		m.warmURLs = make(map[string]struct{})
+	}
+	if _, ok := m.warmURLs[key]; ok {
+		return false, nil
+	}
+	m.warmURLs[key] = struct{}{}
+	return true, nil
 }
 
 // RegisterCampaignJobs seeds the standard job set for a campaign at launch.
@@ -205,10 +246,19 @@ func (m *Memory) RegisterCampaignJobs(ctx context.Context, campaignID string, co
 		}
 		n++
 	}
-	for _, kind := range []string{JobHiring, JobJobChange} {
+	// Hiring + gated job_change + funding (all still require EvaluateBuyer at write time).
+	for _, jk := range []struct {
+		kind string
+		kw   string
+	}{
+		{JobHiring, ""},
+		{JobJobChange, "excited to join VP Sales OR Head of Sales OR CRO"},
+		{JobFunding, "raised Series A OR Series B funding SaaS"},
+	} {
 		if _, err := m.InsertJob(ctx, WatcherJob{
 			CampaignID:     campaignID,
-			JobKind:        kind,
+			JobKind:        jk.kind,
+			TargetKeyword:  jk.kw,
 			Status:         StatusPending,
 			ICPTitles:      titles,
 			ICPSeniorities: seniorities,

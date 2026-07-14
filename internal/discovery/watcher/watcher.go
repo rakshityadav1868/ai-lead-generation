@@ -1,14 +1,10 @@
 // Package watcher is the always-on LinkedIn signal poller.
 // It claims watcher_jobs, paces work across a voyager account pool, and writes
 // linkedin_signals with write-time ICP matching.
-//
-// HTTP is injectable: production uses a real Voyager client; tests inject a
-// stub Poller that returns synthetic findings without network.
 package watcher
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -28,16 +24,17 @@ type Finding struct {
 	SourceURL         string
 	TextSnippet       string
 	ObservedAt        time.Time
+	// Evidence is machine provenance from the poll path (never forged user text).
+	// e.g. signalstore.EvidenceLinkedInRecentlyChangedJobs
+	Evidence []string
 }
 
 // Poller executes one job against LinkedIn (or a test double).
-// account may be nil in dry mode; implementations must tolerate it.
 type Poller interface {
 	Poll(ctx context.Context, account *voyager.Account, job signalstore.WatcherJob) ([]Finding, error)
 }
 
-// DryPoller returns no network findings — used when cookies are missing or
-// VOYAGER_DRY_RUN=1. Still exercises claim → (empty) write paths.
+// DryPoller returns no network findings.
 type DryPoller struct{}
 
 func (DryPoller) Poll(ctx context.Context, account *voyager.Account, job signalstore.WatcherJob) ([]Finding, error) {
@@ -47,11 +44,9 @@ func (DryPoller) Poll(ctx context.Context, account *voyager.Account, job signals
 	return nil, nil
 }
 
-// StubPoller returns fixed findings for tests (and optional demo mode).
+// StubPoller returns fixed findings for tests.
 type StubPoller struct {
-	Findings []Finding
-	// HardStopStatus when >0 makes the watcher treat the account as hard-stopped
-	// after the poll (simulates 429 handling without HTTP).
+	Findings       []Finding
 	HardStopStatus int
 	HardStopLoc    string
 }
@@ -83,18 +78,13 @@ type Watcher struct {
 	poller Poller
 	log    *slog.Logger
 
-	// StaleAfter controls how soon a job can be reclaimed (default 15m).
-	StaleAfter time.Duration
-	// JobsPerTick is claim batch size (default 5).
-	JobsPerTick int
-	// IdleSleep when no account/job is ready (default 2s). Zero in tests.
-	IdleSleep time.Duration
-	// RequireAccount when true skips Poll if no paced account is ready
-	// (production HTTP path). Dry/stub tests leave this false so jobs advance.
+	StaleAfter     time.Duration
+	JobsPerTick    int
+	IdleSleep      time.Duration
 	RequireAccount bool
 }
 
-// New builds a Watcher. poller defaults to DryPoller when nil.
+// New builds a Watcher.
 func New(repo signalstore.Repository, pool *voyager.Pool, poller Poller, log *slog.Logger) *Watcher {
 	if poller == nil {
 		poller = DryPoller{}
@@ -106,157 +96,240 @@ func New(repo signalstore.Repository, pool *voyager.Pool, poller Poller, log *sl
 		pool = voyager.NewPool()
 	}
 	return &Watcher{
-		repo:        repo,
-		pool:        pool,
-		poller:      poller,
-		log:         log,
-		StaleAfter:  15 * time.Minute,
-		JobsPerTick: 5,
-		IdleSleep:   2 * time.Second,
+		repo:           repo,
+		pool:           pool,
+		poller:         poller,
+		log:            log,
+		StaleAfter:     90 * time.Second,
+		JobsPerTick:    12,
+		IdleSleep:      1 * time.Second,
+		RequireAccount: false,
 	}
 }
 
-// pickReadyAccount returns an account that is Available and whose WaitDuration
-// is 0 after honouring any positive wait (sleep + re-check). Returns nil when
-// no account may be used for a poll right now — never returns an account that
-// still has a positive wait (burst recovery / gap).
-func (w *Watcher) pickReadyAccount(ctx context.Context, now time.Time) (*voyager.Account, time.Time, error) {
-	const maxWaitAttempts = 3
-	for attempt := 0; attempt < maxWaitAttempts; attempt++ {
-		acct := w.pool.NextAvailable(now)
-		if acct == nil {
-			return nil, now, nil
-		}
-		if !acct.Available(now) {
-			// NextAvailable should not return this; defensive.
-			return nil, now, nil
-		}
-		wait := acct.WaitDuration(now, w.pool.RNG())
-		if wait < 0 {
-			// Exhausted / hard-stopped — try another account.
-			// Mark by skipping: re-pick next without this one by advancing time
-			// zero and continuing the loop after a tiny idle.
-			now = now.Add(time.Millisecond)
-			continue
-		}
-		if wait == 0 {
-			// Final availability check after wait computation.
-			if !acct.Available(now) {
-				return nil, now, nil
-			}
-			return acct, now, nil
-		}
-		// wait > 0: account is NOT ready. Sleep full wait (capped for ctx), then
-		// re-pick — never poll while wait remains positive.
-		// Cap single sleep so a long burst recovery does not block the tick forever;
-		// after sleep we re-evaluate. If still not ready, return nil for this job.
-		sleepFor := wait
-		if sleepFor > 30*time.Second {
-			// Do not hold the job loop for multi-minute burst windows: defer
-			// this account by returning nil (job stays claimed with last_polled_at
-			// already stamped; next stale cycle will retry).
-			w.log.Info("account not ready (long wait)", "account", acct.ID, "wait", wait.String())
-			return nil, now, nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil, now, ctx.Err()
-		case <-time.After(sleepFor):
-		}
-		now = time.Now()
-		// Re-check the SAME account after short wait.
-		if acct.Available(now) && acct.WaitDuration(now, w.pool.RNG()) == 0 {
-			return acct, now, nil
-		}
-		// Otherwise try NextAvailable again.
-	}
-	return nil, now, nil
-}
-
-// RunOnce claims jobs and processes one batch. Safe for unit tests.
+// RunOnce processes at most one poll per ready account.
+//
+// Invariant: NEVER claim a job unless an account is ready to poll immediately.
+// That kills the claim→release→reclaim spam loop (the old "release job — no ready
+// account" thrash).
 func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err error) {
-	jobs, err := w.repo.ClaimJobs(ctx, w.JobsPerTick, w.StaleAfter)
+	now := time.Now()
+
+	if w.RequireAccount {
+		if w.pool.Len() == 0 {
+			return 0, 0, nil
+		}
+		// Single check + optional short sleep — NEVER claim while cooling.
+		// Do not loop forever here (that hung tests and delayed cancels).
+		wait := w.pool.SoonestWait(now)
+		if wait < 0 {
+			w.log.Info("no usable LinkedIn account — idle tick")
+			return 0, 0, nil
+		}
+		if wait > 0 {
+			sleepFor := wait
+			if sleepFor > 15*time.Second {
+				sleepFor = 15 * time.Second
+			}
+			w.log.Info("account gap — sleeping (no job claim)", "wait", sleepFor.String())
+			select {
+			case <-ctx.Done():
+				return 0, 0, ctx.Err()
+			case <-time.After(sleepFor):
+			}
+			// One re-check after sleep. If still cooling (partial 15s cap, clock skew),
+			// leave without claiming — next RunOnce will wait again. No claim/release spin.
+			now = time.Now()
+			wait = w.pool.SoonestWait(now)
+			if wait != 0 {
+				return 0, 0, nil
+			}
+		}
+	}
+
+	// Only claim as many jobs as we have ready accounts *right now*.
+	ready := w.countReadyAccounts(now)
+	if w.RequireAccount && ready == 0 {
+		// Race: became unready between SoonestWait and here — do not claim.
+		return 0, 0, nil
+	}
+	limit := w.JobsPerTick
+	if ready > 0 && limit > ready {
+		limit = ready
+	}
+	if !w.RequireAccount {
+		// Dry/stub tests: allow configured batch.
+		if limit < 1 {
+			limit = 1
+		}
+	} else if limit < 1 {
+		// RequireAccount + ready>=1 should never hit this; belt-and-suspenders.
+		return 0, 0, nil
+	}
+
+	jobs, err := w.repo.ClaimJobs(ctx, limit, w.StaleAfter)
 	if err != nil {
 		return 0, 0, err
 	}
-	now := time.Now()
-	for _, job := range jobs {
+	if len(jobs) == 0 {
+		return 0, 0, nil
+	}
+
+	for i, job := range jobs {
 		select {
 		case <-ctx.Done():
+			w.releaseJobs(ctx, jobs[i:])
 			return processed, written, ctx.Err()
 		default:
 		}
 
-		acct, now2, perr := w.pickReadyAccount(ctx, now)
-		now = now2
-		if perr != nil {
-			return processed, written, perr
-		}
-
-		if acct == nil && w.RequireAccount {
-			// Production HTTP path: do not call LinkedIn without a paced account.
-			// Do not RecordSuccess. Job was claimed; will be reclaimed after StaleAfter.
-			w.log.Info("skipping job — no ready account", "job", job.ID)
-			processed++
-			continue
-		}
-
-		// Double-check: never poll if account reports wait > 0 or !Available.
-		if acct != nil {
-			if !acct.Available(now) || acct.WaitDuration(now, w.pool.RNG()) != 0 {
-				w.log.Info("skipping job — account not ready after pick", "job", job.ID, "account", acct.ID)
-				if w.RequireAccount {
-					processed++
-					continue
-				}
-				acct = nil
-			}
-		}
-
-		findings, pollErr := w.poller.Poll(ctx, acct, job)
-		if pollErr != nil {
-			w.log.Warn("watcher poll failed", "job", job.ID, "err", pollErr)
-			// On hard-stop classification the poller should have called HardStop;
-			// do not RecordSuccess.
-			processed++
-			continue
-		}
-		if acct != nil && !acct.IsHardStopped(time.Now()) {
-			// Only consume budget when we actually issued a paced call with an account.
-			acct.RecordSuccess(time.Now())
-		}
-		for _, f := range findings {
-			icp := signalstore.ICPCriteria{
-				Titles:      job.ICPTitles,
-				Seniorities: job.ICPSeniorities,
-				Industries:  job.ICPIndustries,
-				Sizes:       job.ICPSizes,
-			}
-			match := signalstore.MatchICP(f.PersonTitle, f.CompanyName, f.CompanyDomain, icp)
-			sig := signalstore.Signal{
-				CampaignID:        job.CampaignID,
-				SignalKind:        firstNonEmpty(f.SignalKind, kindForJob(job)),
-				PersonLinkedInURL: f.PersonLinkedInURL,
-				PersonName:        f.PersonName,
-				PersonTitle:       f.PersonTitle,
-				CompanyDomain:     f.CompanyDomain,
-				CompanyName:       f.CompanyName,
-				SourceURL:         f.SourceURL,
-				TextSnippet:       f.TextSnippet,
-				ICPMatch:          match,
-				ObservedAt:        f.ObservedAt,
-			}
-			if _, ierr := w.repo.InsertSignal(ctx, sig); ierr != nil {
-				return processed, written, fmt.Errorf("watcher: insert signal: %w", ierr)
-			}
-			if match {
-				written++
-			}
-		}
-		processed++
 		now = time.Now()
+		acct := w.pool.NextAvailable(now)
+		if acct == nil {
+			if w.RequireAccount {
+				// Rare after pre-wait (e.g. soft-disable mid-batch). Release ALL
+				// remaining claims so they are free immediately — never leave them
+				// stuck until StaleAfter, and never re-claim/release in a tight loop.
+				w.releaseJobs(ctx, jobs[i:])
+				w.log.Info("account not ready after claim — released remaining, ending tick",
+					"job", job.ID, "kind", job.JobKind, "released", len(jobs)-i)
+				return processed, written, nil
+			}
+			// Dry path (no LinkedIn account required)
+			findings, perr := w.poller.Poll(ctx, nil, job)
+			if perr != nil {
+				processed++
+				continue
+			}
+			n := w.persistFindings(ctx, job, findings)
+			written += n
+			processed++
+			continue
+		}
+
+		w.log.Info("polling",
+			"job", job.ID,
+			"kind", job.JobKind,
+			"account", acct.ID,
+			"target", firstNonEmpty(job.TargetURL, job.TargetKeyword),
+		)
+		findings, pollErr := w.poller.Poll(ctx, acct, job)
+		// Always record pacing after an attempt that used the account.
+		// On hard-stop the account is already disabled.
+		if pollErr != nil {
+			w.log.Warn("watcher poll failed", "job", job.ID, "kind", job.JobKind, "account", acct.ID, "err", pollErr)
+			if voyager.IsBootstrapError(pollErr) && !acct.IsHardStopped(time.Now()) {
+				acct.SoftDisable(time.Now(), 2*time.Hour)
+				w.log.Info("account soft-disabled after session failure", "account", acct.ID)
+			}
+			// Still consume a gap slot so we don't immediately thrash the same cookie
+			// on a 500/404 storm.
+			if !acct.IsHardStopped(time.Now()) {
+				acct.RecordSuccessWithRNG(time.Now(), w.pool.RNG())
+			}
+			processed++
+			continue
+		}
+		if !acct.IsHardStopped(time.Now()) {
+			acct.RecordSuccessWithRNG(time.Now(), w.pool.RNG())
+		}
+		n := w.persistFindings(ctx, job, findings)
+		written += n
+		processed++
 	}
 	return processed, written, nil
+}
+
+// countReadyAccounts returns how many pool accounts can take a call right now.
+func (w *Watcher) countReadyAccounts(now time.Time) int {
+	ready := 0
+	for _, a := range w.pool.Accounts() {
+		if a.Available(now) && a.WaitDuration(now, w.pool.RNG()) == 0 {
+			ready++
+		}
+	}
+	return ready
+}
+
+// releaseJobs puts claimed-but-unprocessed jobs back on the queue.
+func (w *Watcher) releaseJobs(ctx context.Context, jobs []signalstore.WatcherJob) {
+	for _, j := range jobs {
+		_ = w.repo.ReleaseJob(ctx, j.ID)
+	}
+}
+
+func (w *Watcher) persistFindings(ctx context.Context, job signalstore.WatcherJob, findings []Finding) int {
+	written := 0
+	for _, f := range findings {
+		kind := firstNonEmpty(f.SignalKind, kindForJob(job))
+		icp := signalstore.ICPCriteria{
+			Titles:      job.ICPTitles,
+			Seniorities: job.ICPSeniorities,
+			Industries:  job.ICPIndustries,
+			Sizes:       job.ICPSizes,
+		}
+		// Single quality gate for all five signal kinds (buyer vs junk/staff).
+		competitorTarget := ""
+		if job.JobKind == signalstore.JobCompetitorPosts || kind == signalstore.KindCompetitorEngagement {
+			competitorTarget = job.TargetURL
+		}
+		eval := signalstore.EvaluateBuyer(
+			kind,
+			f.PersonName, f.PersonTitle, f.CompanyName, f.PersonLinkedInURL, "",
+			f.TextSnippet,
+			competitorTarget,
+			icp,
+			f.Evidence...,
+		)
+		if !eval.Match {
+			w.log.Info("skip non-buyer",
+				"name", f.PersonName,
+				"title", shortTitle(f.PersonTitle),
+				"kind", kind,
+				"reason", eval.Reason,
+			)
+		}
+
+		sig := signalstore.Signal{
+			CampaignID:        job.CampaignID,
+			SignalKind:        kind,
+			PersonLinkedInURL: f.PersonLinkedInURL,
+			PersonName:        f.PersonName,
+			PersonTitle:       f.PersonTitle,
+			CompanyDomain:     f.CompanyDomain,
+			CompanyName:       f.CompanyName,
+			SourceURL:         f.SourceURL,
+			TextSnippet:       f.TextSnippet,
+			ICPMatch:          eval.Match,
+			ObservedAt:        f.ObservedAt,
+		}
+		if _, ierr := w.repo.InsertSignal(ctx, sig); ierr != nil {
+			w.log.Warn("insert signal failed", "err", ierr)
+			continue
+		}
+		if eval.Promote {
+			isNew, perr := w.repo.PromoteWarmLead(ctx, sig)
+			if perr != nil {
+				w.log.Warn("promote warm lead failed", "name", sig.PersonName, "err", perr)
+			} else if isNew {
+				// Count UNIQUE people only (batch target = unique ICP contacts).
+				written++
+				w.log.Info("warm lead → contacts",
+					"name", sig.PersonName,
+					"signal", signalstore.SignalLabel(sig.SignalKind),
+					"linkedin", sig.PersonLinkedInURL,
+					"buyer_reason", eval.Reason,
+					"unique", true,
+				)
+			} else {
+				w.log.Info("warm lead already in contacts (skip duplicate count)",
+					"name", sig.PersonName,
+					"linkedin", sig.PersonLinkedInURL,
+				)
+			}
+		}
+	}
+	return written
 }
 
 // Run loops until ctx is cancelled.
@@ -273,13 +346,121 @@ func (w *Watcher) Run(ctx context.Context) error {
 		} else if n > 0 {
 			w.log.Info("watcher tick", "jobs", n, "signals_matched", written)
 		}
+		// Adaptive idle: if we did work, short pause; if not, slightly longer.
 		sleep := w.IdleSleep
 		if sleep <= 0 {
 			sleep = time.Second
 		}
+		if n == 0 && written == 0 {
+			// Avoid tight spin when idle (no jobs or still cooling).
+			if sleep < 2*time.Second {
+				sleep = 2 * time.Second
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-time.After(sleep):
+		}
+	}
+}
+
+// BatchResult is the outcome of one 12–14h (or custom) production batch.
+type BatchResult struct {
+	JobsProcessed int
+	LeadsWritten  int // warm contacts promoted (ICP buyers)
+	Ticks         int
+	Duration      time.Duration
+	HitTarget     bool
+	HitDeadline   bool
+}
+
+// RunBatch polls until lead target is hit or max duration elapses (or ctx cancel).
+// Designed for scheduled runs every ~12–14h aiming for a floor of N quality leads
+// across all five signal kinds (not zero-gap spam — account pool pacing still applies).
+func (w *Watcher) RunBatch(ctx context.Context, targetLeads int, maxDur time.Duration) (BatchResult, error) {
+	if targetLeads <= 0 {
+		targetLeads = 50
+	}
+	if maxDur <= 0 {
+		maxDur = 14 * time.Hour
+	}
+	start := time.Now()
+	deadline := start.Add(maxDur)
+	var res BatchResult
+
+	w.log.Info("batch started",
+		"target_leads", targetLeads,
+		"max_duration", maxDur.String(),
+		"jobs_per_tick", w.JobsPerTick,
+		"stale_after", w.StaleAfter.String(),
+	)
+
+	for {
+		if ctx.Err() != nil {
+			res.Duration = time.Since(start)
+			return res, ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			res.HitDeadline = true
+			res.Duration = time.Since(start)
+			w.log.Info("batch deadline reached",
+				"leads", res.LeadsWritten, "target", targetLeads, "ticks", res.Ticks)
+			return res, nil
+		}
+		if res.LeadsWritten >= targetLeads {
+			res.HitTarget = true
+			res.Duration = time.Since(start)
+			w.log.Info("batch target hit",
+				"leads", res.LeadsWritten, "target", targetLeads, "ticks", res.Ticks,
+				"duration", res.Duration.String())
+			return res, nil
+		}
+
+		// Bound each tick by remaining time.
+		tickCtx := ctx
+		var cancel context.CancelFunc
+		rem := time.Until(deadline)
+		if rem < 30*time.Second {
+			rem = 30 * time.Second
+		}
+		if rem > 2*time.Minute {
+			rem = 2 * time.Minute
+		}
+		tickCtx, cancel = context.WithTimeout(ctx, rem)
+		n, written, err := w.RunOnce(tickCtx)
+		cancel()
+		res.Ticks++
+		res.JobsProcessed += n
+		res.LeadsWritten += written
+		if err != nil && ctx.Err() == nil && tickCtx.Err() == nil {
+			w.log.Error("batch tick", "err", err)
+		} else if n > 0 || written > 0 {
+			w.log.Info("batch tick",
+				"jobs", n, "leads_this_tick", written,
+				"leads_total", res.LeadsWritten, "target", targetLeads)
+		}
+
+		sleep := w.IdleSleep
+		if sleep <= 0 {
+			sleep = time.Second
+		}
+		if n == 0 && written == 0 {
+			if sleep < 2*time.Second {
+				sleep = 2 * time.Second
+			}
+		}
+		// Don't sleep past deadline.
+		if time.Now().Add(sleep).After(deadline) {
+			sleep = time.Until(deadline)
+			if sleep < 0 {
+				sleep = 0
+			}
+		}
+		select {
+		case <-ctx.Done():
+			res.Duration = time.Since(start)
+			return res, ctx.Err()
 		case <-time.After(sleep):
 		}
 	}
@@ -295,6 +476,8 @@ func kindForJob(job signalstore.WatcherJob) string {
 		return signalstore.KindHiring
 	case signalstore.JobJobChange:
 		return signalstore.KindJobChange
+	case signalstore.JobFunding:
+		return signalstore.KindFunding
 	default:
 		return signalstore.KindPainPost
 	}
@@ -307,4 +490,12 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func shortTitle(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= 80 {
+		return s
+	}
+	return s[:77] + "..."
 }

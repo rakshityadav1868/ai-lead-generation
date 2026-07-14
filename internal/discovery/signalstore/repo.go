@@ -12,6 +12,13 @@ type Repository interface {
 	ListSignals(ctx context.Context, campaignID string, onlyICPMatch bool) ([]Signal, error)
 	InsertJob(ctx context.Context, j WatcherJob) (WatcherJob, error)
 	ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration) ([]WatcherJob, error)
+	// ReleaseJob puts a claimed-but-unprocessed job back in the queue immediately
+	// (clears last_polled_at) so one slow account does not park 12 jobs for stale_after.
+	ReleaseJob(ctx context.Context, jobID string) error
 	ListJobs(ctx context.Context, campaignID string) ([]WatcherJob, error)
 	RegisterCampaignJobs(ctx context.Context, campaignID string, competitorURLs, keywords, titles, seniorities []string) (int, error)
+	// PromoteWarmLead writes an ICP-matched signal into people/companies for Contacts.
+	// Returns isNew=true only on first insert of that LinkedIn profile (dedupe for batch target).
+	// Memory tracks uniqueness in-process; Postgres checks people.linkedin_url.
+	PromoteWarmLead(ctx context.Context, s Signal) (isNew bool, err error)
 }

@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,20 +24,21 @@ type HTTPClient struct {
 	http    *http.Client
 	account *Account
 	base    string
+
+	mu          sync.Mutex
+	bootstraped bool
 }
 
 // NewHTTPClient builds a client for account. Custom transport is for tests.
 func NewHTTPClient(account *Account, transport http.RoundTripper) *HTTPClient {
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout: 45 * time.Second,
 		Jar:     jar,
+		// Never auto-follow redirects for API calls — LinkedIn uses 302 → login
+		// when the session/CSRF is wrong; we need to see that status.
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			// Capture checkpoint redirects without following into login loops.
-			if len(via) >= 3 {
-				return http.ErrUseLastResponse
-			}
-			return nil
+			return http.ErrUseLastResponse
 		},
 	}
 	if transport != nil {
@@ -44,11 +47,141 @@ func NewHTTPClient(account *Account, transport http.RoundTripper) *HTTPClient {
 	return &HTTPClient{http: c, account: account, base: voyagerBase}
 }
 
-// GetJSON performs an authenticated GET and returns status, location, body.
-// On hard-stop responses it calls account.HardStop and returns an error.
-func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, location string, body []byte, err error) {
+// EnsureSession plants li_at and bootstraps JSESSIONID/csrf once per client.
+func (c *HTTPClient) EnsureSession(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.account == nil || strings.TrimSpace(c.account.LiAt) == "" {
-		return 0, "", nil, fmt.Errorf("voyager: no account cookie")
+		return fmt.Errorf("voyager: no account cookie")
+	}
+	if c.bootstraped && c.account.CSRF(time.Now()) != "" {
+		c.plantLiAt()
+		return nil
+	}
+	if tok := c.account.CSRF(time.Now()); tok != "" {
+		c.plantLiAt()
+		c.plantJSESSIONID(tok)
+		c.bootstraped = true
+		return nil
+	}
+
+	c.plantLiAt()
+
+	// Bootstrap client MAY follow redirects (login→feed cookie minting).
+	// API client (c.http) must not follow redirects.
+	boot := &http.Client{
+		Timeout:   45 * time.Second,
+		Jar:       c.http.Jar,
+		Transport: c.http.Transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return http.ErrUseLastResponse
+			}
+			// Keep li_at on redirects.
+			req.Header.Set("User-Agent", defaultUA)
+			return nil
+		},
+	}
+
+	csrf := ""
+	for _, path := range []string{"/feed/", "/", "/voyager/api/me"} {
+		u := c.base + path
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("User-Agent", defaultUA)
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		req.Header.Set("Cookie", "li_at="+c.account.LiAt)
+		if path == "/voyager/api/me" {
+			req.Header.Set("Accept", "application/vnd.linkedin.normalized+json+2.1")
+			req.Header.Set("x-restli-protocol-version", "2.0.0")
+		}
+
+		resp, err := boot.Do(req)
+		if err != nil {
+			continue
+		}
+		// Pull Set-Cookie from this hop.
+		for _, ck := range resp.Cookies() {
+			if strings.EqualFold(ck.Name, "JSESSIONID") {
+				csrf = strings.Trim(ck.Value, `"`)
+			}
+		}
+		// Also parse raw Set-Cookie headers (some transports strip quotes oddly).
+		if csrf == "" {
+			csrf = jsessionFromHeaders(resp.Header)
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+
+		if csrf == "" {
+			csrf = c.readJSESSIONIDFromJar()
+		}
+		if csrf != "" {
+			break
+		}
+	}
+
+	if csrf == "" {
+		// Last resort: many LinkedIn clients mint a client-side ajax token.
+		// Real servers often still accept a fresh ajax:{timestamp} paired with valid li_at.
+		csrf = fmt.Sprintf("ajax:%d", time.Now().UnixNano()/1e6)
+	}
+
+	c.account.SetCSRF(csrf, time.Now())
+	c.plantJSESSIONID(csrf)
+	c.bootstraped = true
+	return nil
+}
+
+func jsessionFromHeaders(h http.Header) string {
+	for _, line := range h.Values("Set-Cookie") {
+		// JSESSIONID="ajax:123"; Path=/
+		if !strings.Contains(strings.ToUpper(line), "JSESSIONID=") {
+			continue
+		}
+		part := line
+		if i := strings.Index(strings.ToUpper(part), "JSESSIONID="); i >= 0 {
+			part = part[i+len("JSESSIONID="):]
+		}
+		if j := strings.Index(part, ";"); j >= 0 {
+			part = part[:j]
+		}
+		return strings.Trim(part, `"`)
+	}
+	return ""
+}
+
+func (c *HTTPClient) readJSESSIONIDFromJar() string {
+	u, _ := url.Parse(c.base)
+	for _, ck := range c.http.Jar.Cookies(u) {
+		if strings.EqualFold(ck.Name, "JSESSIONID") {
+			return strings.Trim(ck.Value, `"`)
+		}
+	}
+	return ""
+}
+
+func (c *HTTPClient) plantLiAt() {
+	u, _ := url.Parse(c.base)
+	c.http.Jar.SetCookies(u, []*http.Cookie{
+		{Name: "li_at", Value: c.account.LiAt, Path: "/", Domain: ".linkedin.com"},
+	})
+}
+
+func (c *HTTPClient) plantJSESSIONID(csrf string) {
+	u, _ := url.Parse(c.base)
+	c.http.Jar.SetCookies(u, []*http.Cookie{
+		{Name: "JSESSIONID", Value: csrf, Path: "/", Domain: ".linkedin.com"},
+	})
+}
+
+// GetJSON performs an authenticated GET and returns status, location, body.
+func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, location string, body []byte, err error) {
+	if err := c.EnsureSession(ctx); err != nil {
+		return 0, "", nil, err
 	}
 	u := path
 	if strings.HasPrefix(path, "/") {
@@ -70,19 +203,32 @@ func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, loca
 	if loc == "" {
 		loc = resp.Request.URL.String()
 	}
-	if ClassifyHTTPError(resp.StatusCode, loc, string(body)) {
-		c.account.HardStop(time.Now())
-		return resp.StatusCode, loc, body, fmt.Errorf("voyager: hard-stop status=%d loc=%s", resp.StatusCode, loc)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return resp.StatusCode, loc, body, fmt.Errorf("voyager: http %d", resp.StatusCode)
-	}
-	// Sticky CSRF from Set-Cookie if present.
+
 	for _, ck := range resp.Cookies() {
 		if strings.EqualFold(ck.Name, "JSESSIONID") {
 			tok := strings.Trim(ck.Value, `"`)
 			c.account.SetCSRF(tok, time.Now())
+			c.plantJSESSIONID(tok)
 		}
+	}
+
+	if ClassifyHTTPError(resp.StatusCode, loc, string(body)) {
+		c.account.HardStop(time.Now())
+		return resp.StatusCode, loc, body, fmt.Errorf("voyager: hard-stop status=%d loc=%s", resp.StatusCode, loc)
+	}
+	if resp.StatusCode == 302 || resp.StatusCode == 303 || resp.StatusCode == 307 {
+		// Likely expired session — clear CSRF so next call re-bootstraps.
+		c.mu.Lock()
+		c.bootstraped = false
+		c.mu.Unlock()
+		c.account.SetCSRF("", time.Time{})
+		return resp.StatusCode, loc, body, fmt.Errorf("voyager: redirect status=%d (session expired or endpoint rejected; refresh li_at) loc=%s", resp.StatusCode, loc)
+	}
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		return resp.StatusCode, loc, body, fmt.Errorf("voyager: forbidden status=%d (cookie/csrf rejected or endpoint wrong) loc=%s body=%q", resp.StatusCode, loc, truncateBody(body, 120))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return resp.StatusCode, loc, body, fmt.Errorf("voyager: http %d body=%q", resp.StatusCode, truncateBody(body, 120))
 	}
 	return resp.StatusCode, loc, body, nil
 }
@@ -91,55 +237,161 @@ func (c *HTTPClient) applyHeaders(req *http.Request) {
 	req.Header.Set("User-Agent", defaultUA)
 	req.Header.Set("Accept", "application/vnd.linkedin.normalized+json+2.1")
 	req.Header.Set("x-restli-protocol-version", "2.0.0")
-	req.Header.Set("Referer", c.base+"/")
-	csrf := c.account.CSRF(time.Now())
+	req.Header.Set("X-RestLi-Protocol-Version", "2.0.0")
+	req.Header.Set("Referer", c.base+"/feed/")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+
+	csrf := ""
+	if c.account != nil {
+		csrf = c.account.CSRF(time.Now())
+	}
 	if csrf != "" {
 		req.Header.Set("csrf-token", csrf)
+		req.Header.Set("Csrf-Token", csrf)
 	}
-	// li_at cookie
-	u, _ := url.Parse(c.base)
-	c.http.Jar.SetCookies(u, []*http.Cookie{
-		{Name: "li_at", Value: c.account.LiAt, Path: "/", Domain: ".linkedin.com"},
-	})
+
+	parts := []string{}
+	if c.account != nil && c.account.LiAt != "" {
+		parts = append(parts, "li_at="+c.account.LiAt)
+	}
 	if csrf != "" {
-		c.http.Jar.SetCookies(u, []*http.Cookie{
-			{Name: "JSESSIONID", Value: `"` + csrf + `"`, Path: "/", Domain: ".linkedin.com"},
-		})
+		parts = append(parts, `JSESSIONID="`+csrf+`"`)
+	}
+	if len(parts) > 0 {
+		req.Header.Set("Cookie", strings.Join(parts, "; "))
 	}
 }
 
-// CompanyUpdatesPath is the Voyager path for company feed/updates (best-effort).
+func truncateBody(b []byte, n int) string {
+	s := strings.TrimSpace(string(b))
+	s = strings.ReplaceAll(s, "\n", " ")
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
+}
+
+// CompanyUpdatesPath builds a company feed path from a LinkedIn company URL,
+// universal name slug, or free-text name (slugified).
 func CompanyUpdatesPath(companyURLOrSlug string) string {
-	slug := companySlug(companyURLOrSlug)
-	// organization updates feed — tunable when real cookies are available
-	return "/voyager/api/organization/updatesV2?q=organizationalMemberFeed&organizationalMember=" +
-		url.QueryEscape("urn:li:fsd_company:" + slug) + "&count=10"
+	slug := CompanyUniversalName(companyURLOrSlug)
+	return "/voyager/api/feed/updates?companyUniversalName=" + url.QueryEscape(slug) +
+		"&q=companyFeedByUniversalName&moduleKey=member-share&count=10&start=0"
+}
+
+// CompanyProfilePath resolves organization metadata by universal name.
+func CompanyProfilePath(companyURLOrSlug string) string {
+	slug := CompanyUniversalName(companyURLOrSlug)
+	return "/voyager/api/organization/companies?decorationId=com.linkedin.voyager.deco.organization.web.WebFullCompanyMain-12&q=universalName&universalName=" +
+		url.QueryEscape(slug)
 }
 
 // SearchPostsPath is a keyword post search path (best-effort).
+// Uses QueryEscape for keyword segments (spaces/operators).
 func SearchPostsPath(keyword string) string {
-	return "/voyager/api/search/dash/clusters?decorationId=com.linkedin.voyager.dash.deco.search.SearchClusterCollection-1&q=all&query=(keywords:" +
-		url.QueryEscape(keyword) + ",flagshipSearchIntent:SEARCH_SRP,queryParameters:(resultType:List(CONTENT)))&count=10"
+	kw := strings.TrimSpace(keyword)
+	if kw == "" {
+		kw = "sales"
+	}
+	// LinkedIn cluster search expects keywords inside the query() blob; escape carefully.
+	enc := url.QueryEscape(kw)
+	enc = strings.ReplaceAll(enc, "+", "%20")
+	return "/voyager/api/search/dash/clusters?decorationId=com.linkedin.voyager.dash.deco.search.SearchClusterCollection-165&origin=GLOBAL_SEARCH_HEADER&q=all&query=(keywords:" +
+		enc + ",flagshipSearchIntent:SEARCH_SRP,queryParameters:(resultType:List(CONTENT)),includeFiltersInResponse:false)&count=10&start=0"
+}
+
+// SearchPeoplePath is a people type search (use sparingly — one page only).
+func SearchPeoplePath(keyword string) string {
+	return SearchPeoplePathPaged(keyword, "", 0, 5)
+}
+
+// SearchPeoplePathWithFilter adds optional queryParameters filters, e.g.
+// recentlyChangedJobs:List(true) or activelyHiring:List(true).
+// count is capped at 5 to stay non-aggressive.
+func SearchPeoplePathWithFilter(keyword, extraFilter string) string {
+	return SearchPeoplePathPaged(keyword, extraFilter, 0, 5)
+}
+
+// SearchPeoplePathPaged is people search with start offset for variety across jobs
+// (same keyword at start=0 always returns the same top profiles).
+func SearchPeoplePathPaged(keyword, extraFilter string, start, count int) string {
+	kw := strings.TrimSpace(keyword)
+	if kw == "" {
+		kw = "VP Sales"
+	}
+	if count <= 0 || count > 10 {
+		count = 5
+	}
+	if start < 0 {
+		start = 0
+	}
+	// Cap pagination depth so we do not crawl deep (flag risk).
+	if start > 40 {
+		start = 40
+	}
+	enc := url.QueryEscape(kw)
+	enc = strings.ReplaceAll(enc, "+", "%20")
+	filters := "resultType:List(PEOPLE)"
+	if ef := strings.TrimSpace(extraFilter); ef != "" {
+		filters = filters + "," + ef
+	}
+	return fmt.Sprintf(
+		"/voyager/api/search/dash/clusters?decorationId=com.linkedin.voyager.dash.deco.search.SearchClusterCollection-165&origin=GLOBAL_SEARCH_HEADER&q=all&query=(keywords:%s,flagshipSearchIntent:SEARCH_SRP,queryParameters:(%s),includeFiltersInResponse:false)&count=%d&start=%d",
+		enc, filters, count, start,
+	)
 }
 
 // JobSearchPath is a hiring signal path (best-effort).
 func JobSearchPath(keyword string) string {
-	if keyword == "" {
+	if strings.TrimSpace(keyword) == "" {
 		keyword = "sales"
 	}
-	return "/voyager/api/voyagerJobsDashJobCards?decorationId=com.linkedin.voyager.dash.deco.jobs.search.JobSearchCardsCollection-1&count=10&q=jobSearch&query=(keywords:" +
-		url.QueryEscape(keyword) + ")"
+	enc := url.QueryEscape(keyword)
+	enc = strings.ReplaceAll(enc, "+", "%20")
+	return "/voyager/api/voyagerJobsDashJobCards?decorationId=com.linkedin.voyager.dash.deco.jobs.search.JobSearchCardsCollection-174&count=10&q=jobSearch&query=(keywords:" +
+		enc + ",locationUnion:(geoId:92000000),sortBy:R)"
 }
 
-func companySlug(u string) string {
-	u = strings.TrimSpace(u)
-	u = strings.TrimSuffix(u, "/")
-	if i := strings.LastIndex(u, "/company/"); i >= 0 {
-		rest := u[i+len("/company/"):]
+var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// CompanyUniversalName normalizes a LinkedIn company URL, slug, or free-text
+// name into a universalName-style slug.
+func CompanyUniversalName(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimSuffix(s, "/")
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
+	lower := strings.ToLower(s)
+	if i := strings.Index(lower, "/company/"); i >= 0 {
+		rest := s[i+len("/company/"):]
 		if j := strings.IndexAny(rest, "/?#"); j >= 0 {
 			rest = rest[:j]
 		}
-		return rest
+		s = rest
 	}
-	return u
+	s = strings.TrimSpace(s)
+	s = strings.ToLower(s)
+	s = nonSlug.ReplaceAllString(s, "-")
+	s = strings.Trim(s, "-")
+	return s
+}
+
+// IsLikelyCompanyURL reports whether the seed looks like a LinkedIn company page.
+func IsLikelyCompanyURL(raw string) bool {
+	l := strings.ToLower(raw)
+	return strings.Contains(l, "linkedin.com/company/") || strings.Contains(l, "/company/")
+}
+
+// IsBootstrapError reports session/cookie bootstrap failures (retry other account).
+func IsBootstrapError(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "bootstrap failed") ||
+		strings.Contains(s, "no account cookie") ||
+		strings.Contains(s, "session expired") ||
+		strings.Contains(s, "forbidden status=401") ||
+		strings.Contains(s, "forbidden status=403")
 }

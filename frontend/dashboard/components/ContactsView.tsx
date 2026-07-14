@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Linkedin, Search, Plus, MoreHorizontal, ChevronRight } from "lucide-react";
-import { agentById, contacts, type Contact, type Agent } from "@/lib/data";
+import { Linkedin, Search, Plus, MoreHorizontal, ExternalLink } from "lucide-react";
+import { contacts, type Contact, type Agent } from "@/lib/data";
 import { Avatar } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
@@ -134,10 +134,10 @@ export function ContactsView({
           <table className="w-full min-w-[900px] border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-ink/8">
-                {["CONTACT", "SIGNAL", "SCORE", "EMAIL", "OUTREACH STEP", "CREATED", "SOURCE", ""].map(
+                {["CONTACT", "SIGNAL / WHY", "PROOF", "SCORE", "EMAIL", "OUTREACH STEP", "CREATED", "SOURCE", ""].map(
                   (h) => (
                     <th
-                      key={h}
+                      key={h || "actions"}
                       className="px-4 py-3 text-left text-[11px] font-semibold tracking-[0.08em] text-mist first:pl-5 last:pr-4"
                     >
                       {h}
@@ -193,9 +193,38 @@ function ContactRow({ contact: c }: { contact: Contact }) {
         </div>
       </td>
 
-      {/* SIGNAL */}
-      <td className="px-4 py-3 max-w-[180px]">
-        <p className="text-[12px] text-ink-soft leading-snug line-clamp-2">{c.signal}</p>
+      {/* SIGNAL / WHY */}
+      <td className="px-4 py-3 max-w-[260px]">
+        <p className="text-[12px] font-medium text-ink leading-snug line-clamp-2">
+          {c.signal || "Intent signal"}
+        </p>
+        {c.why && c.why !== c.signal ? (
+          <p className="mt-0.5 text-[11px] text-ink-soft leading-snug line-clamp-2" title={c.why}>
+            {c.why}
+          </p>
+        ) : null}
+      </td>
+
+      {/* PROOF — clickable LinkedIn post / profile link */}
+      <td className="px-4 py-3">
+        {c.proofUrl ? (
+          <a
+            href={c.proofUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-leaf-200 bg-leaf-50 px-2.5 py-1 text-[11.5px] font-medium text-leaf-800 hover:bg-leaf-100 transition-colors"
+            title={c.proofUrl}
+          >
+            <ExternalLink className="size-3 shrink-0" />
+            {c.proofKind === "post"
+              ? "Open post"
+              : c.proofKind === "profile"
+              ? "Open profile"
+              : "Open proof"}
+          </a>
+        ) : (
+          <span className="text-mist text-[12px]">—</span>
+        )}
       </td>
 
       {/* SCORE (fire) */}

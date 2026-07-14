@@ -82,6 +82,9 @@ func WithStore(ctx context.Context, fn func(*Store) error) (attempted bool, err 
 }
 
 // Close releases the pool.
+// Pool exposes the underlying connection pool for ops tools (rescore, smoke).
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
+
 func (s *Store) Close() {
 	if s != nil && s.pool != nil {
 		s.pool.Close()

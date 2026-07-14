@@ -3,6 +3,9 @@ package voyager
 import (
 	"math"
 	"math/rand"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -19,15 +22,50 @@ type AccountLimits struct {
 	BurstCap    int
 }
 
-// DefaultAccountLimits returns the locked production defaults from docs/new_arc.md.
+// DefaultAccountLimits returns conservative per-account ceilings.
+// Speed should come from MORE accounts in parallel, not zero gaps on one account.
 func DefaultAccountLimits() AccountLimits {
 	return AccountLimits{
-		DailyReads:  90,
-		MinGap:      8 * time.Second,
-		MaxGap:      15 * time.Second,
+		DailyReads:  100,
+		MinGap:      5 * time.Second,
+		MaxGap:      10 * time.Second,
 		BurstWindow: 10 * time.Minute,
-		BurstCap:    10,
+		BurstCap:    12,
 	}
+}
+
+// LimitsFromEnv overrides defaults via env (optional).
+//
+//	VOYAGER_DAILY_READS=100
+//	VOYAGER_MIN_GAP_SEC=5
+//	VOYAGER_MAX_GAP_SEC=10
+//	VOYAGER_BURST_CAP=12
+func LimitsFromEnv() AccountLimits {
+	l := DefaultAccountLimits()
+	if v := os.Getenv("VOYAGER_DAILY_READS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			l.DailyReads = n
+		}
+	}
+	if v := os.Getenv("VOYAGER_MIN_GAP_SEC"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			l.MinGap = time.Duration(n) * time.Second
+		}
+	}
+	if v := os.Getenv("VOYAGER_MAX_GAP_SEC"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			l.MaxGap = time.Duration(n) * time.Second
+		}
+	}
+	if v := os.Getenv("VOYAGER_BURST_CAP"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			l.BurstCap = n
+		}
+	}
+	if l.MaxGap < l.MinGap {
+		l.MaxGap = l.MinGap
+	}
+	return l
 }
 
 // Account is one LinkedIn session with independent budget, pacing, and health.
@@ -41,6 +79,7 @@ type Account struct {
 	dayStart      time.Time
 	readsToday    int
 	lastCall      time.Time
+	nextAllowed   time.Time // deterministic gap (do not re-sample every WaitDuration call)
 	burstTimes    []time.Time
 	disabledUntil time.Time
 	csrfToken     string
@@ -121,7 +160,10 @@ func (a *Account) SampleGap(rng *rand.Rand) time.Duration {
 
 // WaitDuration is how long to sleep before the next call is allowed (gap + burst).
 // Returns 0 if ready now; negative if permanently unavailable today.
+// Uses nextAllowed set at RecordSuccess — does NOT re-roll a random gap each call
+// (re-rolling caused false "account not ready" skips).
 func (a *Account) WaitDuration(now time.Time, rng *rand.Rand) time.Duration {
+	_ = rng
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.rollDay(now)
@@ -133,29 +175,37 @@ func (a *Account) WaitDuration(now time.Time, rng *rand.Rand) time.Duration {
 	}
 	a.pruneBurst(now)
 	if len(a.burstTimes) >= a.limits.BurstCap {
-		// Wait until oldest burst slot falls out of the window.
 		oldest := a.burstTimes[0]
 		return oldest.Add(a.limits.BurstWindow).Sub(now)
 	}
-	if a.lastCall.IsZero() {
+	if a.nextAllowed.IsZero() || !now.Before(a.nextAllowed) {
 		return 0
 	}
-	need := a.SampleGap(rng)
-	elapsed := now.Sub(a.lastCall)
-	if elapsed >= need {
-		return 0
-	}
-	return need - elapsed
+	return a.nextAllowed.Sub(now)
 }
 
-// RecordSuccess consumes one daily read and records pacing timestamps.
+// RecordSuccess consumes one daily read and schedules the next allowed call time.
 func (a *Account) RecordSuccess(now time.Time) {
+	a.RecordSuccessWithRNG(now, rand.New(rand.NewSource(now.UnixNano())))
+}
+
+// RecordSuccessWithRNG is like RecordSuccess with an injectable RNG (tests).
+func (a *Account) RecordSuccessWithRNG(now time.Time, rng *rand.Rand) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.rollDay(now)
 	a.readsToday++
 	a.lastCall = now
 	a.burstTimes = append(a.burstTimes, now)
+	gap := a.limits.MinGap
+	if rng != nil && a.limits.MaxGap > a.limits.MinGap {
+		// inline sample without nested lock
+		min := float64(a.limits.MinGap)
+		max := float64(a.limits.MaxGap)
+		u := rng.Float64()
+		gap = time.Duration(min * math.Pow(max/min, u))
+	}
+	a.nextAllowed = now.Add(gap)
 }
 
 // HardStop zeros the remaining daily budget and removes the account until next day.
@@ -167,7 +217,22 @@ func (a *Account) HardStop(now time.Time) {
 	a.disabledUntil = a.dayStart.Add(24 * time.Hour)
 }
 
-// IsHardStopped reports whether HardStop is active.
+// SoftDisable pulls the account from rotation for a duration (e.g. dead li_at
+// bootstrap failure). Unlike HardStop it does not burn the daily budget forever
+// if the cookie is refreshed and process restarts after disabledUntil.
+func (a *Account) SoftDisable(now time.Time, d time.Duration) {
+	if d <= 0 {
+		d = 2 * time.Hour
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	until := now.Add(d)
+	if a.disabledUntil.IsZero() || until.After(a.disabledUntil) {
+		a.disabledUntil = until
+	}
+}
+
+// IsHardStopped reports whether HardStop/SoftDisable is active.
 func (a *Account) IsHardStopped(now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -175,9 +240,16 @@ func (a *Account) IsHardStopped(now time.Time) bool {
 }
 
 // SetCSRF stores a day-sticky CSRF/JSESSIONID token.
+// Empty token clears the sticky session (forces re-bootstrap).
 func (a *Account) SetCSRF(token string, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	token = strings.Trim(strings.TrimSpace(token), `"`)
+	if token == "" {
+		a.csrfToken = ""
+		a.csrfDay = time.Time{}
+		return
+	}
 	a.csrfToken = token
 	a.csrfDay = now.UTC().Truncate(24 * time.Hour)
 }
@@ -186,6 +258,9 @@ func (a *Account) SetCSRF(token string, now time.Time) {
 func (a *Account) CSRF(now time.Time) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.csrfToken == "" || a.csrfDay.IsZero() {
+		return ""
+	}
 	day := now.UTC().Truncate(24 * time.Hour)
 	if a.csrfDay.Equal(day) {
 		return a.csrfToken

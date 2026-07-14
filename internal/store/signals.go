@@ -88,7 +88,7 @@ func (s *Store) InsertWatcherJob(ctx context.Context, j signalstore.WatcherJob) 
 			id, campaign_id, job_kind, target_url, target_keyword, status, last_polled_at, payload, created_at, updated_at
 		) values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10)`,
 		j.ID, j.CampaignID, j.JobKind, j.TargetURL, j.TargetKeyword, j.Status, j.LastPolledAt,
-		payloadJSON(j), j.CreatedAt, j.UpdatedAt,
+		string(payloadJSON(j)), j.CreatedAt, j.UpdatedAt,
 	)
 	if err != nil {
 		return j, fmt.Errorf("store: insert watcher_job: %w", err)
@@ -137,6 +137,18 @@ func (s *Store) ClaimWatcherJobs(ctx context.Context, limit int, staleAfter time
 		out = append(out, j)
 	}
 	return out, rows.Err()
+}
+
+// ReleaseWatcherJob clears last_polled_at so an unprocessed claim is free again.
+func (s *Store) ReleaseWatcherJob(ctx context.Context, jobID string) error {
+	_, err := s.pool.Exec(ctx, `
+		update watcher_jobs
+		set status = 'pending', last_polled_at = null, updated_at = now()
+		where id = $1`, jobID)
+	if err != nil {
+		return fmt.Errorf("store: release watcher_job: %w", err)
+	}
+	return nil
 }
 
 // ListWatcherJobs returns jobs for a campaign.
@@ -191,9 +203,18 @@ func (s *Store) RegisterWatcherJobsForCampaign(ctx context.Context, campaignID s
 		}
 		n++
 	}
-	for _, kind := range []string{signalstore.JobHiring, signalstore.JobJobChange} {
+	// Hiring + content-gated job_change + funding. Write-time EvaluateBuyer still
+	// rejects non-ICP / non-signal junk.
+	for _, jk := range []struct {
+		kind string
+		kw   string
+	}{
+		{signalstore.JobHiring, ""},
+		{signalstore.JobJobChange, "excited to join VP Sales OR Head of Sales OR CRO"},
+		{signalstore.JobFunding, "raised Series A OR Series B funding SaaS"},
+	} {
 		if _, err := s.InsertWatcherJob(ctx, signalstore.WatcherJob{
-			CampaignID: campaignID, JobKind: kind,
+			CampaignID: campaignID, JobKind: jk.kind, TargetKeyword: jk.kw,
 			ICPTitles: titles, ICPSeniorities: seniorities,
 		}); err != nil {
 			return n, err
@@ -245,9 +266,19 @@ func (a SignalStoreAdapter) InsertJob(ctx context.Context, j signalstore.Watcher
 func (a SignalStoreAdapter) ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration) ([]signalstore.WatcherJob, error) {
 	return a.S.ClaimWatcherJobs(ctx, limit, staleAfter)
 }
+func (a SignalStoreAdapter) ReleaseJob(ctx context.Context, jobID string) error {
+	return a.S.ReleaseWatcherJob(ctx, jobID)
+}
 func (a SignalStoreAdapter) ListJobs(ctx context.Context, campaignID string) ([]signalstore.WatcherJob, error) {
 	return a.S.ListWatcherJobs(ctx, campaignID)
 }
 func (a SignalStoreAdapter) RegisterCampaignJobs(ctx context.Context, campaignID string, competitorURLs, keywords, titles, seniorities []string) (int, error) {
 	return a.S.RegisterWatcherJobsForCampaign(ctx, campaignID, competitorURLs, keywords, titles, seniorities)
+}
+func (a SignalStoreAdapter) PromoteWarmLead(ctx context.Context, s signalstore.Signal) (bool, error) {
+	if !s.ICPMatch {
+		return false, nil
+	}
+	_, isNew, err := a.S.UpsertWarmLeadFromSignal(ctx, s)
+	return isNew, err
 }

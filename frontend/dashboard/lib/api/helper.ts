@@ -90,38 +90,155 @@ function splitCsv(v: string | null): string[] {
     .filter(Boolean);
 }
 
+type PersonSignalEntry = {
+  kind?: string;
+  Kind?: string;
+  label?: string;
+  Label?: string;
+  text?: string;
+  Text?: string;
+  url?: string;
+  URL?: string;
+  why?: string;
+  Why?: string;
+  proof?: string;
+  Proof?: string;
+  snippet?: string;
+};
+
 // Derive the clean SIGNAL label from a contact's REAL people.signals (jsonb).
-// Signals persist as {kind, label} (lowercase — Go json tags on people.Signal).
-// Intent signals (a real trigger, freshest first) beat generic ICP fit; we lead
-// with the strongest one present and show its descriptive label when we have it.
+// Signals persist as {kind, label, url, why} from warm-lead promote.
 function deriveContactSignal(signals: unknown): string {
   return signalLabel(signals);
+}
+
+function asSignalList(signals: unknown): PersonSignalEntry[] {
+  return Array.isArray(signals) ? (signals as PersonSignalEntry[]) : [];
+}
+
+function isHttpUrl(s: string): boolean {
+  const t = (s || "").trim().toLowerCase();
+  return t.startsWith("https://") || t.startsWith("http://");
+}
+
+/**
+ * First real http(s) proof link. Prefers post permalinks over profile.
+ * Order: signals.url → linkedin_signals join → reason_discovered → profile.
+ */
+function extractProofUrl(
+  signals: unknown,
+  reasonDiscovered: string | null | undefined,
+  linkedinUrl: string,
+  proofFromSignalsTable?: string | null
+): string {
+  const candidates: string[] = [];
+  const list = asSignalList(signals);
+  for (const s of list) {
+    const u = (s?.url ?? s?.URL ?? "").trim();
+    if (isHttpUrl(u)) candidates.push(u);
+  }
+  if (proofFromSignalsTable && isHttpUrl(proofFromSignalsTable)) {
+    candidates.push(proofFromSignalsTable.trim());
+  }
+  // Prefer LinkedIn post/feed proof over profile when both exist.
+  const post = candidates.find(
+    (u) =>
+      /\/feed\/update\//i.test(u) ||
+      /activity:/i.test(u) ||
+      /ugcPost:/i.test(u) ||
+      /\/posts\//i.test(u)
+  );
+  if (post) return post;
+  if (candidates[0]) return candidates[0];
+
+  // Legacy: "Found via X (source: https://...)" or "… | proof: https://..."
+  const reason = reasonDiscovered || "";
+  const m =
+    reason.match(/proof:\s*(https?:\/\/\S+)/i) ||
+    reason.match(/source:\s*(https?:\/\/\S+)/i) ||
+    reason.match(/(https?:\/\/(?:www\.)?linkedin\.com\/\S+)/i);
+  if (m?.[1]) return m[1].replace(/[)\].,;]+$/, "");
+  // Last resort: their profile is still a clickable "where" for people-search leads.
+  if (isHttpUrl(linkedinUrl)) return linkedinUrl;
+  return "";
+}
+
+function extractProofKind(signals: unknown, proofUrl: string): string {
+  const list = asSignalList(signals);
+  for (const s of list) {
+    const p = (s?.proof ?? s?.Proof ?? "").trim();
+    if (p) return p;
+  }
+  const low = proofUrl.toLowerCase();
+  if (low.includes("/feed/update/") || low.includes("activity:") || low.includes("/posts/")) {
+    return "post";
+  }
+  if (low.includes("/in/")) return "profile";
+  return proofUrl ? "link" : "";
+}
+
+/** Prefer explicit why on signal; strip "proof:" / "source:" URLs from reason_discovered. */
+function extractWhy(
+  signals: unknown,
+  reasonDiscovered: string | null | undefined,
+  signalLabelText: string
+): string {
+  const list = asSignalList(signals);
+  for (const s of list) {
+    const w = (s?.why ?? s?.Why ?? "").trim();
+    if (w) return w;
+  }
+  let reason = (reasonDiscovered || "").trim();
+  if (reason) {
+    reason = reason
+      .replace(/\s*\|\s*proof:\s*https?:\/\/\S+/gi, "")
+      .replace(/\s*\(source:\s*https?:\/\/[^)]+\)/gi, "")
+      .trim();
+    if (reason) return reason;
+  }
+  return signalLabelText || "Matches decision maker criteria.";
 }
 
 // signalLabel is the shared SIGNAL-column derivation (used by the dashboard and
 // the onboarding discovery review) so both read the same real signal.
 function signalLabel(signals: unknown): string {
-  const list = Array.isArray(signals) ? signals : [];
+  const list = asSignalList(signals);
   const find = (kind: string) =>
-    list.find((s: { kind?: string; Kind?: string }) => (s?.kind ?? s?.Kind) === kind) as
-      | { kind?: string; label?: string; Text?: string }
-      | undefined;
-  const text = (s: { label?: string; Text?: string } | undefined) =>
-    (s?.label ?? s?.Text ?? "").trim();
+    list.find((s) => (s?.kind ?? s?.Kind) === kind);
+  const text = (s: PersonSignalEntry | undefined) =>
+    (s?.label ?? s?.Label ?? s?.text ?? s?.Text ?? "").trim();
 
-  // Priority: real buying triggers first (freshest intent), then generic fit.
+  // Priority: five intent signals (explicit labels), then generic fit.
+  const ce = find("competitor_engagement");
+  if (ce) return text(ce) || "Competitor post engagement — commented / showed interest";
+  const pain = find("pain_post");
+  if (pain) return text(pain) || "Public pain post — talking about the problem you solve";
   const jc = find("job_change");
-  if (jc) return text(jc) || "Strategic window: recently changed roles";
+  if (jc) return text(jc) || "Job change — new role / timing window";
   const post = find("post");
   if (post) return text(post) || "Engaged with a competitor / posted publicly";
   const funding = find("funding");
-  if (funding) return text(funding) || "Recently funded";
+  if (funding) return text(funding) || "Funding / news signal";
   const hiring = find("hiring");
   if (hiring) {
     const lbl = text(hiring);
-    return lbl ? `Hiring: ${lbl}` : "Actively hiring — building the team";
+    return lbl || "Hiring signal — company building the team";
   }
   return "Active in your ICP (LinkedIn)";
+}
+
+/** Short source channel for SOURCE column (not job title). */
+function sourceChannel(signals: unknown): string {
+  const list = asSignalList(signals);
+  const kinds = list.map((s) => (s?.kind ?? s?.Kind ?? "").toLowerCase());
+  if (kinds.includes("competitor_engagement")) return "Competitor post";
+  if (kinds.includes("pain_post")) return "Pain keyword";
+  if (kinds.includes("job_change")) return "Job change";
+  if (kinds.includes("hiring")) return "Hiring";
+  if (kinds.includes("funding")) return "Funding";
+  if (kinds.includes("post")) return "LinkedIn post";
+  if (kinds.some((k) => k.includes("intent") || k)) return "Intent signal";
+  return "LinkedIn";
 }
 
 // ── Row → UI mapping ─────────────────────────────────────────────────────────
@@ -357,15 +474,21 @@ function buildGtmData(
     // The crawler sometimes scrapes markdown / wiki table-of-contents entries,
     // anchor links, or internal doc headings as if they were real people.
     const JUNK_NAME_RE =
-      /\[\[|^\s*#|^(directory\s*structure|directory|table of contents|navigation|index|sidebar|header|footer|readme|template|untitled|overview|introduction|getting started|quick start|faq|changelog|license|contributing)/i;
+      /\[\[|^\s*#|^(directory\s*structure|directory|table of contents|navigation|index|sidebar|header|footer|readme|template|untitled|overview|introduction|getting started|quick start|faq|changelog|license|contributing|available positions?|open (positions?|roles?)|expansion rate|growth rate|see all|show more|followers|employees|partnerships|technical lead)$/i;
     const JUNK_COMPANY_RE = /\[\[/;
+    const nameTrim = (p.name ?? "").trim();
+    const looksHuman =
+      /^[\p{L}][\p{L}'.-]*(?:\s+[\p{L}][\p{L}'.-]*){1,3}$/u.test(nameTrim);
 
     if (
-      JUNK_NAME_RE.test(p.name) ||
+      JUNK_NAME_RE.test(nameTrim) ||
       JUNK_COMPANY_RE.test(p.company_name ?? "") ||
       JUNK_COMPANY_RE.test(p.company_website ?? "") ||
+      !looksHuman ||
       // No spaces AND no capital letter = probably not a human name
-      (!/\s/.test(p.name.trim()) && !/[A-Z]/.test(p.name))
+      (!/\s/.test(nameTrim) && !/[A-Z]/.test(nameTrim)) ||
+      // Job-title-as-name
+      /^(technical lead|partnerships|available positions|expansion rate)$/i.test(nameTrim)
     ) return;
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -402,13 +525,15 @@ function buildGtmData(
     // Signal: clean, standardized label derived from the contact's REAL signals
     // (recent job change → strategic window; else active-in-ICP framing).
     const signal = deriveContactSignal(p.signals);
-
-    // Source label: job title segment + first region from ICP
-    const sourceLabel = [
-      p.title || p.role || "Decision Maker",
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const proofUrl = extractProofUrl(
+      p.signals,
+      p.reason_discovered,
+      linkedinUrl,
+      p.proof_source_url
+    );
+    const proofKind = extractProofKind(p.signals, proofUrl);
+    const why = extractWhy(p.signals, p.reason_discovered, signal);
+    const sourceLabel = sourceChannel(p.signals);
 
     let status: ContactStatus = "Qualified";
     if (outreach) {
@@ -430,13 +555,15 @@ function buildGtmData(
       linkedin,
       linkedinUrl,
       confidence: p.confidence ?? 85,
-      why: p.reason_discovered || "Matches decision maker criteria.",
+      why,
       signal,
       status,
       agentId: agentFor(p.campaign_id),
       foundAt: timeAgo(p.created_at),
       createdAt: p.created_at ?? "",
       source: sourceLabel,
+      proofUrl,
+      proofKind,
     });
 
     // Real drafts come from outreach_messages; when the pipeline has qualified

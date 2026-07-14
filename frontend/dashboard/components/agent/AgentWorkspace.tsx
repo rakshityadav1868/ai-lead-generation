@@ -65,7 +65,8 @@ export function AgentWorkspace({
   initialDrafts?: Draft[];
   initialActivities?: Activity[];
 }) {
-  const [tab, setTab] = useState<Tab>("Overview");
+  // Default to Contacts — primary surface for unique ICP warm leads (not raw signal spam).
+  const [tab, setTab] = useState<Tab>("Contacts");
   const reduceMotion = useReducedMotion();
   const running = agent.status === "Running";
 

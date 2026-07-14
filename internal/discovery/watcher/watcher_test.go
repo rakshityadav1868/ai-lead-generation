@@ -99,42 +99,40 @@ func TestWatcherWritesICPMatchedSignals(t *testing.T) {
 }
 
 func TestPositiveGapDoesNotPollUntilReady(t *testing.T) {
-	// Account is Available (budget/burst ok) but WaitDuration > 0 due to MinGap.
-	// For waits >= 30s we skip; for short gaps we sleep. Use MinGap just under 30s
-	// would make the test slow — instead use RequireAccount + force long MinGap
-	// so wait > 30s and assert zero polls.
-	ctx := context.Background()
+	// Account in inter-call gap: while wait > 0, RunOnce must not claim/poll.
+	// Use a long gap + short context so the tick is cancelled mid-sleep (still cooling).
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
 	mem := signalstore.NewMemory()
 	_, _ = mem.InsertJob(ctx, signalstore.WatcherJob{
 		CampaignID: "c-gap", JobKind: signalstore.JobHiring, Status: signalstore.StatusPending,
 	})
 	pool := voyager.NewPool(voyager.WithPoolLimits(voyager.AccountLimits{
 		DailyReads:  50,
-		MinGap:      60 * time.Second,
-		MaxGap:      60 * time.Second,
+		MinGap:      10 * time.Second,
+		MaxGap:      10 * time.Second,
 		BurstWindow: time.Hour,
 		BurstCap:    50,
 	}))
 	pool.Add("u", "cookie")
 	acct := pool.Accounts()[0]
-	acct.RecordSuccess(time.Now()) // lastCall set → WaitDuration ≈ 60s
+	acct.RecordSuccess(time.Now()) // nextAllowed ≈ now+10s
 
 	var polled int
 	w := watcher.New(mem, pool, countingPoller{n: &polled}, nil)
 	w.StaleAfter = 0
 	w.RequireAccount = true
 	_, _, err := w.RunOnce(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Expect context deadline while sleeping the gap — never a poll.
 	if polled != 0 {
-		t.Fatalf("must not poll while WaitDuration > 0 (long gap), polled=%d", polled)
+		t.Fatalf("must not poll while WaitDuration > 0, polled=%d err=%v", polled, err)
 	}
 }
 
 func TestLongWaitDoesNotPollOrRecordSuccess(t *testing.T) {
-	// Account with burst window already filled must not be polled while wait > 0.
-	ctx := context.Background()
+	// Burst full → SoonestWait > 0 → sleep without claim/poll.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
 	mem := signalstore.NewMemory()
 	_, _ = mem.InsertJob(ctx, signalstore.WatcherJob{
 		CampaignID: "c-wait", JobKind: signalstore.JobHiring, Status: signalstore.StatusPending,
@@ -142,8 +140,8 @@ func TestLongWaitDoesNotPollOrRecordSuccess(t *testing.T) {
 
 	limits := voyager.AccountLimits{
 		DailyReads:  50,
-		MinGap:      8 * time.Second,
-		MaxGap:      8 * time.Second,
+		MinGap:      time.Millisecond,
+		MaxGap:      time.Millisecond,
 		BurstWindow: 10 * time.Minute,
 		BurstCap:    2,
 	}
@@ -151,7 +149,6 @@ func TestLongWaitDoesNotPollOrRecordSuccess(t *testing.T) {
 	pool.Add("u", "cookie")
 	acct := pool.Accounts()[0]
 	now := time.Now()
-	// Exhaust burst so WaitDuration is positive (until window slides).
 	acct.RecordSuccess(now)
 	acct.RecordSuccess(now.Add(time.Millisecond))
 	if acct.Available(now.Add(2 * time.Millisecond)) {
@@ -166,22 +163,19 @@ func TestLongWaitDoesNotPollOrRecordSuccess(t *testing.T) {
 	w.StaleAfter = 0
 	w.RequireAccount = true
 	processed, written, err := w.RunOnce(ctx)
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		t.Fatal(err)
 	}
 	if polled != 0 {
-		t.Fatalf("must not poll when no ready account, polled=%d", polled)
+		t.Fatalf("must not poll when burst full, polled=%d", polled)
 	}
-	if written != 0 {
-		t.Fatalf("must not write when skipped, written=%d", written)
+	if written != 0 || processed != 0 {
+		t.Fatalf("must not claim/process while cooling written=%d processed=%d", written, processed)
 	}
-	if processed != 1 {
-		t.Fatalf("job should still count as processed/skipped, got %d", processed)
-	}
-	// Budget must not have been consumed further (still 2 records in burst).
-	if acct.RemainingBudget(time.Now()) != 48 {
-		// DailyReads 50 - 2 successes = 48
-		t.Logf("remaining budget=%d (ok if day rolled)", acct.RemainingBudget(time.Now()))
+	// Job never claimed — still pending.
+	jobs, _ := mem.ClaimJobs(ctx, 1, 0)
+	if len(jobs) != 1 {
+		t.Fatalf("job should still be claimable (never stamped), got %d", len(jobs))
 	}
 }
 

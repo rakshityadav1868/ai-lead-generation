@@ -12,11 +12,11 @@ import {
 import { cn } from "@/lib/cn";
 
 const KIND_LABEL: Record<string, string> = {
-  competitor_engagement: "Competitor engagement",
-  hiring: "Hiring",
+  competitor_engagement: "Competitor post engagement (comments)",
+  hiring: "Hiring signal",
   job_change: "Job change",
-  pain_post: "Pain post",
-  funding: "Funding",
+  pain_post: "Public pain post",
+  funding: "Funding / news",
 };
 
 export function IntentSignalFeed({
