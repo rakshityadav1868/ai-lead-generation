@@ -61,7 +61,10 @@ func IsLikelyNonBuyerTitle(personTitle string) bool {
 // Empty person title never matches when title rules exist (prevents "everyone is ICP").
 func MatchICP(personTitle, companyName, companyDomain string, c ICPCriteria) bool {
 	title := strings.ToLower(strings.TrimSpace(personTitle))
-	company := strings.ToLower(strings.TrimSpace(companyName + " " + companyDomain))
+	// companyName/domain used by CompanyICPFit in EvaluateBuyer; kept in signature
+	// for callers that pass employer context.
+	_ = companyName
+	_ = companyDomain
 
 	hasTitleRules := len(c.Titles) > 0 || len(c.Seniorities) > 0
 	if hasTitleRules {
@@ -109,23 +112,8 @@ func MatchICP(personTitle, companyName, companyDomain string, c ICPCriteria) boo
 		}
 	}
 
-	if len(c.Industries) > 0 && company != "" {
-		// Soft: if we have no company text, don't reject; if we do, require a hit
-		// only when any industry token is non-empty and company looks populated.
-		// When company is empty, skip industry filter.
-		hit := false
-		for _, ind := range c.Industries {
-			ind = strings.ToLower(strings.TrimSpace(ind))
-			if ind != "" && strings.Contains(company, ind) {
-				hit = true
-				break
-			}
-		}
-		// Industry is informational on LinkedIn findings — do not hard-fail when
-		// company blob does not include industry tokens (often missing).
-		_ = hit
-	}
-
+	// Industry / company fit is enforced in EvaluateBuyer via CompanyICPFit
+	// (title+company blob). MatchICP stays title-focused for reuse.
 	if len(c.Sizes) > 0 {
 		// Size rarely appears on engagement findings; never hard-fail.
 		_ = c.Sizes

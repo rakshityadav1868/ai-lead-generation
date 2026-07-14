@@ -209,6 +209,44 @@ func (m *Memory) PromoteWarmLead(ctx context.Context, s Signal) (bool, error) {
 	return true, nil
 }
 
+// KnownWarmLinkedInURLs returns already-promoted profile URLs for a campaign.
+func (m *Memory) KnownWarmLinkedInURLs(ctx context.Context, campaignID string) (map[string]struct{}, error) {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]struct{})
+	prefix := campaignID + "|"
+	for k := range m.warmURLs {
+		if !strings.HasPrefix(k, prefix) {
+			continue
+		}
+		u := strings.TrimPrefix(k, prefix)
+		if strings.HasPrefix(u, "name:") || u == "" {
+			continue
+		}
+		out[strings.ToLower(u)] = struct{}{}
+	}
+	return out, nil
+}
+
+// CountWarmLeads returns unique promoted warm profiles (optionally per campaign).
+func (m *Memory) CountWarmLeads(ctx context.Context, campaignID string) (int, error) {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if campaignID == "" {
+		return len(m.warmURLs), nil
+	}
+	n := 0
+	prefix := campaignID + "|"
+	for k := range m.warmURLs {
+		if strings.HasPrefix(k, prefix) {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // RegisterCampaignJobs seeds the standard job set for a campaign at launch.
 func (m *Memory) RegisterCampaignJobs(ctx context.Context, campaignID string, competitorURLs, keywords []string, titles, seniorities []string) (int, error) {
 	n := 0

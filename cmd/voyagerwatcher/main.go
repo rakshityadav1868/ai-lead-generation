@@ -20,13 +20,18 @@
 //
 //	VOYAGER_BATCH_TARGET_LEADS=50
 //	VOYAGER_BATCH_MAX_HOURS=14
-//	VOYAGER_USE_ENV_COOKIES=1     load BACKUP/SYSTEM li_at pool (recommended for 50/run)
-//	VOYAGER_DAILY_READS=200       per-account read budget for a long batch
+//	VOYAGER_USE_ENV_COOKIES=1        load BACKUP_1..3 (default on for -batch; heavy work only)
+//	VOYAGER_INCLUDE_USER_COOKIE=0    never put onboarding/user li_at in watcher pool (default)
+//	VOYAGER_DAILY_READS=200          per-account read budget for a long batch
 //	VOYAGER_MIN_GAP_SEC=6
 //	VOYAGER_MAX_GAP_SEC=12
 //	VOYAGER_JOBS_PER_TICK=8
 //	VOYAGER_MAX_POSTS=5
 //	VOYAGER_STALE_AFTER_SEC=60
+//
+// Cookie split (user request):
+//   - Heavy discovery/watcher/batch → LINKEDIN_BACKUP_LI_AT_1..3 only
+//   - Outreach / invites / basic user → onboarding_states.linkedin_li_at (user cookie)
 package main
 
 import (
@@ -116,7 +121,23 @@ func main() {
 		if maxPosts > 8 {
 			maxPosts = 8 // hard cap per tick
 		}
-		poller = watcher.VoyagerPoller{Log: log, MaxPosts: maxPosts}
+		// Skip already-in-Contacts profiles during people-title fallback so we
+		// page for new faces instead of re-logging Vishnu/Vikrant forever.
+		poller = watcher.VoyagerPoller{
+			Log:      log,
+			MaxPosts: maxPosts,
+			KnownWarmURLs: func(campaignID string) map[string]struct{} {
+				if campaignID == "" {
+					return nil
+				}
+				m, err := repo.KnownWarmLinkedInURLs(ctx, campaignID)
+				if err != nil {
+					log.Warn("known warm urls load failed", "err", err)
+					return nil
+				}
+				return m
+			},
+		}
 		requireAccount = true
 	}
 
@@ -171,6 +192,16 @@ func main() {
 		if err != nil && ctx.Err() == nil {
 			log.Error("batch failed", "err", err)
 			os.Exit(1)
+		}
+		// Ctrl+C / SIGTERM: contacts are already in DB — exit 0 and re-run later.
+		if ctx.Err() != nil {
+			log.Info("batch interrupted — contacts saved; re-run the same command to continue",
+				"leads_in_contacts", res.LeadsWritten,
+				"target", tgt,
+				"still_need", max(0, tgt-res.LeadsWritten),
+				"duration", res.Duration.String(),
+			)
+			return
 		}
 		log.Info("batch complete",
 			"leads", res.LeadsWritten,
@@ -262,6 +293,11 @@ func estimateBatchCapacity(accounts int, limits voyager.AccountLimits, maxDur ti
 }
 
 func buildAccountPool(ctx context.Context, st *store.Store, log *slog.Logger, limits voyager.AccountLimits) *voyager.Pool {
+	// Heavy work pool = BACKUP cookies only.
+	// User / onboarding li_at is reserved for outreach + basic app use (invite job).
+	_ = ctx
+	_ = st
+
 	pool := voyager.NewPool(voyager.WithPoolLimits(limits))
 	seen := map[string]struct{}{}
 	add := func(id, liAt string) {
@@ -276,37 +312,54 @@ func buildAccountPool(ctx context.Context, st *store.Store, log *slog.Logger, li
 		pool.Add(id, liAt)
 	}
 
-	if st != nil {
-		cookies, err := st.ListUserLinkedInCookies(ctx)
+	// Opt-in only: put the SINGLE primary user cookie in watcher (not all onboardings).
+	// Default off — primary is for outreach/basic only.
+	includeUser := strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_INCLUDE_USER_COOKIE")), "1") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_INCLUDE_USER_COOKIE")), "true")
+	if includeUser && st != nil {
+		// Exactly one onboarding account — never every user in the DB.
+		c, err := st.PrimaryUserLinkedInCookie(ctx)
 		if err != nil {
-			log.Warn("load onboarding li_at failed", "err", err)
-		} else {
-			n := 0
-			for _, c := range cookies {
-				n++
-				add(fmt.Sprintf("onboarding_%d", n), c)
-			}
-			if n > 0 {
-				log.Info("loaded onboarding li_at", "count", n)
-			}
+			log.Warn("load primary onboarding li_at failed", "err", err)
+		} else if c != "" {
+			add("onboarding_primary", c)
+			log.Warn("primary user cookie IN watcher pool (one account only) — riskier for primary",
+				"accounts", 1)
 		}
+	} else {
+		log.Info("user cookie excluded from watcher (outreach/basic only — one onboarding account)",
+			"note", "set VOYAGER_INCLUDE_USER_COOKIE=1 only if you intentionally want primary on heavy work")
 	}
 
-	// Backups only (BACKUP_1..3). Onboarding cookie is already loaded above.
-	// Do NOT load LINKEDIN_LI_AT or SYSTEM_* — pool = onboarding + BACKUP_1..3.
-	useEnv := strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_USE_ENV_COOKIES")), "1") ||
-		strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_USE_ENV_COOKIES")), "true")
+	// Heavy discovery: BACKUP_1..3 only (never SYSTEM thrash / never primary by default).
+	// Default ON unless explicitly disabled (VOYAGER_USE_ENV_COOKIES=0).
+	useEnvRaw := strings.TrimSpace(os.Getenv("VOYAGER_USE_ENV_COOKIES"))
+	useEnv := useEnvRaw == "" ||
+		strings.EqualFold(useEnvRaw, "1") ||
+		strings.EqualFold(useEnvRaw, "true")
+	if strings.EqualFold(useEnvRaw, "0") || strings.EqualFold(useEnvRaw, "false") {
+		useEnv = false
+	}
 	if useEnv {
+		nBackup := 0
 		for i := 1; i <= 3; i++ {
+			before := pool.Len()
 			add(fmt.Sprintf("backup_%d", i), os.Getenv(fmt.Sprintf("LINKEDIN_BACKUP_LI_AT_%d", i)))
+			if pool.Len() > before {
+				nBackup++
+			}
 		}
-		log.Info("env cookies enabled", "sources", "LINKEDIN_BACKUP_LI_AT_1..3 only (+ onboarding)")
+		log.Info("heavy work pool = BACKUP cookies only",
+			"backups_loaded", nBackup,
+			"sources", "LINKEDIN_BACKUP_LI_AT_1..3",
+			"user_cookie", "excluded (outreach/invites only)",
+		)
 	} else {
-		log.Info("env cookies disabled — only onboarding user li_at (set VOYAGER_USE_ENV_COOKIES=1 for BACKUP_1..3)")
+		log.Warn("VOYAGER_USE_ENV_COOKIES disabled — no BACKUP pool; heavy work will idle without cookies")
 	}
 
 	if pool.Len() == 0 {
-		log.Warn("empty pool — no leads until at least one valid li_at is available")
+		log.Warn("empty pool — set LINKEDIN_BACKUP_LI_AT_1..3 in .env for heavy discovery")
 	}
 	return pool
 }

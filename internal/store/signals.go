@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
@@ -224,29 +225,101 @@ func (s *Store) RegisterWatcherJobsForCampaign(ctx context.Context, campaignID s
 	return n, nil
 }
 
-// ListUserLinkedInCookies returns distinct non-empty li_at cookies saved at
-// onboarding (onboarding_states.linkedin_li_at). Used by voyagerwatcher to
-// include end-user accounts in the pool alongside env backups.
+// ListUserLinkedInCookies returns at most ONE onboarding li_at (primary account).
+// Never all users — outreach/basic identity is a single LinkedIn account.
+// Prefer PrimaryUserLinkedInCookie when you only need the string.
 func (s *Store) ListUserLinkedInCookies(ctx context.Context) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `
-		select distinct linkedin_li_at
-		from onboarding_states
-		where linkedin_li_at is not null and btrim(linkedin_li_at) <> ''`)
+	c, err := s.PrimaryUserLinkedInCookie(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("store: list user linkedin cookies: %w", err)
+		return nil, err
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var c string
-		if err := rows.Scan(&c); err != nil {
-			return nil, err
-		}
-		if c != "" {
-			out = append(out, c)
-		}
+	if c == "" {
+		return nil, nil
 	}
-	return out, rows.Err()
+	return []string{c}, nil
+}
+
+// PrimaryUserLinkedInCookie returns exactly one onboarding LinkedIn cookie:
+//  1) Owner of the campaign with the most watcher jobs (active discovery campaign)
+//  2) Else most recently updated onboarding_states row with a non-empty li_at
+//
+// Used for outreach / invites / basic user actions — not heavy discovery (BACKUPs).
+func (s *Store) PrimaryUserLinkedInCookie(ctx context.Context) (string, error) {
+	var liAt string
+	// Prefer the account that owns the busiest watcher campaign.
+	err := s.pool.QueryRow(ctx, `
+		select coalesce(os.linkedin_li_at, '')
+		from watcher_jobs w
+		join campaigns c on c.id = w.campaign_id
+		join onboarding_states os on os.user_id = c.user_id
+		where os.linkedin_li_at is not null and btrim(os.linkedin_li_at) <> ''
+		group by os.linkedin_li_at
+		order by count(*) desc
+		limit 1`).Scan(&liAt)
+	if err == nil && strings.TrimSpace(liAt) != "" {
+		return strings.TrimSpace(liAt), nil
+	}
+	// Fallback: single most recently updated connected account.
+	err = s.pool.QueryRow(ctx, `
+		select coalesce(linkedin_li_at, '')
+		from onboarding_states
+		where linkedin_li_at is not null and btrim(linkedin_li_at) <> ''
+		order by updated_at desc nulls last
+		limit 1`).Scan(&liAt)
+	if err != nil {
+		// No row is fine — empty cookie.
+		if strings.Contains(err.Error(), "no rows") {
+			return "", nil
+		}
+		return "", fmt.Errorf("store: primary user linkedin cookie: %w", err)
+	}
+	return strings.TrimSpace(liAt), nil
+}
+
+// UserLinkedInCookie returns the onboarding li_at for one user (outreach / invites).
+// Prefer this over BACKUP cookies so connection requests go out as the real user.
+// Always one account for that user_id (limit 1).
+func (s *Store) UserLinkedInCookie(ctx context.Context, userID string) (string, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return "", nil
+	}
+	var liAt string
+	err := s.pool.QueryRow(ctx, `
+		select coalesce(linkedin_li_at, '') from onboarding_states
+		where user_id = $1
+		  and linkedin_li_at is not null and btrim(linkedin_li_at) <> ''
+		limit 1`, userID).Scan(&liAt)
+	if err != nil {
+		if strings.Contains(err.Error(), "no rows") {
+			return "", nil
+		}
+		return "", fmt.Errorf("store: user linkedin cookie: %w", err)
+	}
+	return strings.TrimSpace(liAt), nil
+}
+
+// CampaignOwnerLinkedInCookie returns the campaign owner's onboarding li_at (one).
+func (s *Store) CampaignOwnerLinkedInCookie(ctx context.Context, campaignID string) (string, error) {
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" {
+		return "", nil
+	}
+	var liAt string
+	err := s.pool.QueryRow(ctx, `
+		select coalesce(os.linkedin_li_at, '')
+		from campaigns c
+		join onboarding_states os on os.user_id = c.user_id
+		where c.id = $1
+		  and os.linkedin_li_at is not null and btrim(os.linkedin_li_at) <> ''
+		limit 1`, campaignID).Scan(&liAt)
+	if err != nil {
+		if strings.Contains(err.Error(), "no rows") {
+			return "", nil
+		}
+		return "", fmt.Errorf("store: campaign owner linkedin cookie: %w", err)
+	}
+	return strings.TrimSpace(liAt), nil
 }
 
 // SignalStoreAdapter adapts *Store to signalstore.Repository.
@@ -281,4 +354,11 @@ func (a SignalStoreAdapter) PromoteWarmLead(ctx context.Context, s signalstore.S
 	}
 	_, isNew, err := a.S.UpsertWarmLeadFromSignal(ctx, s)
 	return isNew, err
+}
+
+func (a SignalStoreAdapter) KnownWarmLinkedInURLs(ctx context.Context, campaignID string) (map[string]struct{}, error) {
+	return a.S.ListWarmLeadLinkedInURLs(ctx, campaignID)
+}
+func (a SignalStoreAdapter) CountWarmLeads(ctx context.Context, campaignID string) (int, error) {
+	return a.S.CountWarmLeads(ctx, campaignID)
 }

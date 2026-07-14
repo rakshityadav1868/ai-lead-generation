@@ -27,6 +27,9 @@ type VoyagerPoller struct {
 	MaxPosts int
 	// MaxCommentsPerPost caps comment pages per post.
 	MaxCommentsPerPost int
+	// KnownWarmURLs, when set, returns already-in-Contacts profile URLs (lowercase)
+	// so people-title fallback skips faces we already counted and keeps paging.
+	KnownWarmURLs func(campaignID string) map[string]struct{}
 }
 
 // Poll runs one Voyager request pipeline for the job.
@@ -224,10 +227,10 @@ func (p VoyagerPoller) pollPainPostAuthors(ctx context.Context, client *voyager.
 	}
 	kw := strings.TrimSpace(job.TargetKeyword)
 	if p.Log != nil {
-		p.Log.Info("pain content empty — people title fallback (rotated)", "keyword", kw)
+		p.Log.Info("pain content empty — people title fallback v2", "keyword", kw)
 	}
-	// 2 rotated queries max (title diversity + pagination) — non-aggressive.
-	return p.pollPeopleShort(ctx, client, job, signalstore.KindPainPost, "", 2)
+	// Up to 4 rotated title+page queries; skip already-in-contacts faces.
+	return p.pollPeopleShort(ctx, client, job, signalstore.KindPainPost, "", 4)
 }
 
 // shortBuyerTitleQueries are short LinkedIn people searches (long OR chains → HTTP 413).
@@ -247,42 +250,61 @@ func shortBuyerTitleQueries() []string {
 }
 
 // pollPeopleShort runs up to maxQueries short title searches (non-aggressive).
-// Rotates title + start page by job id/keyword so batches do not loop the same
-// 5 LinkedIn faces (which caused leads_this_tick=0 after unique contacts filled).
+// Rotates title + start page by job id/keyword AND a 20-minute time bucket so the
+// same pain job does not forever re-hit the same LinkedIn top-5.
+// Skips profiles already in Contacts (KnownWarmURLs) so we keep paging for new faces.
 func (p VoyagerPoller) pollPeopleShort(ctx context.Context, client *voyager.HTTPClient, job signalstore.WatcherJob, kind, extraFilter string, maxQueries int) ([]Finding, error) {
 	if maxQueries <= 0 {
 		maxQueries = 1
+	}
+	if maxQueries > 5 {
+		maxQueries = 5 // hard cap — flag risk
 	}
 	qs := shortBuyerTitleQueries()
 	if maxQueries > len(qs) {
 		maxQueries = len(qs)
 	}
-	icp := signalstore.ICPCriteria{Titles: job.ICPTitles, Seniorities: job.ICPSeniorities}
+	icp := signalstore.ICPCriteria{
+		Titles: job.ICPTitles, Seniorities: job.ICPSeniorities,
+		Industries: job.ICPIndustries, Sizes: job.ICPSizes,
+	}
 	if len(icp.Titles) == 0 {
 		icp.Titles = signalstore.DefaultSalesBuyerTitles()
 	}
-	// Stable rotation from job identity (different pain keywords → different pages/titles).
-	seed := job.ID + "|" + job.TargetKeyword + "|" + job.JobKind
+	if len(icp.Industries) == 0 {
+		icp.Industries = signalstore.DefaultB2BICPIndustries()
+	}
+	known := map[string]struct{}{}
+	if p.KnownWarmURLs != nil {
+		if m := p.KnownWarmURLs(job.CampaignID); m != nil {
+			known = m
+		}
+	}
+	// Time bucket changes page/title every ~20m even for the same job id.
+	bucket := time.Now().UTC().Unix() / (20 * 60)
+	seed := fmt.Sprintf("%s|%s|%s|%d", job.ID, job.TargetKeyword, job.JobKind, bucket)
 	titleBase := stableIndex(seed, len(qs))
-	// Pages: 0,5,10,15,20 — LinkedIn top results are sticky without start offset.
-	pageStarts := []int{0, 5, 10, 15, 20}
+	// Pages: LinkedIn sticky top results without start offset.
+	pageStarts := []int{0, 5, 10, 15, 20, 25, 30}
 	pageBase := stableIndex(seed+"|page", len(pageStarts))
 
-	var last []Finding
+	var collected []Finding
+	seenURL := map[string]struct{}{}
 	var lastErr error
+	skippedKnown := 0
+
 	for i := 0; i < maxQueries; i++ {
 		q := qs[(titleBase+i)%len(qs)]
 		start := pageStarts[(pageBase+i)%len(pageStarts)]
 		path := voyager.SearchPeoplePathPaged(q, extraFilter, start, 5)
 		if p.Log != nil {
-			p.Log.Info("people search page", "kind", kind, "q", q, "start", start)
+			p.Log.Info("people search page", "kind", kind, "q", q, "start", start, "bucket", bucket)
 		}
 		findings, err := p.pollTyped(ctx, client, job, kind, path)
-		last, lastErr = findings, err
+		lastErr = err
 		if err != nil || len(findings) == 0 {
 			continue
 		}
-		var good []Finding
 		for _, f := range findings {
 			if signalstore.IsLikelyNonBuyerTitle(f.PersonTitle) {
 				continue
@@ -290,15 +312,44 @@ func (p VoyagerPoller) pollPeopleShort(ctx context.Context, client *voyager.HTTP
 			if signalstore.IsCompetitorStaffAny(f.PersonTitle, f.CompanyName, f.PersonName, job.TargetURL) {
 				continue
 			}
-			if signalstore.MatchICP(f.PersonTitle, f.CompanyName, f.CompanyDomain, icp) {
-				good = append(good, f)
+			if !signalstore.MatchICP(f.PersonTitle, f.CompanyName, f.CompanyDomain, icp) {
+				continue
 			}
+			// Company must fit ICP industries (not bank/realty/etc. with VP Sales title).
+			if ok, _ := signalstore.CompanyICPFit(f.PersonTitle, f.CompanyName, f.CompanyDomain, icp.Industries); !ok {
+				continue
+			}
+			key := strings.ToLower(strings.TrimSpace(f.PersonLinkedInURL))
+			if key == "" {
+				continue
+			}
+			if _, ok := known[key]; ok {
+				skippedKnown++
+				continue
+			}
+			if _, ok := seenURL[key]; ok {
+				continue
+			}
+			seenURL[key] = struct{}{}
+			collected = append(collected, f)
 		}
-		if len(good) > 0 {
-			return good, nil
+		// Early stop once we have a few new faces (don't burn more gap slots).
+		if len(collected) >= 3 {
+			break
 		}
 	}
-	return last, lastErr
+	if p.Log != nil && (skippedKnown > 0 || len(collected) > 0) {
+		p.Log.Info("people search result",
+			"kind", kind,
+			"new_faces", len(collected),
+			"skipped_already_contacts", skippedKnown,
+		)
+	}
+	if len(collected) > 0 {
+		return collected, nil
+	}
+	// All faces known or empty — return nil so we don't re-persist the same 4 dups.
+	return nil, lastErr
 }
 
 // stableIndex maps s to [0,n) without crypto (job rotation only).

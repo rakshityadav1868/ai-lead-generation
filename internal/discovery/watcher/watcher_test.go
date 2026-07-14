@@ -28,7 +28,7 @@ func TestWatcherWritesICPMatchedSignals(t *testing.T) {
 			{
 				PersonLinkedInURL: "https://linkedin.com/in/good",
 				PersonName:        "Good VP",
-				PersonTitle:       "VP Marketing",
+				PersonTitle:       "VP Sales | B2B SaaS",
 				CompanyName:       "BuyerCo",
 				SourceURL:         "https://linkedin.com/company/rival/posts/9",
 				TextSnippet:       "engaged",

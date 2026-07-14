@@ -420,8 +420,13 @@ function buildGtmData(
   for (const c of companies) companyById.set(c.id, c);
 
   // Group personRows by company_id to select the single best contact per company.
+  // Only people with a real LinkedIn /in/ profile can appear as Contacts.
+  const hasLinkedInProfile = (p: PersonRow) =>
+    /\/in\//i.test((p.linkedin_url ?? "").trim());
+
   const bestPersonByCompany = new Map<string, PersonRow>();
   for (const p of personRows) {
+    if (!hasLinkedInProfile(p)) continue;
     const existing = bestPersonByCompany.get(p.company_id);
     if (!existing) {
       bestPersonByCompany.set(p.company_id, p);
@@ -469,6 +474,8 @@ function buildGtmData(
   personRows.forEach((p, index) => {
     // Skip if not the selected best contact for the company.
     if (!bestPersonIds.has(p.id)) return;
+    // Hard rule: no LinkedIn profile URL → never show in Contacts.
+    if (!hasLinkedInProfile(p)) return;
 
     // ── Skip garbage rows ─────────────────────────────────────────────────────
     // The crawler sometimes scrapes markdown / wiki table-of-contents entries,

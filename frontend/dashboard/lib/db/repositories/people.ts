@@ -37,6 +37,10 @@ export const PeopleRepository = {
       from people p
       join companies c on c.id = p.company_id
       where (${campaignId ?? null}::uuid is null or p.campaign_id = ${campaignId ?? null}::uuid)
+        -- Contacts must have a real LinkedIn profile URL (no website-only rows).
+        and p.linkedin_url is not null
+        and btrim(p.linkedin_url) <> ''
+        and p.linkedin_url ilike '%/in/%'
       order by p.created_at asc`;
   },
 };
