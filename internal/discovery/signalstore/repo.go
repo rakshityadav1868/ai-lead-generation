@@ -11,7 +11,8 @@ type Repository interface {
 	InsertSignal(ctx context.Context, s Signal) (Signal, error)
 	ListSignals(ctx context.Context, campaignID string, onlyICPMatch bool) ([]Signal, error)
 	InsertJob(ctx context.Context, j WatcherJob) (WatcherJob, error)
-	ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration) ([]WatcherJob, error)
+	// ClaimJobs claims due jobs. campaignID empty = any campaign; non-empty scopes to that campaign.
+	ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration, campaignID string) ([]WatcherJob, error)
 	// ReleaseJob puts a claimed-but-unprocessed job back in the queue immediately
 	// (clears last_polled_at) so one slow account does not park 12 jobs for stale_after.
 	ReleaseJob(ctx context.Context, jobID string) error

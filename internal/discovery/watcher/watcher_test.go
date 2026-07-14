@@ -29,9 +29,11 @@ func TestWatcherWritesICPMatchedSignals(t *testing.T) {
 				PersonLinkedInURL: "https://linkedin.com/in/good",
 				PersonName:        "Good VP",
 				PersonTitle:       "VP Sales | B2B SaaS",
-				CompanyName:       "BuyerCo",
-				SourceURL:         "https://linkedin.com/company/rival/posts/9",
-				TextSnippet:       "engaged",
+				CompanyName:       "BuyerCo SaaS",
+				PersonLocation:    "San Francisco Bay Area",
+				SourceURL:         "https://linkedin.com/feed/update/urn:li:activity:9",
+				// Verified join language — job_change no longer free-passes filter evidence.
+				TextSnippet: "Excited to join BuyerCo SaaS as VP Sales",
 			},
 			{
 				PersonLinkedInURL: "https://linkedin.com/in/intern",
@@ -173,7 +175,7 @@ func TestLongWaitDoesNotPollOrRecordSuccess(t *testing.T) {
 		t.Fatalf("must not claim/process while cooling written=%d processed=%d", written, processed)
 	}
 	// Job never claimed — still pending.
-	jobs, _ := mem.ClaimJobs(ctx, 1, 0)
+	jobs, _ := mem.ClaimJobs(ctx, 1, 0, "")
 	if len(jobs) != 1 {
 		t.Fatalf("job should still be claimable (never stamped), got %d", len(jobs))
 	}

@@ -43,31 +43,35 @@ Onboarding (no discovery step)
 HTTP. The discovery `voyager` provider is a **Signal Store reader** — a
 successful read never requires a live LinkedIn request.
 
-## Account model
+## Account model (user-cookie isolation)
 
 | Slot | Who | Where cookie lives | UI |
 |------|-----|--------------------|----|
-| 1 | End user | Onboarding LinkedIn step → `onboarding_states.linkedin_li_at` (or user session store) | Visible; exactly **one** account |
-| 2–4 | Owner backups | `.env`: `LINKEDIN_BACKUP_LI_AT_1`, `_2`, `_3` | Invisible; never tied to a tenant |
+| 1..N | End user (per tenant) | Onboarding LinkedIn → `onboarding_states.linkedin_li_at` | Visible; **one session per user** |
+| Optional | Owner backups | `.env` `LINKEDIN_BACKUP_LI_AT_1..3` | **Opt-in only** (`VOYAGER_USE_ENV_COOKIES=1`); not multi-tenant capacity |
 
-All accounts are treated identically by the scheduler. Each has its **own**
-pacing, daily budget, burst window, and health state. Work is assigned
-round-robin across healthy accounts only.
+**Isolation rule:** a `watcher_job` for campaign C runs **only** on C's owner
+`li_at`. User A never scrapes on user B's cookie. Same user with multiple
+campaigns shares one Account object (shared daily HTTP budget).
 
-Also accepted: `LINKEDIN_LI_AT` as a process-level primary cookie when no
-per-user cookie is loaded (ops / single-tenant dev).
+Scale = more connected users × slow safe rate — never raise per-account rate
+to hit batch targets faster.
+
+Also accepted: `LINKEDIN_LI_AT` as process-level primary when no onboarding
+cookies exist (ops / single-tenant dev).
 
 ## Per-account safety (defaults, config-overridable)
 
 These numbers are conservative ceilings from public ban postmortems — **not**
-documented LinkedIn quotas. Override via env / struct config in production.
+documented LinkedIn quotas. **Every Voyager HTTP GET** (not each job) consumes
+budget and respects inter-call gap (`HTTPClient.GetJSON` + bootstrap).
 
 | Control | Default |
 |---------|---------|
-| Daily read ceiling | **90** Voyager calls / account / rolling 24h (range 80–100) |
-| Inter-call gap | **8–15 seconds**, log-normal-ish sampling (not uniform) |
+| Daily HTTP GET ceiling | **80** / account / rolling 24h |
+| Inter-GET gap | **45–90 seconds**, log-uniform sampling |
 | Concurrency | **1** in-flight call per account |
-| Burst cap | **≤10** calls in any **10-minute** window |
+| Burst cap | **≤8** GETs in any **10-minute** window |
 | Sticky session | Bootstrap `JSESSIONID`/CSRF once per day; reuse |
 | Hard-stop | On **429**, redirect to `/checkpoint` / `/login` / `/uas/login`, or CAPTCHA: zero remaining daily budget, pull account from rotation until next day |
 
@@ -115,17 +119,20 @@ Work items registered at **launch** (and when ICP/competitors/keywords change):
 
 ## Signal kinds and priority
 
-Display / feed order (highest first):
+Display / claim order (highest first):
 
-1. **Priority 1 — `competitor_engagement`**  
-   From the **competitor company link you provide**: load their **posts**, then
-   people who **comment / show interest** on those posts.  
-   **Not** employees of the competitor. Warm leads are promoted to **Contacts**
-   with an explicit signal label.
-2. **Priority 2 — `hiring`, `job_change`, `pain_post`**  
-   ICP-matched hiring/job-change plus authors of public pain-keyword posts.
-3. **Priority 3 — `funding` / news**  
-   From the existing free `news` provider (not LinkedIn Voyager).
+1. **Priority 1 — `job_change` (strategic window, default ≤90 days)**  
+   ICP buyers who **recently joined** / current role start within
+   `VOYAGER_JOB_CHANGE_MAX_DAYS` (default 90). Watcher **claims these jobs first**.
+   Proof: profile experience date and/or “excited to join” posts.
+2. **Priority 2 — `hiring`**  
+   Real **hiring posts** by ICP buyers (openable post proof).
+3. **Priority 3 — `competitor_engagement`**  
+   Commenters on competitor company posts (not competitor staff).
+4. **Priority 4 — `pain_post`**  
+   Authors of public problem posts matching ICP.
+5. **Priority 5 — `funding`**  
+   Funding language posts.
 
 Mapped into provider `SignalKind` values (`post`, `hiring`, `job_change`,
 `funding`, …) when the reader materializes `provider.Person` / `provider.Company`.

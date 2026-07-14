@@ -98,11 +98,13 @@ func (s *Store) InsertWatcherJob(ctx context.Context, j signalstore.WatcherJob) 
 }
 
 // ClaimWatcherJobs returns due jobs and stamps last_polled_at.
-func (s *Store) ClaimWatcherJobs(ctx context.Context, limit int, staleAfter time.Duration) ([]signalstore.WatcherJob, error) {
+// campaignID empty = any; non-empty only that launched campaign (ignore deleted/old).
+func (s *Store) ClaimWatcherJobs(ctx context.Context, limit int, staleAfter time.Duration, campaignID string) ([]signalstore.WatcherJob, error) {
 	if limit <= 0 {
 		limit = 10
 	}
 	cutoff := time.Now().UTC().Add(-staleAfter)
+	campaignID = strings.TrimSpace(campaignID)
 	rows, err := s.pool.Query(ctx, `
 		update watcher_jobs
 		set status = 'active',
@@ -112,12 +114,25 @@ func (s *Store) ClaimWatcherJobs(ctx context.Context, limit int, staleAfter time
 			select id from watcher_jobs
 			where status in ('pending', 'active')
 			  and (last_polled_at is null or last_polled_at < $1)
-			order by last_polled_at nulls first, created_at
+			  and ($3 = '' or campaign_id::text = $3)
+			order by
+			  -- #1 strategic window: always claim job_change first among due jobs
+			  -- (recently joined / role start <90d). Then fair rotation within kind.
+			  case job_kind
+			    when 'job_change' then 0
+			    when 'hiring' then 1
+			    when 'competitor_posts' then 2
+			    when 'pain_keywords' then 3
+			    when 'funding' then 4
+			    else 5
+			  end,
+			  last_polled_at nulls first,
+			  created_at
 			limit $2
 			for update skip locked
 		)
 		returning id, campaign_id, job_kind, target_url, target_keyword, status, last_polled_at, payload, created_at, updated_at`,
-		cutoff, limit,
+		cutoff, limit, campaignID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("store: claim watcher_jobs: %w", err)
@@ -243,7 +258,8 @@ func (s *Store) ListUserLinkedInCookies(ctx context.Context) ([]string, error) {
 //  1) Owner of the campaign with the most watcher jobs (active discovery campaign)
 //  2) Else most recently updated onboarding_states row with a non-empty li_at
 //
-// Used for outreach / invites / basic user actions — not heavy discovery (BACKUPs).
+// Used for outreach / invites / single-tenant fallback. Multi-tenant discovery
+// prefers ListCampaignLinkedInSessions + campaign binding.
 func (s *Store) PrimaryUserLinkedInCookie(ctx context.Context) (string, error) {
 	var liAt string
 	// Prefer the account that owns the busiest watcher campaign.
@@ -322,6 +338,47 @@ func (s *Store) CampaignOwnerLinkedInCookie(ctx context.Context, campaignID stri
 	return strings.TrimSpace(liAt), nil
 }
 
+// CampaignLinkedInSession is one campaign bound to its owner's LinkedIn cookie.
+type CampaignLinkedInSession struct {
+	CampaignID string
+	UserID     string
+	LiAt       string
+}
+
+// ListCampaignLinkedInSessions returns campaigns that have a connected onboarding
+// li_at and at least one agent or watcher job. Used by voyagerwatcher for
+// user-cookie isolation (no shared backup pool).
+func (s *Store) ListCampaignLinkedInSessions(ctx context.Context) ([]CampaignLinkedInSession, error) {
+	rows, err := s.pool.Query(ctx, `
+		select distinct c.id::text, c.user_id::text, btrim(os.linkedin_li_at)
+		from campaigns c
+		join onboarding_states os on os.user_id = c.user_id
+		where os.linkedin_li_at is not null
+		  and btrim(os.linkedin_li_at) <> ''
+		  and (
+		    exists (select 1 from agents a where a.campaign_id = c.id)
+		    or exists (select 1 from watcher_jobs w where w.campaign_id = c.id)
+		  )
+		order by c.id::text`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list campaign linkedin sessions: %w", err)
+	}
+	defer rows.Close()
+	var out []CampaignLinkedInSession
+	for rows.Next() {
+		var row CampaignLinkedInSession
+		if err := rows.Scan(&row.CampaignID, &row.UserID, &row.LiAt); err != nil {
+			return nil, fmt.Errorf("store: scan campaign linkedin session: %w", err)
+		}
+		row.LiAt = strings.TrimSpace(row.LiAt)
+		if row.LiAt == "" {
+			continue
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
 // SignalStoreAdapter adapts *Store to signalstore.Repository.
 type SignalStoreAdapter struct {
 	S *Store
@@ -336,8 +393,8 @@ func (a SignalStoreAdapter) ListSignals(ctx context.Context, campaignID string, 
 func (a SignalStoreAdapter) InsertJob(ctx context.Context, j signalstore.WatcherJob) (signalstore.WatcherJob, error) {
 	return a.S.InsertWatcherJob(ctx, j)
 }
-func (a SignalStoreAdapter) ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration) ([]signalstore.WatcherJob, error) {
-	return a.S.ClaimWatcherJobs(ctx, limit, staleAfter)
+func (a SignalStoreAdapter) ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration, campaignID string) ([]signalstore.WatcherJob, error) {
+	return a.S.ClaimWatcherJobs(ctx, limit, staleAfter, campaignID)
 }
 func (a SignalStoreAdapter) ReleaseJob(ctx context.Context, jobID string) error {
 	return a.S.ReleaseWatcherJob(ctx, jobID)

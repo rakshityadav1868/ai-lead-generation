@@ -72,6 +72,19 @@ body {
 .pulse-dot {
   animation: pulse-dot 2.2s ease-in-out infinite;
 }
+
+/* Soft entrance when a new contact streams into the agent feed (1-by-1). */
+@keyframes contactIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pulse-dot {
     animation: none;

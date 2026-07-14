@@ -9,15 +9,22 @@ import (
 func SignalLabel(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case KindCompetitorEngagement:
-		return "Competitor post engagement — buying interest in comments"
+		// Short Contacts label; proof link is the LinkedIn post (signals.url).
+		return "Just engaged with a LinkedIn post"
 	case KindPainPost:
-		return "Public pain post — talking about the problem you solve"
+		// Buyer posted a problem in our space that we can solve (proof = post URL).
+		return "Pain post — problem we can solve"
 	case KindHiring:
-		return "Hiring signal — company building the team"
+		// Prefer post-backed hiring; label stays short for Contacts.
+		return "Hiring post (we're hiring / open roles)"
 	case KindJobChange:
-		return "Job change — new role / timing window"
+		// Geo-scoped LinkedIn ~90d filter and/or join language / insight.
+		return "Strategic window: job change under 90 days"
 	case KindFunding:
 		return "Funding / news signal"
+	case KindICPMatch:
+		// Strong title + company ICP fit (e.g. CRO at Cresta) — not a 90d claim.
+		return "Matches your ICP"
 	default:
 		return "Intent signal"
 	}
@@ -254,7 +261,7 @@ func countLetters(s string) int {
 // All five intent kinds may promote once EvaluateBuyer passes (ICP + content + person quality).
 func ShouldPromoteToContacts(kind string) bool {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case KindCompetitorEngagement, KindPainPost, KindHiring, KindJobChange, KindFunding:
+	case KindCompetitorEngagement, KindPainPost, KindHiring, KindJobChange, KindFunding, KindICPMatch:
 		return true
 	default:
 		return true

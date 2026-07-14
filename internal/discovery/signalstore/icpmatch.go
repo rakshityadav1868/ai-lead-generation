@@ -8,6 +8,9 @@ type ICPCriteria struct {
 	Seniorities []string
 	Industries  []string
 	Sizes       []string
+	// Locations are campaign countries (United States, …). Empty = no geo gate
+	// beyond India hard-block when not allowlisted (see LocationICPFit).
+	Locations []string
 }
 
 // DefaultSalesBuyerTitles is a practical ICP for B2B sales / outbound tools.
@@ -44,6 +47,9 @@ func IsLikelyNonBuyerTitle(personTitle string) bool {
 		"leadgen agencies", "lead gen agencies", "apollo girl",
 		"mental fitness", "meditation teacher", "overthinker",
 		"freelance", "ghostwriter", "copywriter",
+		"mentor/coach", "mentor / coach", "board advisor",
+		"strategically connecting startups", "personal brand",
+		"nearshore software outsourcing", // services seller, not SaaS buyer
 	}
 	for _, n := range noise {
 		if strings.Contains(low, n) {

@@ -49,7 +49,158 @@ func nonICPB2BIndustryMarkers() []string {
 		"d2c brand", "d2c ", "direct to consumer",
 		// Sports / entertainment pure
 		"professional badminton", "film production", "movie production",
+		// HSE / industrial safety content (not software buyers)
+		"workplace safety", "health and safety", "safety culture", "safety first",
+		"safety toolbox", " riskassesment", "hse ", " ehs ",
+		// Consumer electronics / telco / paints / hotels (not B2B SaaS buyers)
+		" oppo", "oppo ", "jsw paint", "paints", "marriott", "courtyard by",
+		"hotel ", "palace", "airtel", "tata capital", "jsw ",
+		"theka", "aakash", "beyond snack",
 	}
+}
+
+// fakeEmployerTokens — LinkedIn often puts these in company/occupation when
+// there is no real employer. Never promote these as warm leads.
+func fakeEmployerTokens() []string {
+	return []string{
+		"self-employed", "self employed", "selfemployed",
+		"freelance", "freelancer", "independent consultant", "independent",
+		"open to work", "looking for opportunities", "seeking opportunities",
+		"not employed", "unemployed", "between jobs", "career break",
+		"student", "retired", "homemaker",
+		"n/a", "na", "none", "null", "undefined",
+		"warm lead", "prospect", "personal brand", "myself", "self",
+		"owner operator", // often sole prop without a real ICP company
+	}
+}
+
+// ResolveEmployer returns a real employer name from company field or title
+// patterns ("at Acme", "@ Acme", " | Acme"). Empty if only self-employed noise.
+func ResolveEmployer(personTitle, companyName string) string {
+	co := strings.TrimSpace(companyName)
+	if co != "" && !IsFakeEmployer(co) {
+		return co
+	}
+	// Parse common LinkedIn title shapes for employer.
+	title := strings.TrimSpace(personTitle)
+	low := strings.ToLower(title)
+	// "VP Sales at Acme Corp"
+	if i := strings.LastIndex(low, " at "); i >= 0 {
+		cand := strings.TrimSpace(title[i+4:])
+		// strip trailing pipes / locations
+		if j := strings.IndexAny(cand, "|·•"); j >= 0 {
+			cand = strings.TrimSpace(cand[:j])
+		}
+		if cand != "" && !IsFakeEmployer(cand) && !looksLikeLocationOnly(cand) {
+			return cand
+		}
+	}
+	// "VP Sales @ Acme"
+	if i := strings.LastIndex(low, " @ "); i >= 0 {
+		cand := strings.TrimSpace(title[i+3:])
+		if j := strings.IndexAny(cand, "|·•"); j >= 0 {
+			cand = strings.TrimSpace(cand[:j])
+		}
+		if cand != "" && !IsFakeEmployer(cand) && !looksLikeLocationOnly(cand) {
+			return cand
+		}
+	}
+	// "VP Sales | Acme Software"
+	if i := strings.Index(title, "|"); i >= 0 {
+		right := strings.TrimSpace(title[i+1:])
+		// often "B2B SaaS" not a company — skip if looks like industry tag only
+		if right != "" && !IsFakeEmployer(right) && !looksLikeIndustryTagOnly(right) && !looksLikeLocationOnly(right) {
+			// Prefer right side if it has 2+ words or a known brand shape
+			if len(strings.Fields(right)) >= 1 && len(right) >= 3 {
+				return right
+			}
+		}
+	}
+	if co != "" && !IsFakeEmployer(co) {
+		return co
+	}
+	return ""
+}
+
+// IsFakeEmployer is true for self-employed / empty / placeholder employers.
+// Uses whole-token / phrase match — never bare "na"/"self" substring (false-positive on "Avighna").
+func IsFakeEmployer(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	if low == "" {
+		return true
+	}
+	// Exact placeholders only.
+	switch low {
+	case "n/a", "na", "none", "null", "undefined", "self", "myself", "personal":
+		return true
+	}
+	// Multi-word / distinctive phrases (safe as substring).
+	phrases := []string{
+		"self-employed", "self employed", "selfemployed",
+		"freelance", "freelancer",
+		"independent consultant",
+		"open to work", "looking for opportunities", "seeking opportunities",
+		"not employed", "unemployed", "between jobs", "career break",
+		"warm lead", "personal brand", "owner operator",
+	}
+	for _, f := range phrases {
+		if strings.Contains(low, f) {
+			return true
+		}
+	}
+	// Single-token exact (not substring of company names).
+	for _, tok := range strings.Fields(strings.ReplaceAll(low, "-", " ")) {
+		switch tok {
+		case "freelance", "freelancer", "student", "retired", "homemaker",
+			"unemployed", "independent", "prospect":
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeLocationOnly(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	// "Jaipur, Rajasthan, India" style
+	if strings.Contains(low, "india") || strings.Contains(low, "remote") {
+		return true
+	}
+	locs := []string{"jaipur", "mumbai", "delhi", "bangalore", "bengaluru", "hyderabad",
+		"chennai", "pune", "gurgaon", "gurugram", "noida", "london", "new york", "california"}
+	for _, l := range locs {
+		if strings.Contains(low, l) {
+			return true
+		}
+	}
+	return false
+}
+
+func looksLikeIndustryTagOnly(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	tags := []string{"b2b saas", "saas", "b2b", "fintech", "ai", "gtm", "sales",
+		"growth", "marketing", "technology", "software"}
+	for _, t := range tags {
+		if low == t {
+			return true
+		}
+	}
+	return false
+}
+
+// HasRealEmployer requires a non-fake company (field or parsed from title).
+func HasRealEmployer(personTitle, companyName string) (ok bool, reason string) {
+	emp := ResolveEmployer(personTitle, companyName)
+	if emp == "" {
+		return false, "no real company — self-employed/missing employer not allowed"
+	}
+	if IsFakeEmployer(emp) {
+		return false, "no real company (" + emp + ")"
+	}
+	// Reject pure location masquerading as company.
+	if looksLikeLocationOnly(emp) {
+		return false, "employer looks like a location, not a company"
+	}
+	return true, emp
 }
 
 // positiveB2BCompanyMarkers — if present, treat as ICP-friendly even when
@@ -68,18 +219,32 @@ func positiveB2BCompanyMarkers() []string {
 // blob = person title + company name + domain (title often carries employer).
 //
 // Rules:
+//  0. Real employer required (reject self-employed / empty company).
 //  1. Hard-block known non-ICP verticals (real estate, bank, hospital, …).
 //  2. If allowlist (industries) is set (or defaults), require either:
 //     - a positive allowlist / B2B marker hit, OR
 //     - no clear industry signal at all (unknown company → don't invent reject).
 //  3. If blob has clear industry words that only match blocklist → reject (1).
 func CompanyICPFit(personTitle, companyName, companyDomain string, industries []string) (ok bool, reason string) {
+	// 0) Must work at a real company — never self-employed / blank employer.
+	if okEmp, why := HasRealEmployer(personTitle, companyName); !okEmp {
+		return false, why
+	}
+	employer := ResolveEmployer(personTitle, companyName)
+
 	blob := strings.ToLower(strings.Join([]string{
 		strings.TrimSpace(personTitle),
+		employer,
 		strings.TrimSpace(companyName),
 		strings.TrimSpace(companyDomain),
 	}, " "))
 	blob = " " + blob + " "
+
+	// Self-employed noise in title/company (phrase match, not whole-blob fake check).
+	if strings.Contains(blob, "self-employed") || strings.Contains(blob, "self employed") ||
+		strings.Contains(blob, "freelancer") || strings.Contains(blob, "freelance ") {
+		return false, "no real company — self-employed/freelance not allowed"
+	}
 
 	// 1) Hard non-ICP verticals
 	for _, m := range nonICPB2BIndustryMarkers() {

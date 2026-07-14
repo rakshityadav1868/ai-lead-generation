@@ -15,6 +15,10 @@ const (
 	KindJobChange            = "job_change"
 	KindPainPost             = "pain_post"
 	KindFunding              = "funding"
+	// KindICPMatch is a strong title+company ICP fit found while scanning for
+	// intent (e.g. CRO at Cresta) when the role is NOT inside the 90d window.
+	// We still promote as a lead — label is "Matches your ICP", not job-change.
+	KindICPMatch = "icp_match"
 )
 
 // Job kinds registered at launch for the always-on Watcher.
@@ -44,11 +48,13 @@ type Signal struct {
 	PersonTitle       string
 	CompanyDomain     string
 	CompanyName       string
-	SourceURL         string
-	TextSnippet       string
-	ICPMatch          bool
-	ObservedAt        time.Time
-	CreatedAt         time.Time
+	// PhotoURL is optional LinkedIn profile photo (media.licdn.com) for Contacts UI.
+	PhotoURL    string
+	SourceURL   string
+	TextSnippet string
+	ICPMatch    bool
+	ObservedAt  time.Time
+	CreatedAt   time.Time
 }
 
 // WatcherJob is one poll target for the Watcher.
@@ -66,21 +72,52 @@ type WatcherJob struct {
 	ICPSeniorities []string
 	ICPIndustries  []string
 	ICPSizes       []string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// ICPLocations are campaign countries/regions (e.g. United States). Used as
+	// LinkedIn geoUrn filters + write-time location gate so cookie-local
+	// suggestions (India) never become warm leads.
+	ICPLocations []string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // Priority returns a sort key (lower = higher priority). Unknown kinds sort last.
+// Strategic job-change (<90d) is the highest-value intent for ICP buyers.
 func Priority(kind string) int {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case KindJobChange:
+		return 0 // #1 strategic window <90d
+	case KindHiring:
+		return 1 // #2 company hiring ICP roles → related buyers
 	case KindCompetitorEngagement:
-		return 1
-	case KindHiring, KindJobChange, KindPainPost:
-		return 2
-	case KindFunding:
+		return 2 // #3 competitor post comments / engagement
+	case KindPainPost:
 		return 3
+	case KindFunding:
+		return 4
+	case KindICPMatch:
+		return 5 // strong ICP fit without recent-change proof
 	default:
 		return 99
+	}
+}
+
+// JobKindPriority ranks watcher_jobs for claim order (lower = claim first).
+// User priority: 1) job_change  2) hiring ICP roles  3) competitor engagement
+// then pain / funding as lower volume.
+func JobKindPriority(jobKind string) int {
+	switch strings.ToLower(strings.TrimSpace(jobKind)) {
+	case JobJobChange:
+		return 0
+	case JobHiring:
+		return 1
+	case JobCompetitorPosts:
+		return 2
+	case JobPainKeywords:
+		return 3
+	case JobFunding:
+		return 4
+	default:
+		return 50
 	}
 }
 

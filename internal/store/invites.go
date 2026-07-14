@@ -83,6 +83,10 @@ func (s *Store) GetInviteLimit(ctx context.Context, campaignID string) (int, err
 	if limit <= 0 {
 		limit = 150
 	}
+	// Hard ceiling: never allow >150 even if a row was corrupted (DB CHECK is 1–150).
+	if limit > 150 {
+		limit = 150
+	}
 	return limit, nil
 }
 

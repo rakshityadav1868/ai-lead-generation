@@ -4,38 +4,13 @@ import { getLinkedInInviteSettings } from "@/lib/onboarding/actions";
 import { Linkedin, LogOut, Mail } from "lucide-react";
 import { Card, PageHeader } from "@/components/ui";
 import { LinkedInInviteLimit } from "@/components/LinkedInInviteLimit";
+import { WorkspaceCompanySettings } from "@/components/WorkspaceCompanySettings";
 import { getSessionUser } from "@/lib/auth/user";
 import { signOut } from "@/lib/auth/actions";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Settings — Scout" };
-
-function Field({
-  id,
-  label,
-  defaultValue,
-  type = "text",
-}: {
-  id: string;
-  label: string;
-  defaultValue: string;
-  type?: string;
-}) {
-  return (
-    <div className="grid gap-1.5 px-5 py-4 sm:grid-cols-[180px_1fr] sm:items-center sm:gap-4">
-      <label htmlFor={id} className="text-[13px] font-medium text-ink-soft">
-        {label}
-      </label>
-      <input
-        id={id}
-        type={type}
-        defaultValue={defaultValue}
-        className="min-h-11 w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
-      />
-    </div>
-  );
-}
 
 export default async function SettingsPage() {
   const user = await getSessionUser();
@@ -47,10 +22,11 @@ export default async function SettingsPage() {
     <div className="space-y-8">
       <PageHeader
         title="Settings"
-        subtitle="Workspace, connected accounts, and how your agents run."
+        subtitle="Company defaults for AI messages — separate from each agent’s senders and outreach settings."
       />
 
-      <div className="max-w-2xl space-y-6">
+      <div className="mx-auto max-w-2xl space-y-10">
+        {/* Account strip */}
         <section aria-labelledby="account-settings">
           <h2 id="account-settings" className="mb-3 text-[15px] font-semibold text-ink">
             Account
@@ -58,7 +34,7 @@ export default async function SettingsPage() {
           <Card>
             <div className="flex flex-wrap items-center gap-4 px-5 py-4">
               {user.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element -- remote avatar hosts vary (Google), keep it simple
+                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={user.avatarUrl}
                   alt=""
@@ -90,40 +66,36 @@ export default async function SettingsPage() {
           </Card>
         </section>
 
-        <section aria-labelledby="workspace-settings">
-          <h2 id="workspace-settings" className="mb-3 text-[15px] font-semibold text-ink">
-            Workspace
-          </h2>
-          <Card className="divide-y divide-ink/6">
-            <Field id="ws-name" label="Workspace name" defaultValue={settings.workspaceName} />
-            <Field id="ws-user" label="Your name" defaultValue={settings.userName} />
-            <Field id="ws-email" label="Email" type="email" defaultValue={user.email ?? ""} />
-            <Field id="ws-website" label="Company website" defaultValue={settings.website} />
-          </Card>
-        </section>
+        {/* Company Information + Preferences (workspace defaults) */}
+        <WorkspaceCompanySettings initial={settings.company} />
 
+        {/* Connected accounts — identity for the workspace */}
         <section aria-labelledby="connections">
           <h2 id="connections" className="mb-3 text-[15px] font-semibold text-ink">
             Connected accounts
           </h2>
+          <p className="mb-3 text-[12px] text-mist">
+            Workspace identity. Per-agent LinkedIn / Google senders are under{" "}
+            <span className="font-medium text-ink-soft">Agent → Settings</span>.
+          </p>
           <Card className="divide-y divide-ink/6">
             <div className="flex items-center gap-3 px-5 py-4">
-              <span className="flex size-9 items-center justify-center rounded-xl bg-paper text-ink-soft" aria-hidden>
+              <span
+                className="flex size-9 items-center justify-center rounded-xl bg-paper text-ink-soft"
+                aria-hidden
+              >
                 <Mail className="size-4" />
               </span>
               <div className="flex-1">
                 <p className="text-[13px] font-medium text-ink">Email — {user.email}</p>
-                <p className="text-[12px] text-leaf-700">Connected · sending healthy</p>
+                <p className="text-[12px] text-leaf-700">Connected · account email</p>
               </div>
-              <button
-                type="button"
-                className="rounded-full border border-ink/10 bg-white px-3.5 py-1.5 text-[12px] font-medium text-ink outline-none hover:border-ink/25 focus-visible:ring-2 focus-visible:ring-leaf-500"
-              >
-                Manage
-              </button>
             </div>
             <div className="flex items-center gap-3 px-5 py-4">
-              <span className="flex size-9 items-center justify-center rounded-xl bg-paper text-ink-soft" aria-hidden>
+              <span
+                className="flex size-9 items-center justify-center rounded-xl bg-paper text-ink-soft"
+                aria-hidden
+              >
                 <Linkedin className="size-4" />
               </span>
               <div className="flex-1">
@@ -131,24 +103,18 @@ export default async function SettingsPage() {
                   LinkedIn{settings.linkedinEmail ? ` — ${settings.linkedinEmail}` : ""}
                 </p>
                 {settings.isLinkedinConnected ? (
-                  <p className="text-[12px] text-leaf-700">Connected · ready to scan</p>
+                  <p className="text-[12px] text-leaf-700">Connected · user outreach identity</p>
                 ) : (
-                  <p className="text-[12px] text-amber-600">Session expired · outreach paused</p>
+                  <p className="text-[12px] text-amber-600">Not connected · connect in onboarding</p>
                 )}
               </div>
-              <button
-                type="button"
-                className="rounded-full bg-leaf-600 px-3.5 py-1.5 text-[12px] font-medium text-white outline-none hover:bg-leaf-700 focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-offset-2"
-              >
-                {settings.isLinkedinConnected ? "Reconnect" : "Connect"}
-              </button>
             </div>
           </Card>
         </section>
 
         <section aria-labelledby="linkedin-outreach">
           <h2 id="linkedin-outreach" className="mb-3 text-[15px] font-semibold text-ink">
-            LinkedIn outreach
+            LinkedIn outreach limits
           </h2>
           <Card className="divide-y divide-ink/6">
             <LinkedInInviteLimit

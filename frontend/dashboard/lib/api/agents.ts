@@ -32,6 +32,86 @@ export async function setLeadsSourcing(
   return { ok: true };
 }
 
+export type LeadSearchStatus = {
+  searching: boolean;
+  agentName: string;
+};
+
+// One-shot schema self-heal: if Go migrate hasn't run yet on this DB, the
+// dashboard would crash on every page. ADD COLUMN IF NOT EXISTS is safe.
+let leadSearchColumnsReady: Promise<void> | null = null;
+
+function ensureLeadSearchColumns(): Promise<void> {
+  if (!leadSearchColumnsReady) {
+    leadSearchColumnsReady = (async () => {
+      const sql = getSql();
+      await sql`
+        alter table agents
+          add column if not exists lead_search_status text not null default 'idle'`;
+      await sql`
+        alter table agents
+          add column if not exists lead_search_started_at timestamptz`;
+    })().catch((err) => {
+      // Allow a later request to retry if this attempt failed.
+      leadSearchColumnsReady = null;
+      throw err;
+    });
+  }
+  return leadSearchColumnsReady;
+}
+
+// Whether voyagerwatcher is actively listening for intent signals for this
+// user's campaign. Powers the app-wide calm "watching" toast (not a long wait).
+// Stale "searching" older than 48h is auto-cleared (watcher crash safety).
+export async function getActiveLeadSearch(): Promise<LeadSearchStatus> {
+  const idle: LeadSearchStatus = { searching: false, agentName: "" };
+  try {
+    const ctx = await getOnboardingContext();
+    if (!ctx?.campaignId || !ctx.dbUserId) return idle;
+
+    await ensureLeadSearchColumns();
+    const sql = getSql();
+    const [row] = await sql<
+      {
+        lead_search_status: string | null;
+        lead_search_started_at: string | null;
+        name: string | null;
+      }[]
+    >`
+      select a.lead_search_status, a.lead_search_started_at, a.name
+      from agents a
+      join campaigns c on c.id = a.campaign_id
+      where a.campaign_id = ${ctx.campaignId}::uuid
+        and c.user_id = ${ctx.dbUserId}::uuid
+      limit 1`;
+    if (!row) return idle;
+
+    const status = (row.lead_search_status ?? "idle").toLowerCase();
+    if (status !== "searching") {
+      return { searching: false, agentName: row.name ?? "" };
+    }
+
+    // Auto-heal stuck flag if batch started more than 48 hours ago (safe slow fills).
+    if (row.lead_search_started_at) {
+      const started = new Date(row.lead_search_started_at).getTime();
+      const fortyEightHours = 48 * 60 * 60 * 1000;
+      if (Number.isFinite(started) && Date.now() - started > fortyEightHours) {
+        await sql`
+          update agents
+          set lead_search_status = 'idle', updated_at = now()
+          where campaign_id = ${ctx.campaignId}::uuid
+            and lead_search_status = 'searching'`;
+        return { searching: false, agentName: row.name ?? "" };
+      }
+    }
+
+    return { searching: true, agentName: row.name ?? "" };
+  } catch {
+    // Never break the app shell if schema/DB is mid-migrate.
+    return idle;
+  }
+}
+
 export async function getAgents() {
   const data = await processGtmData();
   return data.agents || [];

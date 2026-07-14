@@ -1,7 +1,7 @@
-# 50 quality leads / 12–14h batch
+# Warm leads batch (user-cookie, safe pace)
 
 ## Goal
-Every **12–14 hours**, one batch run should produce **≥50 ICP warm leads** across all 5 signals:
+Fill ICP warm leads across the 5 signals over a **safe window** (default up to **48h**):
 
 1. competitor_engagement  
 2. pain_post  
@@ -9,54 +9,57 @@ Every **12–14 hours**, one batch run should produce **≥50 ICP warm leads** a
 4. job_change  
 5. funding  
 
-Quality rules still apply: no competitor/peer staff (Apollo, Factors.ai, …), no junk names, ICP title match.
+Quality rules still apply: no competitor/peer staff, no junk names, ICP title match.
+
+**UI:** agent is **Active · watching** — matches stream into Contacts **one by one**. Do not raise HTTP rate to force a 8h fill.
+
+## Production model
+
+- Each campaign runs only on its **owner’s** `onboarding_states.linkedin_li_at`
+- Budget/gap apply to **every HTTP GET** (not each job)
+- Scale = more users with connected LinkedIn, not shared BACKUP thrash
+- `VOYAGER_USE_ENV_COOKIES=1` is an **ops escape hatch only**
 
 ## How to run
 
 ```bash
-# Recommended production batch (cron every 12–14h)
-export VOYAGER_USE_ENV_COOKIES=1   # use BACKUP/SYSTEM li_at pool
+# Safe defaults (also applied by -batch when env unset)
+export VOYAGER_USE_ENV_COOKIES=0
 export VOYAGER_BATCH_TARGET_LEADS=50
-export VOYAGER_BATCH_MAX_HOURS=14
-export VOYAGER_DAILY_READS=200
-export VOYAGER_MIN_GAP_SEC=6
-export VOYAGER_MAX_GAP_SEC=12
+export VOYAGER_BATCH_MAX_HOURS=48
+export VOYAGER_DAILY_READS=80
+export VOYAGER_MIN_GAP_SEC=45
+export VOYAGER_MAX_GAP_SEC=90
+export VOYAGER_BURST_CAP=8
+export VOYAGER_JOBS_PER_TICK=2
+export VOYAGER_MAX_POSTS=2
 
 go run ./cmd/voyagerwatcher -batch
-# exit 0 = hit target; exit 2 = under target at deadline
 ```
 
-Cron example (every 13 hours):
+Cron example (every 14 hours; force only if you accept re-run risk):
 
 ```cron
-0 */13 * * * cd /path/to/ai-lead-generation && /usr/local/go/bin/go run ./cmd/voyagerwatcher -batch >> /var/log/voyager-batch.log 2>&1
+0 */14 * * * cd /path/to/ai-lead-generation && /usr/local/go/bin/go run ./cmd/voyagerwatcher -batch >> /var/log/voyager-batch.log 2>&1
 ```
 
-## Capacity math (why multiple cookies)
+## Capacity math (safe HTTP)
 
-| Accounts | Gap | Reads/account/14h (cap) | Est. API calls | Est. ICP leads @ 8–15% |
-|----------|-----|-------------------------|----------------|-------------------------|
-| 1        | 8s  | 200                     | ~200           | **16–30** (hard to hit 50) |
-| 3        | 8s  | 200                     | ~600           | **48–90** ✓ |
-| 5        | 8s  | 200                     | ~1000          | **80–150** ✓ |
+| Accounts (users) | Gap | GETs/account/day | Est. HTTP/day | Notes |
+|------------------|-----|------------------|---------------|--------|
+| 1 user           | 45s | 80               | ~80           | Slow fill; stream UI |
+| 5 users          | 45s | 80 each          | ~400          | Isolation preserved |
+| 1 cookie, 180 “jobs”, 7s gap | — | — | **unsafe** (previous ban pattern) |
 
-**Rule of thumb:** need **~3–5 LinkedIn logins** in the pool to safely land 50 quality leads per window.  
-One `li_at` alone is not enough without either burning the account or lowering quality.
-
-Add cookies via:
-
-- App onboarding (multiple users), and/or  
-- `.env`: `LINKEDIN_BACKUP_LI_AT_1=…` + `VOYAGER_USE_ENV_COOKIES=1`
+**Rule of thumb:** never trade gap/budget for speed. Add tenants/cookies, not RPS.
 
 ## What `-batch` does
-1. Seeds ~10 competitor company jobs + pain keywords + hiring/job_change/funding  
-2. Unlocks all jobs for claiming  
-3. Polls with account pacing until **50 leads** or **14h**  
-4. Logs capacity estimate + whether target was hit  
+1. Seeds jobs from the launched agent / campaign  
+2. Unlocks jobs for claiming  
+3. Polls with **per-GET** pacing until target leads or max hours  
+4. Each job uses **only that campaign’s owner cookie**
 
 ## Quality floor (will not be dropped for volume)
 - Peer staff (Factors, Apollo, ZoomInfo, …) never promote  
 - ICP title match required  
 - No forged funding/job-change comment text  
-
-If volume is low, **add accounts / competitors**, don’t zero the gap.

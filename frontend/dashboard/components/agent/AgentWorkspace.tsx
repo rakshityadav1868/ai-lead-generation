@@ -1,6 +1,13 @@
 "use client";
 
-import { useState, useTransition, useRef, useEffect } from "react";
+import {
+  useState,
+  useTransition,
+  useRef,
+  useEffect,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -18,7 +25,7 @@ import {
   ChevronDown,
   Search,
 } from "lucide-react";
-import { setLeadsSourcing } from "@/lib/api/agents";
+import { getAgentContacts, setLeadsSourcing } from "@/lib/api/agents";
 import {
   type Agent,
   activities,
@@ -69,14 +76,60 @@ export function AgentWorkspace({
   const [tab, setTab] = useState<Tab>("Contacts");
   const reduceMotion = useReducedMotion();
   const running = agent.status === "Running";
+  const listening = running && agent.leadsSourcingEnabled !== false;
 
-  const listContacts = initialContacts || contacts;
+  const [liveContacts, setLiveContacts] = useState<Contact[] | null>(
+    initialContacts ?? null,
+  );
+  const [latestNewId, setLatestNewId] = useState<string | null>(null);
+  const knownIdsRef = useRef<Set<string>>(
+    new Set((initialContacts ?? []).map((c) => c.id)),
+  );
+
+  // Keep SSR updates in sync when parent refreshes.
+  useEffect(() => {
+    if (initialContacts) {
+      setLiveContacts(initialContacts);
+      for (const c of initialContacts) knownIdsRef.current.add(c.id);
+    }
+  }, [initialContacts]);
+
+  // Progressive 1-by-1: poll contacts while agent is listening (safe backend is slow; UI feels live).
+  useEffect(() => {
+    if (!listening) return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const next = await getAgentContacts(agent.id);
+        if (cancelled || !Array.isArray(next)) return;
+        let newest: string | null = null;
+        for (const c of next) {
+          if (!knownIdsRef.current.has(c.id)) {
+            knownIdsRef.current.add(c.id);
+            newest = c.id;
+          }
+        }
+        setLiveContacts(next);
+        if (newest) setLatestNewId(newest);
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+    void tick();
+    const id = setInterval(tick, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [agent.id, listening]);
+
+  const listContacts = liveContacts || initialContacts || contacts;
   const getContactById = (id: string) => {
     return listContacts.find((c) => c.id === id);
   };
 
   const agentCompanies = initialCompanies || companies.filter((c) => c.agentId === agent.id);
-  const agentContacts = initialContacts || contacts.filter((c) => c.agentId === agent.id);
+  const agentContacts = listContacts.filter((c) => !c.agentId || c.agentId === agent.id);
   const agentDrafts = initialDrafts || drafts.filter((d) => {
     const c = getContactById(d.contactId);
     return c?.agentId === agent.id;
@@ -100,6 +153,11 @@ export function AgentWorkspace({
           <AgentStatusControl agent={agent} />
         </div>
         <p className="mt-1 max-w-2xl text-[14px] text-mist">{agent.icp}</p>
+        {listening && (
+          <p className="mt-2 text-[12.5px] text-leaf-700">
+            Active · watching LinkedIn intent · matches appear one by one
+          </p>
+        )}
       </div>
 
       {/* Tabs */}
@@ -150,7 +208,13 @@ export function AgentWorkspace({
         >
           {tab === "Overview" && <Overview agent={agent} drafts={agentDrafts.length} />}
           {tab === "Discovery" && <Discovery companies={agentCompanies} initialContacts={agentContacts} />}
-          {tab === "Contacts" && <ContactsView initialContacts={agentContacts} />}
+          {tab === "Contacts" && (
+            <ContactsView
+              initialContacts={agentContacts}
+              listening={listening}
+              latestNewId={latestNewId}
+            />
+          )}
           {tab === "Queue" && <Queue agentId={agent.id} initialDrafts={agentDrafts} initialContacts={agentContacts} />}
           {tab === "Activity" && (
             <Card className="max-w-2xl p-6">
@@ -244,7 +308,7 @@ function AgentStatusControl({ agent }: { agent: Agent }) {
                 )}
               </div>
               <p className="mt-0.5 text-[11.5px] leading-snug text-mist">
-                AI re-runs discovery every 14h to find new leads matching your criteria.
+                Uses your LinkedIn session at a safe pace. New matches stream into Contacts one by one.
               </p>
             </div>
             <button
@@ -583,7 +647,11 @@ function Discovery({
                     if (!person) return null;
                     return (
                       <li key={id} className="flex items-center gap-3">
-                        <Avatar initials={person.initials} tint={person.tint} />
+                        <Avatar
+                          initials={person.initials}
+                          tint={person.tint}
+                          photoUrl={person.photoUrl}
+                        />
                         <div className="min-w-0 flex-1">
                           <p className="text-[13px] font-medium text-ink">
                             {person.name}
@@ -680,7 +748,11 @@ function Queue({
         return (
           <Card key={d.id} className="overflow-hidden">
             <div className="flex items-center gap-3 border-b border-ink/6 px-5 py-4">
-              <Avatar initials={person.initials} tint={person.tint} />
+              <Avatar
+                initials={person.initials}
+                tint={person.tint}
+                photoUrl={person.photoUrl}
+              />
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-semibold text-ink">{d.subject}</p>
                 <p className="text-[12px] text-mist">
@@ -758,66 +830,404 @@ function Queue({
 
 /* ---------- Settings ---------- */
 
+function Toggle({
+  checked,
+  onChange,
+  id,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  id: string;
+}) {
+  return (
+    <button
+      type="button"
+      id={id}
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        "relative h-6 w-11 shrink-0 rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-leaf-500",
+        checked ? "bg-leaf-600" : "bg-ink/15",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform",
+          checked && "translate-x-5",
+        )}
+      />
+    </button>
+  );
+}
+
+function SettingSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-3">
+      <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+      <Card className="divide-y divide-ink/6">{children}</Card>
+    </section>
+  );
+}
+
 function AgentSettings({ agent }: { agent: Agent }) {
   const s = agent.settings;
-  const fields: { label: string; value: string; multiline?: boolean }[] = [
-    { label: "Website", value: s.website },
-    { label: "ICP", value: agent.icp, multiline: true },
-    { label: "Target industries", value: s.industries.join(", ") },
-    { label: "Countries", value: s.countries.join(", ") },
-    { label: "Company size", value: s.companySize },
-    { label: "Decision makers", value: s.decisionMakers.join(", ") },
-    { label: "Buying signals", value: s.buyingSignals.join(", ") },
-    { label: "Competitors", value: s.competitors.join(", ") },
-    { label: "Qualification rules", value: s.qualificationRules, multiline: true },
-    { label: "Schedule", value: s.schedule },
-    { label: "LinkedIn account", value: s.linkedinAccount },
-    { label: "LLM provider", value: s.llmProvider },
-  ];
+  const storageKey = `agent-settings-${agent.id}`;
+
+  const [agentName, setAgentName] = useState(agent.name);
+  const [excludeFirstDegree, setExcludeFirstDegree] = useState(s.excludeFirstDegree ?? true);
+  const [emailFallback, setEmailFallback] = useState(s.emailFallbackEnabled ?? false);
+  const [fallbackDays, setFallbackDays] = useState(s.emailFallbackDays ?? 7);
+  const [reviewMode, setReviewMode] = useState(s.reviewMode ?? false);
+  const [language, setLanguage] = useState(s.campaignLanguage ?? "English");
+  const [goal, setGoal] = useState<"warm_conversations" | "book_demos">(
+    s.campaignGoal ?? "warm_conversations",
+  );
+  const [tone, setTone] = useState<"professional" | "conversational" | "direct">(
+    s.messageTone ?? "professional",
+  );
+  const [savedFlash, setSavedFlash] = useState(false);
+
+  // Restore per-agent prefs after mount (avoid SSR/localStorage mismatch).
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Partial<Agent["settings"]> & { agentName?: string };
+      if (saved.agentName) setAgentName(saved.agentName);
+      if (typeof saved.excludeFirstDegree === "boolean") setExcludeFirstDegree(saved.excludeFirstDegree);
+      if (typeof saved.emailFallbackEnabled === "boolean") setEmailFallback(saved.emailFallbackEnabled);
+      if (typeof saved.emailFallbackDays === "number") setFallbackDays(saved.emailFallbackDays);
+      if (typeof saved.reviewMode === "boolean") setReviewMode(saved.reviewMode);
+      if (saved.campaignLanguage) setLanguage(saved.campaignLanguage);
+      if (saved.campaignGoal === "warm_conversations" || saved.campaignGoal === "book_demos") {
+        setGoal(saved.campaignGoal);
+      }
+      if (
+        saved.messageTone === "professional" ||
+        saved.messageTone === "conversational" ||
+        saved.messageTone === "direct"
+      ) {
+        setTone(saved.messageTone);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [storageKey]);
+
+  const liConnected = s.linkedinConnected;
+  const liEmail = s.linkedinAccount || "Not connected";
+  const gConnected = s.googleConnected;
+  const gEmail = s.googleAccount || "Not connected";
+
+  const onSave = (e: FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      agentName,
+      excludeFirstDegree,
+      emailFallbackEnabled: emailFallback,
+      emailFallbackDays: fallbackDays,
+      reviewMode,
+      campaignLanguage: language,
+      campaignGoal: goal,
+      messageTone: tone,
+    };
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(payload));
+      setSavedFlash(true);
+      setTimeout(() => setSavedFlash(false), 2000);
+    } catch {
+      /* ignore quota */
+    }
+  };
 
   return (
-    <form
-      className="max-w-2xl space-y-5"
-      onSubmit={(e) => e.preventDefault()}
-    >
-      <Card className="divide-y divide-ink/6">
-        {fields.map((f) => {
-          const id = `agent-${f.label.toLowerCase().replace(/\s+/g, "-")}`;
-          return (
-            <div key={f.label} className="grid gap-1.5 px-5 py-4 sm:grid-cols-[180px_1fr] sm:items-start sm:gap-4">
-              <label htmlFor={id} className="pt-2 text-[13px] font-medium text-ink-soft">
-                {f.label}
-              </label>
-              {f.multiline ? (
-                <textarea
-                  id={id}
-                  defaultValue={f.value}
-                  rows={3}
-                  className="w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 py-2.5 text-[13px] leading-relaxed text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
-                />
-              ) : (
+    <form className="mx-auto max-w-2xl space-y-8" onSubmit={onSave}>
+      {/* Agent name */}
+      <SettingSection title="Agent Name">
+        <div className="px-5 py-4">
+          <input
+            type="text"
+            value={agentName}
+            onChange={(e) => setAgentName(e.target.value)}
+            className="min-h-11 w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 text-[14px] font-medium text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+            placeholder="e.g. Senders"
+          />
+        </div>
+      </SettingSection>
+
+      {/* Senders */}
+      <SettingSection title="Senders">
+        {/* LinkedIn */}
+        <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+          <span
+            className={cn(
+              "flex size-10 items-center justify-center rounded-xl",
+              liConnected ? "bg-[#0A66C2]/10 text-[#0A66C2]" : "bg-paper text-mist",
+            )}
+          >
+            <Linkedin className="size-5" fill={liConnected ? "currentColor" : "none"} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-ink">LinkedIn sender</p>
+            <p className="truncate text-[12px] text-ink-soft">{liEmail}</p>
+          </div>
+          <span
+            className={cn(
+              "rounded-full px-2.5 py-1 text-[11px] font-semibold",
+              liConnected
+                ? "bg-leaf-50 text-leaf-800"
+                : "bg-amber-50 text-amber-800",
+            )}
+          >
+            {liConnected ? "Connected" : "Disconnected"}
+          </span>
+        </div>
+        {/* Google */}
+        <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+          <span
+            className={cn(
+              "flex size-10 items-center justify-center rounded-xl",
+              gConnected ? "bg-amber-50 text-amber-700" : "bg-paper text-mist",
+            )}
+          >
+            <Mail className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-ink">Google sender</p>
+            <p className="truncate text-[12px] text-ink-soft">{gEmail}</p>
+            {gConnected ? (
+              <p className="mt-0.5 text-[11px] text-mist">0/2 today · Ramping up</p>
+            ) : (
+              <p className="mt-0.5 text-[11px] text-mist">Connect Google to send email fallback</p>
+            )}
+          </div>
+          <span
+            className={cn(
+              "rounded-full px-2.5 py-1 text-[11px] font-semibold",
+              gConnected ? "bg-leaf-50 text-leaf-800" : "bg-ink/5 text-mist",
+            )}
+          >
+            {gConnected ? "Connected" : "Disconnected"}
+          </span>
+        </div>
+      </SettingSection>
+
+      {/* Connection settings */}
+      <SettingSection title="Connection Settings">
+        <div className="flex items-start gap-4 px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-ink">
+              Automatically exclude first degree connections
+            </p>
+            <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
+              Contacts who are already in your 1st network on LinkedIn will be
+              automatically excluded from your outreach campaign.
+            </p>
+          </div>
+          <Toggle
+            id="exclude-first-degree"
+            checked={excludeFirstDegree}
+            onChange={setExcludeFirstDegree}
+          />
+        </div>
+        <div className="flex flex-wrap items-start gap-4 px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-ink">
+              Email fallback after unanswered invitation
+            </p>
+            <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
+              If a contact hasn&apos;t accepted your LinkedIn invitation after a set
+              number of days, skip LinkedIn messages and reach out by email instead.
+            </p>
+            {emailFallback && (
+              <label className="mt-3 flex items-center gap-2 text-[12px] text-ink-soft">
+                After
                 <input
-                  id={id}
-                  type="text"
-                  defaultValue={f.value}
-                  className="min-h-11 w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={fallbackDays}
+                  onChange={(e) => setFallbackDays(Number(e.target.value) || 7)}
+                  className="h-9 w-16 rounded-lg border border-ink/10 bg-white px-2 text-center text-[13px] text-ink outline-none focus-visible:border-leaf-500"
                 />
-              )}
+                days
+              </label>
+            )}
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            <Toggle id="email-fallback" checked={emailFallback} onChange={setEmailFallback} />
+            <span className="text-[11px] font-medium text-mist">
+              {emailFallback ? "Enabled" : "Disabled"}
+            </span>
+          </div>
+        </div>
+      </SettingSection>
+
+      {/* Review mode */}
+      <SettingSection title="Review Mode">
+        <div className="flex items-start gap-4 px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-ink">Enable Review Mode</p>
+            <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
+              When enabled, you can manually approve or reject each contact before
+              they are added to the campaign. If not enabled, the AI will automatically
+              prioritize and send the best leads to outreach.
+            </p>
+          </div>
+          <Toggle id="review-mode" checked={reviewMode} onChange={setReviewMode} />
+        </div>
+      </SettingSection>
+
+      {/* AI generation */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-[15px] font-semibold text-ink">AI Generation Settings</h2>
+          <p className="mt-1 text-[12px] text-mist">
+            These settings only apply to newly generated messages, not messages already
+            generated.
+          </p>
+        </div>
+        <Card className="space-y-5 p-5">
+          <div>
+            <label htmlFor="campaign-lang" className="text-[13px] font-semibold text-ink">
+              Campaign Language
+            </label>
+            <p className="mt-0.5 text-[12px] text-mist">
+              Overrides your account language for newly generated messages.
+            </p>
+            <select
+              id="campaign-lang"
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              className="mt-2 h-11 w-full max-w-xs rounded-xl border border-ink/10 bg-white px-3 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+            >
+              {["English", "Hindi", "Spanish", "French", "German", "Portuguese"].map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <p className="text-[13px] font-semibold text-ink">Campaign Goal</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {(
+                [
+                  {
+                    id: "warm_conversations" as const,
+                    title: "Start conversations with warm prospects",
+                    desc: "Build relationships and nurture leads through personalized conversations",
+                  },
+                  {
+                    id: "book_demos" as const,
+                    title: "Book qualified sales calls/demos",
+                    desc: "Direct approach to schedule meetings and product demonstrations",
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = goal === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setGoal(opt.id)}
+                    className={cn(
+                      "rounded-2xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-leaf-500",
+                      active
+                        ? "border-leaf-500 bg-leaf-50/80 ring-1 ring-leaf-500/30"
+                        : "border-ink/10 bg-white hover:border-ink/20",
+                    )}
+                  >
+                    <p className="text-[13px] font-semibold text-ink">{opt.title}</p>
+                    <p className="mt-1 text-[12px] leading-snug text-ink-soft">{opt.desc}</p>
+                  </button>
+                );
+              })}
             </div>
-          );
-        })}
-      </Card>
-      <div className="flex items-center gap-3">
+          </div>
+
+          <div>
+            <p className="text-[13px] font-semibold text-ink">Message Tone</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              {(
+                [
+                  { id: "professional" as const, title: "Professional", desc: "Formal, polished" },
+                  { id: "conversational" as const, title: "Conversational", desc: "Friendly, casual" },
+                  { id: "direct" as const, title: "Direct", desc: "Bold, confident" },
+                ] as const
+              ).map((opt) => {
+                const active = tone === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTone(opt.id)}
+                    className={cn(
+                      "rounded-2xl border p-3.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-leaf-500",
+                      active
+                        ? "border-leaf-500 bg-leaf-50/80 ring-1 ring-leaf-500/30"
+                        : "border-ink/10 bg-white hover:border-ink/20",
+                    )}
+                  >
+                    <p className="text-[13px] font-semibold text-ink">{opt.title}</p>
+                    <p className="mt-0.5 text-[11px] text-ink-soft">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Card>
+      </section>
+
+      {/* ICP read-only snapshot */}
+      <SettingSection title="ICP (from campaign)">
+        <div className="grid gap-1 px-5 py-4 text-[13px]">
+          <p className="text-ink-soft">
+            <span className="font-medium text-ink">Industries: </span>
+            {s.industries.join(", ") || "—"}
+          </p>
+          <p className="text-ink-soft">
+            <span className="font-medium text-ink">Decision makers: </span>
+            {s.decisionMakers.join(", ") || "—"}
+          </p>
+          <p className="text-ink-soft">
+            <span className="font-medium text-ink">Company size: </span>
+            {s.companySize || "—"}
+          </p>
+          <p className="mt-1 text-[12px] text-mist">
+            Edit ICP in onboarding / campaign setup. Discovery uses these filters for leads.
+          </p>
+        </div>
+      </SettingSection>
+
+      <div className="flex flex-wrap items-center gap-3 pb-8">
         <button
           type="submit"
           className="inline-flex min-h-11 items-center gap-2 rounded-full bg-leaf-600 px-5 text-[14px] font-medium text-white transition-colors outline-none hover:bg-leaf-700 focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-offset-2"
         >
-          Save changes
-          <ArrowRight className="size-4" />
+          {savedFlash ? (
+            <>
+              <Check className="size-4" />
+              Saved
+            </>
+          ) : (
+            <>
+              Save changes
+              <ArrowRight className="size-4" />
+            </>
+          )}
         </button>
         <p className="flex items-center gap-1.5 text-[12px] text-mist">
           <CircleAlert className="size-3.5" />
-          Changes apply to the next discovery run.
+          Outreach settings apply to new messages; ICP applies on the next discovery run.
         </p>
       </div>
     </form>

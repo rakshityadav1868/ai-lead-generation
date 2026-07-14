@@ -41,7 +41,47 @@ export async function getRecentActivities() {
   return data.activities.slice(0, 15);
 }
 
+function asStringList(v: unknown): string[] {
+  if (!v) return [];
+  if (Array.isArray(v)) {
+    return v
+      .map((it) => {
+        if (typeof it === "string") return it;
+        if (it && typeof it === "object" && "name" in it) {
+          return String((it as { name: unknown }).name ?? "");
+        }
+        return String(it);
+      })
+      .filter(Boolean);
+  }
+  return [];
+}
+
 export async function getWorkspaceSettings() {
+  const empty = {
+    workspaceName: "Scout HQ",
+    userName: "Founder",
+    website: "",
+    isLinkedinConnected: false,
+    linkedinEmail: "",
+    llmProvider: "claude",
+    tone:
+      "Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords.",
+    company: {
+      companyName: "",
+      website: "",
+      industry: "",
+      companySize: "",
+      valueProposition: "",
+      painPoints: "",
+      keyFeatures: "",
+      socialProof: "",
+      linkedinCompanyPage: "",
+      autoEnrichEmail: true,
+      preventDuplication: true,
+    },
+  };
+
   try {
     const ctx = await getOnboardingContext();
     if (!ctx) throw new Error("No onboarding context found");
@@ -52,6 +92,14 @@ export async function getWorkspaceSettings() {
     ]);
 
     const isLinkedinConnected = !!(ctx?.linkedinEmail);
+    const features = asStringList(profile?.features);
+    const pains = asStringList(profile?.pain_points);
+    const industries = profile?.target_industries?.length
+      ? profile.target_industries
+      : campaign?.industries ?? [];
+    const sizes = profile?.target_company_sizes?.length
+      ? profile.target_company_sizes
+      : campaign?.company_sizes ?? [];
 
     return {
       workspaceName: profile?.name || "Scout HQ",
@@ -63,18 +111,23 @@ export async function getWorkspaceSettings() {
       tone:
         campaign?.communication_style ||
         "Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords.",
+      company: {
+        companyName: profile?.name || "",
+        website: profile?.website_url || "",
+        industry: industries.join(", "),
+        companySize: sizes[0] || sizes.join(", ") || "",
+        valueProposition: profile?.tagline || profile?.description || "",
+        painPoints: pains.join("\n"),
+        keyFeatures: features.join("\n"),
+        socialProof: "",
+        linkedinCompanyPage: "",
+        autoEnrichEmail: true,
+        preventDuplication: true,
+      },
     };
   } catch (err) {
     console.error("[gtm] getWorkspaceSettings failed — database unavailable?", err);
-    return {
-      workspaceName: "Scout HQ",
-      userName: "Founder",
-      website: "",
-      isLinkedinConnected: false,
-      linkedinEmail: "",
-      llmProvider: "claude",
-      tone: "Plain, specific, and short. Lead with the prospect's situation, never with features. No buzzwords.",
-    };
+    return empty;
   }
 }
 

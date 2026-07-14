@@ -18,9 +18,9 @@ type countingRepo struct {
 	releases atomic.Int64
 }
 
-func (c *countingRepo) ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration) ([]signalstore.WatcherJob, error) {
+func (c *countingRepo) ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration, campaignID string) ([]signalstore.WatcherJob, error) {
 	c.claims.Add(1)
-	return c.Memory.ClaimJobs(ctx, limit, staleAfter)
+	return c.Memory.ClaimJobs(ctx, limit, staleAfter, campaignID)
 }
 
 func (c *countingRepo) ReleaseJob(ctx context.Context, jobID string) error {
@@ -244,7 +244,9 @@ func (c *countingStub) Poll(ctx context.Context, account *voyager.Account, job s
 	return []watcher.Finding{{
 		PersonLinkedInURL: "https://linkedin.com/in/test-person",
 		PersonName:        "Test Person",
-		PersonTitle:       "VP Sales",
+		PersonTitle:       "VP Sales at Acme SaaS",
+		CompanyName:       "Acme SaaS",
+		SourceURL:         "https://www.linkedin.com/feed/update/urn:li:activity:1",
 		TextSnippet:       "How much does this cost for our team?",
 		SignalKind:        signalstore.KindPainPost,
 	}}, nil

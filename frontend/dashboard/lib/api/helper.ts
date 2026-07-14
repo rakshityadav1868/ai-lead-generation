@@ -121,6 +121,15 @@ function isHttpUrl(s: string): boolean {
   return t.startsWith("https://") || t.startsWith("http://");
 }
 
+function isPostUrl(u: string): boolean {
+  return (
+    /\/feed\/update\//i.test(u) ||
+    /activity:/i.test(u) ||
+    /ugcPost:/i.test(u) ||
+    /\/posts\//i.test(u)
+  );
+}
+
 /**
  * First real http(s) proof link. Prefers post permalinks over profile.
  * Order: signals.url → linkedin_signals join → reason_discovered → profile.
@@ -133,6 +142,14 @@ function extractProofUrl(
 ): string {
   const candidates: string[] = [];
   const list = asSignalList(signals);
+  // Prefer URL attached to competitor_engagement / post kinds first.
+  const preferKinds = new Set(["competitor_engagement", "post", "pain_post"]);
+  for (const s of list) {
+    const kind = (s?.kind ?? s?.Kind ?? "").toLowerCase();
+    if (!preferKinds.has(kind)) continue;
+    const u = (s?.url ?? s?.URL ?? "").trim();
+    if (isHttpUrl(u)) candidates.push(u);
+  }
   for (const s of list) {
     const u = (s?.url ?? s?.URL ?? "").trim();
     if (isHttpUrl(u)) candidates.push(u);
@@ -141,14 +158,11 @@ function extractProofUrl(
     candidates.push(proofFromSignalsTable.trim());
   }
   // Prefer LinkedIn post/feed proof over profile when both exist.
-  const post = candidates.find(
-    (u) =>
-      /\/feed\/update\//i.test(u) ||
-      /activity:/i.test(u) ||
-      /ugcPost:/i.test(u) ||
-      /\/posts\//i.test(u)
-  );
+  const post = candidates.find((u) => isPostUrl(u));
   if (post) return post;
+  // Non-profile http links next (e.g. company feed that still might open).
+  const nonProfile = candidates.find((u) => !/\/in\//i.test(u));
+  if (nonProfile) return nonProfile;
   if (candidates[0]) return candidates[0];
 
   // Legacy: "Found via X (source: https://...)" or "… | proof: https://..."
@@ -157,8 +171,11 @@ function extractProofUrl(
     reason.match(/proof:\s*(https?:\/\/\S+)/i) ||
     reason.match(/source:\s*(https?:\/\/\S+)/i) ||
     reason.match(/(https?:\/\/(?:www\.)?linkedin\.com\/\S+)/i);
-  if (m?.[1]) return m[1].replace(/[)\].,;]+$/, "");
-  // Last resort: their profile is still a clickable "where" for people-search leads.
+  if (m?.[1]) {
+    const u = m[1].replace(/[)\].,;]+$/, "");
+    if (isHttpUrl(u)) return u;
+  }
+  // Last resort: profile (people-search leads).
   if (isHttpUrl(linkedinUrl)) return linkedinUrl;
   return "";
 }
@@ -184,9 +201,47 @@ function extractWhy(
   signalLabelText: string
 ): string {
   const list = asSignalList(signals);
+  const kinds = list.map((s) => (s?.kind ?? s?.Kind ?? "").toLowerCase());
+  // Job-change: only shown after backend verified real join language / insight.
+  if (kinds.includes("job_change")) {
+    for (const s of list) {
+      const w = (s?.why ?? s?.Why ?? "").trim();
+      if (w && /job change/i.test(w)) return w;
+    }
+    return "Strategic window: job change under 90 days";
+  }
+  if (kinds.includes("hiring")) {
+    for (const s of list) {
+      const w = (s?.why ?? s?.Why ?? "").trim();
+      if (w && /hiring/i.test(w)) return w;
+    }
+    return "Hiring signal (actively hiring)";
+  }
+  if (kinds.includes("icp_match")) {
+    for (const s of list) {
+      const w = (s?.why ?? s?.Why ?? "").trim();
+      if (w && /icp|match/i.test(w)) return w;
+    }
+    return "Matches your ICP";
+  }
+  // Competitor engagers: one short line only (post URL is the PROOF column).
+  if (kinds.includes("competitor_engagement")) {
+    return "Just engaged with a LinkedIn post";
+  }
+  if (kinds.includes("pain_post")) {
+    return "Pain post — problem we can solve";
+  }
   for (const s of list) {
     const w = (s?.why ?? s?.Why ?? "").trim();
-    if (w) return w;
+    if (w) {
+      if (/competitor post engagement/i.test(w) || /found via competitor/i.test(w)) {
+        return "Just engaged with a LinkedIn post";
+      }
+      if (/pain post/i.test(w) || /found via public pain/i.test(w)) {
+        return "Pain post — problem we can solve";
+      }
+      return w;
+    }
   }
   let reason = (reasonDiscovered || "").trim();
   if (reason) {
@@ -194,6 +249,12 @@ function extractWhy(
       .replace(/\s*\|\s*proof:\s*https?:\/\/\S+/gi, "")
       .replace(/\s*\(source:\s*https?:\/\/[^)]+\)/gi, "")
       .trim();
+    if (/competitor post engagement/i.test(reason) || /found via competitor/i.test(reason)) {
+      return "Just engaged with a LinkedIn post";
+    }
+    if (/pain post/i.test(reason) || /found via public pain/i.test(reason)) {
+      return "Pain post — problem we can solve";
+    }
     if (reason) return reason;
   }
   return signalLabelText || "Matches decision maker criteria.";
@@ -208,22 +269,39 @@ function signalLabel(signals: unknown): string {
   const text = (s: PersonSignalEntry | undefined) =>
     (s?.label ?? s?.Label ?? s?.text ?? s?.Text ?? "").trim();
 
-  // Priority: five intent signals (explicit labels), then generic fit.
-  const ce = find("competitor_engagement");
-  if (ce) return text(ce) || "Competitor post engagement — commented / showed interest";
-  const pain = find("pain_post");
-  if (pain) return text(pain) || "Public pain post — talking about the problem you solve";
+  // Priority: job_change → hiring → competitor → pain → funding.
   const jc = find("job_change");
-  if (jc) return text(jc) || "Job change — new role / timing window";
-  const post = find("post");
-  if (post) return text(post) || "Engaged with a competitor / posted publicly";
-  const funding = find("funding");
-  if (funding) return text(funding) || "Funding / news signal";
+  if (jc) {
+    return "Strategic window: job change under 90 days";
+  }
   const hiring = find("hiring");
   if (hiring) {
-    const lbl = text(hiring);
-    return lbl || "Hiring signal — company building the team";
+    return "Hiring signal (actively hiring)";
   }
+  const icp = find("icp_match");
+  if (icp) {
+    return "Matches your ICP";
+  }
+  const ce = find("competitor_engagement");
+  if (ce) {
+    return "Just engaged with a LinkedIn post";
+  }
+  const pain = find("pain_post");
+  if (pain) return "Pain post — problem we can solve";
+  const post = find("post");
+  if (post) {
+    const lbl = text(post);
+    if (lbl && /pain post/i.test(lbl)) return "Pain post — problem we can solve";
+    if (lbl && /competitor post engagement/i.test(lbl)) {
+      return "Just engaged with a LinkedIn post";
+    }
+    if (lbl && /hiring/i.test(lbl)) {
+      return "Company hiring ICP role — related buyer";
+    }
+    return lbl || "Just engaged with a LinkedIn post";
+  }
+  const funding = find("funding");
+  if (funding) return text(funding) || "Funding / news signal";
   return "Active in your ICP (LinkedIn)";
 }
 
@@ -231,10 +309,10 @@ function signalLabel(signals: unknown): string {
 function sourceChannel(signals: unknown): string {
   const list = asSignalList(signals);
   const kinds = list.map((s) => (s?.kind ?? s?.Kind ?? "").toLowerCase());
-  if (kinds.includes("competitor_engagement")) return "Competitor post";
-  if (kinds.includes("pain_post")) return "Pain keyword";
-  if (kinds.includes("job_change")) return "Job change";
+  if (kinds.includes("job_change")) return "Job change <90d";
   if (kinds.includes("hiring")) return "Hiring";
+  if (kinds.includes("competitor_engagement")) return "LinkedIn post";
+  if (kinds.includes("pain_post")) return "Pain post";
   if (kinds.includes("funding")) return "Funding";
   if (kinds.includes("post")) return "LinkedIn post";
   if (kinds.some((k) => k.includes("intent") || k)) return "Intent signal";
@@ -326,7 +404,18 @@ function buildGtmData(
         competitors: exclusions.competitors ?? [],
         qualificationRules: planContext.qualificationRules,
         schedule: a.status === "paused" ? "Paused" : "Continuous",
-        linkedinAccount: "founder@" + domainOf(profileWebsite, "workspace.local"),
+        // Senders — user onboarding LinkedIn (outreach), not BACKUP discovery cookies.
+        linkedinAccount: "",
+        linkedinConnected: false,
+        googleAccount: "",
+        googleConnected: false,
+        excludeFirstDegree: true,
+        emailFallbackEnabled: false,
+        emailFallbackDays: 7,
+        reviewMode: false,
+        campaignLanguage: "English",
+        campaignGoal: "warm_conversations",
+        messageTone: "professional",
         llmProvider: "Claude (Anthropic)",
       },
     };
@@ -551,11 +640,45 @@ function buildGtmData(
       status = "Draft Ready";
     }
 
+    // Profile photo: column first, then signals[].photo (legacy/warm promote).
+    let photoUrl = (p.photo_url ?? "").trim();
+    if (!photoUrl && Array.isArray(p.signals)) {
+      for (const s of p.signals as { photo?: string }[]) {
+        const ph = (s?.photo ?? "").trim();
+        if (ph.startsWith("http")) {
+          photoUrl = ph;
+          break;
+        }
+      }
+    }
+
+    // Hide fake "pain" / "hiring" leads that only have a profile proof
+    // (people-search flood). Real signals must prove with a LinkedIn post URL.
+    const kinds = asSignalList(p.signals).map((s) => (s?.kind ?? s?.Kind ?? "").toLowerCase());
+    const isPainLike =
+      kinds.includes("pain_post") ||
+      /pain post/i.test(signal) ||
+      /public pain post/i.test(p.reason_discovered || "");
+    const isHiringLike =
+      kinds.includes("hiring") ||
+      /hiring signal/i.test(signal) ||
+      /hiring post/i.test(signal) ||
+      /actively hiring/i.test(p.reason_discovered || "");
+    if (isPainLike || isHiringLike) {
+      const postProof =
+        isPostUrl(proofUrl) ||
+        asSignalList(p.signals).some((s) => isPostUrl((s?.url ?? s?.URL ?? "").trim()));
+      if (!postProof) {
+        return; // skip Contacts row — no openable post proof
+      }
+    }
+
     contacts.push({
       id: p.id,
       name: p.name,
       initials,
       tint: tints[index % tints.length],
+      photoUrl,
       company: companyName,
       role: p.title || p.role || "Decision Maker",
       email,
@@ -698,6 +821,8 @@ export async function processGtmData(): Promise<GtmData> {
 
     const campaignId = ctx.campaignId;
     const businessProfileId = ctx.businessProfileId;
+    const linkedinEmail = (ctx.linkedinEmail ?? "").trim();
+    const linkedinConnected = !!linkedinEmail;
 
     const [
       agentRows,
@@ -730,7 +855,7 @@ export async function processGtmData(): Promise<GtmData> {
         .filter(Boolean),
     };
 
-    return buildGtmData(
+    const data = buildGtmData(
       agentRows,
       companyRows,
       signalRows,
@@ -741,6 +866,17 @@ export async function processGtmData(): Promise<GtmData> {
       profile?.website_url ?? "",
       planContext
     );
+    // Wire user onboarding senders onto every agent (outreach identity).
+    for (const ag of data.agents) {
+      ag.settings.linkedinAccount = linkedinEmail;
+      ag.settings.linkedinConnected = linkedinConnected;
+      // Google = signed-in workspace email when available via linkedin placeholder;
+      // full Google OAuth can replace this later.
+      if (!ag.settings.googleAccount && linkedinEmail.includes("@")) {
+        // leave empty until user connects Google — UI shows Disconnected
+      }
+    }
+    return data;
   } catch (err) {
     console.error(
       "[gtm] failed to load data from PostgreSQL — is DATABASE_URL set and migrated? Run `go run ./cmd/migrate` then `go run ./cmd/dbseed`.",
@@ -776,6 +912,16 @@ export async function getTracerootAgent(): Promise<Agent> {
       qualificationRules: "",
       schedule: "Paused",
       linkedinAccount: "",
+      linkedinConnected: false,
+      googleAccount: "",
+      googleConnected: false,
+      excludeFirstDegree: true,
+      emailFallbackEnabled: false,
+      emailFallbackDays: 7,
+      reviewMode: false,
+      campaignLanguage: "English",
+      campaignGoal: "warm_conversations",
+      messageTone: "professional",
       llmProvider: "Claude (Anthropic)",
     },
   };

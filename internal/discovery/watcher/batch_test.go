@@ -23,8 +23,10 @@ func (s *leadFarmStub) Poll(ctx context.Context, account *voyager.Account, job s
 	return []watcher.Finding{{
 		SignalKind:        signalstore.KindPainPost,
 		PersonName:        "Buyer Person",
-		PersonTitle:       "VP Sales",
+		PersonTitle:       "VP Sales at Acme SaaS",
+		CompanyName:       "Acme SaaS",
 		PersonLinkedInURL: "https://www.linkedin.com/in/buyer-person-" + itoa(int(i)),
+		SourceURL:         "https://www.linkedin.com/feed/update/urn:li:activity:" + itoa(int(i)),
 		TextSnippet:       "We need better sales automation for our team",
 	}}, nil
 }
@@ -88,8 +90,9 @@ func TestDuplicatePromoteDoesNotCountTwice(t *testing.T) {
 	})
 	// Same LinkedIn URL every poll → only 1 unique lead.
 	stub := watcher.StubPoller{Findings: []watcher.Finding{{
-		PersonName: "Same Person", PersonTitle: "VP Sales",
+		PersonName: "Same Person", PersonTitle: "VP Sales at Acme SaaS", CompanyName: "Acme SaaS",
 		PersonLinkedInURL: "https://www.linkedin.com/in/same-person-once",
+		SourceURL:         "https://www.linkedin.com/feed/update/urn:li:activity:99",
 		TextSnippet:       "need sales automation",
 		SignalKind:        signalstore.KindPainPost,
 	}}}
