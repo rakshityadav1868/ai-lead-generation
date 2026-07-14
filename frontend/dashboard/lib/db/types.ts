@@ -107,7 +107,7 @@ export interface PersonRow {
   email: string | null;
   confidence: number | null;
   reason_discovered: string | null;
-  signals: { Kind?: string; Text?: string }[];
+  signals: { Kind?: string; Text?: string; url?: string; why?: string; proof?: string }[];
   is_best_contact: boolean;
   status: string;
   created_at: string;
@@ -116,6 +116,11 @@ export interface PersonRow {
   company_website: string | null;
   company_status: string;
   company_qualification_status: string;
+  /**
+   * Best http(s) proof from linkedin_signals for this person (post permalink preferred).
+   * Backfills older contacts that only stored a keyword as signal url.
+   */
+  proof_source_url?: string | null;
 }
 
 export interface QualificationRow {

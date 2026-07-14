@@ -72,16 +72,16 @@ func TestRegisterJobsAndClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 1 competitor + 1 keyword + hiring + job_change = 4
-	if n != 4 {
-		t.Fatalf("want 4 jobs, got %d", n)
+	// 1 competitor + 1 keyword + hiring + job_change + funding = 5
+	if n != 5 {
+		t.Fatalf("want 5 jobs, got %d", n)
 	}
 	jobs, err := m.ClaimJobs(ctx, 10, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(jobs) != 4 {
-		t.Fatalf("want 4 claimed, got %d", len(jobs))
+	if len(jobs) != 5 {
+		t.Fatalf("want 5 claimed, got %d", len(jobs))
 	}
 	// Immediate reclaim should be empty (staleAfter not elapsed).
 	again, err := m.ClaimJobs(ctx, 10, time.Hour)

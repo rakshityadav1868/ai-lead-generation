@@ -79,8 +79,8 @@ func (p *Pool) RNG() *rand.Rand {
 	return p.rng
 }
 
-// NextAvailable round-robins across accounts that can accept a call now.
-// Returns nil when none are available.
+// NextAvailable round-robins across accounts that can accept a call *right now*
+// (budget + burst + gap). Returns nil when every account is cooling down or dead.
 func (p *Pool) NextAvailable(now time.Time) *Account {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -91,12 +91,57 @@ func (p *Pool) NextAvailable(now time.Time) *Account {
 	for i := 0; i < n; i++ {
 		idx := (p.rr + i) % n
 		a := p.accounts[idx]
-		if a.Available(now) {
-			p.rr = (idx + 1) % n
-			return a
+		if !a.Available(now) {
+			continue
 		}
+		if wait := a.WaitDuration(now, p.rng); wait != 0 {
+			continue // still in inter-call gap or hard-disabled (-1)
+		}
+		p.rr = (idx + 1) % n
+		return a
 	}
 	return nil
+}
+
+// SoonestWait is the minimum time until any account can take a call.
+// 0 = someone is ready now; positive = sleep that long; -1 = no usable account today.
+func (p *Pool) SoonestWait(now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.accounts) == 0 {
+		return -1
+	}
+	anyHope := false
+	var best time.Duration = -1
+	for _, a := range p.accounts {
+		w := a.WaitDuration(now, p.rng)
+		if w < 0 {
+			// disabled / daily exhausted for this account
+			continue
+		}
+		anyHope = true
+		// Also respect burst: Available false with positive WaitDuration is the burst wait.
+		if !a.Available(now) {
+			// WaitDuration already returns burst wait when burst full
+			if w == 0 {
+				// budget ok but Available false shouldn't happen without wait
+				continue
+			}
+		}
+		if w == 0 && a.Available(now) {
+			return 0
+		}
+		if best < 0 || w < best {
+			best = w
+		}
+	}
+	if !anyHope {
+		return -1
+	}
+	if best < 0 {
+		return -1
+	}
+	return best
 }
 
 // PoolFromEnv loads user + backup cookies.

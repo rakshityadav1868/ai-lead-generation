@@ -118,9 +118,12 @@ Work items registered at **launch** (and when ICP/competitors/keywords change):
 Display / feed order (highest first):
 
 1. **Priority 1 — `competitor_engagement`**  
-   People who engaged with competitor company posts. Instant show; no email gate.
+   From the **competitor company link you provide**: load their **posts**, then
+   people who **comment / show interest** on those posts.  
+   **Not** employees of the competitor. Warm leads are promoted to **Contacts**
+   with an explicit signal label.
 2. **Priority 2 — `hiring`, `job_change`, `pain_post`**  
-   ICP-matched hiring/job-change plus public pain-keyword posters.
+   ICP-matched hiring/job-change plus authors of public pain-keyword posts.
 3. **Priority 3 — `funding` / news**  
    From the existing free `news` provider (not LinkedIn Voyager).
 

@@ -86,13 +86,23 @@ export interface Contact {
   linkedin: string;
   linkedinUrl: string;
   confidence: number;
+  /** Human reason this person was found (signal + ICP / comment). */
   why: string;
+  /** Clean signal label for the SIGNAL column. */
   signal: string;
   status: ContactStatus;
   agentId: string;
   foundAt: string;
   createdAt: string;
+  /** Short source channel label (e.g. "Competitor post engagement"). */
   source: string;
+  /**
+   * Clickable LinkedIn proof link — post they commented on, or their profile
+   * when found via people/title search. Never a bare keyword.
+   */
+  proofUrl: string;
+  /** "post" | "profile" | "link" — drives the Proof button label. */
+  proofKind: string;
 }
 
 export interface Draft {

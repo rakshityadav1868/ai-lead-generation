@@ -14,7 +14,26 @@ export const PeopleRepository = {
         c.name                 as company_name,
         c.website              as company_website,
         c.status               as company_status,
-        c.qualification_status as company_qualification_status
+        c.qualification_status as company_qualification_status,
+        (
+          select ls.source_url
+          from linkedin_signals ls
+          where ls.campaign_id = p.campaign_id
+            and p.linkedin_url is not null
+            and p.linkedin_url <> ''
+            and ls.person_linkedin_url = p.linkedin_url
+            and ls.source_url ~* '^https?://'
+          order by
+            case
+              when ls.source_url ilike '%/feed/update/%' then 0
+              when ls.source_url ilike '%activity:%' then 0
+              when ls.source_url ilike '%/posts/%' then 1
+              when ls.source_url ilike '%/in/%' then 2
+              else 3
+            end,
+            ls.observed_at desc nulls last
+          limit 1
+        ) as proof_source_url
       from people p
       join companies c on c.id = p.company_id
       where (${campaignId ?? null}::uuid is null or p.campaign_id = ${campaignId ?? null}::uuid)

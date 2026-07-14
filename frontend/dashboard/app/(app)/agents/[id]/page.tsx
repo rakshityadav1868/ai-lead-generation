@@ -5,10 +5,8 @@ import {
   getAgentContacts,
   getAgentDrafts,
   getAgentActivities,
-  getAgentIntentSignals,
 } from "@/lib/api/agents";
 import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
-import { IntentSignalFeed } from "@/components/agent/IntentSignalFeed";
 
 // Agent IDs live in the database, so this page must render on demand — a
 // build-time static params list would go stale as campaigns are created.
@@ -27,16 +25,11 @@ export default async function AgentPage({
   const contacts = await getAgentContacts(id);
   const drafts = await getAgentDrafts(id);
   const activities = await getAgentActivities(id);
-  let signals: Awaited<ReturnType<typeof getAgentIntentSignals>> = [];
-  try {
-    signals = await getAgentIntentSignals(id);
-  } catch {
-    signals = [];
-  }
 
+  // Live intent-signal flood removed — user only wants Contacts (unique people).
+  // Raw signals stay in linkedin_signals for backend/audit; UI shows Contacts tab.
   return (
     <div className="space-y-6">
-      <IntentSignalFeed agentId={id} initial={signals} />
       <AgentWorkspace
         agent={agent}
         initialCompanies={companies}

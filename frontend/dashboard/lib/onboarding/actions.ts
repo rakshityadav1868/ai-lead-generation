@@ -641,17 +641,16 @@ export async function registerWatcherJobs(): Promise<{ count: number; error?: st
       )`;
     count++;
   }
-  for (const kind of ["hiring", "job_change"] as const) {
-    await sql`
-      insert into watcher_jobs (campaign_id, job_kind, status, payload)
-      values (
-        ${ctx.campaignId},
-        ${kind},
-        'pending',
-        ${JSON.stringify({ icp_titles: titles })}
-      )`;
-    count++;
-  }
+  // Hiring only — job_change disabled (was dumping non-ICP feed people into Contacts).
+  await sql`
+    insert into watcher_jobs (campaign_id, job_kind, status, payload)
+    values (
+      ${ctx.campaignId},
+      'hiring',
+      'pending',
+      ${JSON.stringify({ icp_titles: titles })}
+    )`;
+  count++;
   return { count };
 }
 

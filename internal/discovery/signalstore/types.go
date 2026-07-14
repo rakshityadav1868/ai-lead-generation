@@ -23,6 +23,7 @@ const (
 	JobPainKeywords    = "pain_keywords"
 	JobHiring          = "hiring"
 	JobJobChange       = "job_change"
+	JobFunding         = "funding"
 )
 
 // Job statuses.
