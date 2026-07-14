@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/Sidebar";
 import { AgentStatusWidget } from "@/components/AgentStatusWidget";
+import { LeadSearchBanner } from "@/components/LeadSearchBanner";
+import { getActiveLeadSearch } from "@/lib/api/agents";
 import { getSidebarPulse } from "@/lib/api/dashboard";
 import { getConversations } from "@/lib/api/inbox";
 import { getSessionUser } from "@/lib/auth/user";
@@ -41,11 +43,15 @@ export default async function AppLayout({
   // discovery job — company finding → people finding → qualification → persist —
   // finishes, at which point the lookup returns null and it disappears.
   const activeDiscoveryJob = await getActiveDiscoveryJob();
+  // Continuous intent lead search (voyagerwatcher -batch every ~14h): small
+  // top toast while the batch is running; disappears when the batch finishes.
+  const leadSearch = await getActiveLeadSearch();
 
   return (
     <>
       <Sidebar pulse={pulse} unreadCount={unreadCount} user={user} />
       {activeDiscoveryJob && <AgentStatusWidget jobId={activeDiscoveryJob.id} />}
+      <LeadSearchBanner initial={leadSearch} />
       <main className="min-h-screen px-4 pt-20 pb-16 sm:px-6 lg:ml-60 lg:px-10 lg:pt-10">
         <div className="mx-auto w-full max-w-6xl">{children}</div>
       </main>

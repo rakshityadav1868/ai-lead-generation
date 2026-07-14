@@ -9,10 +9,16 @@ import (
 	"time"
 )
 
-// Pool is the multi-account Voyager rotation (1 user + env backups).
+// Pool is the multi-account Voyager set.
+// Production model: one LinkedIn session per end-user (campaign-bound).
+// Optional env BACKUP cookies are only for ops escape hatches.
 type Pool struct {
 	mu       sync.Mutex
 	accounts []*Account
+	// campaignID → account (isolation: job only runs on owner cookie)
+	byCampaign map[string]*Account
+	// li_at → account (dedupe: two campaigns, same user → same budget)
+	byCookie map[string]*Account
 	rr       int
 	rng      *rand.Rand
 	limits   AccountLimits
@@ -38,8 +44,10 @@ func WithRNG(r *rand.Rand) PoolOption {
 // NewPool builds an empty pool.
 func NewPool(opts ...PoolOption) *Pool {
 	p := &Pool{
-		limits: DefaultAccountLimits(),
-		rng:    rand.New(rand.NewSource(time.Now().UnixNano())),
+		limits:     DefaultAccountLimits(),
+		rng:        rand.New(rand.NewSource(time.Now().UnixNano())),
+		byCampaign: make(map[string]*Account),
+		byCookie:   make(map[string]*Account),
 	}
 	for _, o := range opts {
 		o(p)
@@ -47,15 +55,64 @@ func NewPool(opts ...PoolOption) *Pool {
 	return p
 }
 
-// Add registers an account (skips empty li_at).
-func (p *Pool) Add(id, liAt string) {
+// Add registers an account (skips empty li_at). Returns the account (existing if cookie already present).
+func (p *Pool) Add(id, liAt string) *Account {
 	liAt = strings.TrimSpace(liAt)
 	if liAt == "" {
-		return
+		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.accounts = append(p.accounts, NewAccount(id, liAt, p.limits))
+	if existing, ok := p.byCookie[liAt]; ok {
+		return existing
+	}
+	a := NewAccount(id, liAt, p.limits)
+	p.accounts = append(p.accounts, a)
+	p.byCookie[liAt] = a
+	return a
+}
+
+// BindCampaign ties a campaign to a cookie so watcher jobs only use that user's session.
+// Same li_at shared across campaigns reuses one Account (shared daily budget).
+func (p *Pool) BindCampaign(campaignID, accountID, liAt string) *Account {
+	campaignID = strings.TrimSpace(campaignID)
+	a := p.Add(accountID, liAt)
+	if a == nil || campaignID == "" {
+		return a
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.byCampaign[campaignID] = a
+	return a
+}
+
+// HasCampaignBindings is true when at least one campaign→cookie mapping exists.
+func (p *Pool) HasCampaignBindings() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.byCampaign) > 0
+}
+
+// ForCampaign returns the account bound to campaignID (may be cooling / exhausted).
+func (p *Pool) ForCampaign(campaignID string) *Account {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.byCampaign[strings.TrimSpace(campaignID)]
+}
+
+// ForCampaignReady returns the campaign's account only if it can take a call right now.
+func (p *Pool) ForCampaignReady(campaignID string, now time.Time) *Account {
+	a := p.ForCampaign(campaignID)
+	if a == nil {
+		return nil
+	}
+	if !a.Available(now) {
+		return nil
+	}
+	if wait := a.WaitDuration(now, p.rng); wait != 0 {
+		return nil
+	}
+	return a
 }
 
 // Len returns configured account count.
@@ -81,6 +138,7 @@ func (p *Pool) RNG() *rand.Rand {
 
 // NextAvailable round-robins across accounts that can accept a call *right now*
 // (budget + burst + gap). Returns nil when every account is cooling down or dead.
+// Prefer ForCampaignReady in production multi-tenant mode.
 func (p *Pool) NextAvailable(now time.Time) *Account {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -144,14 +202,8 @@ func (p *Pool) SoonestWait(now time.Time) time.Duration {
 	return best
 }
 
-// PoolFromEnv loads the **heavy-work** account pool (BACKUP cookies only).
-// User/onboarding li_at is intentionally NOT loaded here — that cookie is for
-// outreach/invites (see server invite_job). userLiAt is ignored unless
-// VOYAGER_INCLUDE_USER_COOKIE=1 (escape hatch).
-//
-// Backups (de-duped by cookie value):
-//   - LINKEDIN_BACKUP_LI_AT_1..3
-// SYSTEM_* is not loaded (avoid thrashing owner system cookies).
+// PoolFromEnv loads optional BACKUP cookies (ops escape hatch only).
+// Prefer BindCampaign with onboarding li_at for production multi-tenant discovery.
 func PoolFromEnv(userLiAt string, opts ...PoolOption) *Pool {
 	p := NewPool(opts...)
 	seen := map[string]struct{}{}

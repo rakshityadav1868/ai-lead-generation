@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Linkedin, Search, Plus, MoreHorizontal, ExternalLink } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Linkedin, Search, Plus, MoreHorizontal, ExternalLink, Radio } from "lucide-react";
 import { contacts, type Contact, type Agent } from "@/lib/data";
 import { Avatar } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -46,6 +46,47 @@ function fmtDate(iso: string): string {
   }
 }
 
+/**
+ * Renders signal/why copy and turns "LinkedIn post" into a clickable link to
+ * the actual post (proofUrl) when we have one.
+ */
+function TextWithPostLink({
+  text,
+  proofUrl,
+  className,
+}: {
+  text: string;
+  proofUrl?: string;
+  className?: string;
+}) {
+  const url = (proofUrl || "").trim();
+  if (!url || !/linkedin\s+post/i.test(text)) {
+    return <span className={className}>{text}</span>;
+  }
+  // Split on "LinkedIn post" (any casing) and wrap matches as anchors.
+  const parts = text.split(/(LinkedIn\s+post)/i);
+  return (
+    <span className={className}>
+      {parts.map((part, i) =>
+        /^LinkedIn\s+post$/i.test(part) ? (
+          <a
+            key={i}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-[#0A66C2] underline decoration-[#0A66C2]/40 underline-offset-2 hover:decoration-[#0A66C2]"
+            title={url}
+          >
+            {part}
+          </a>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </span>
+  );
+}
+
 // ── Filter tabs ─────────────────────────────────────────────────────────────
 const FILTERS = ["All contacts", "Qualified", "Contacted", "Replied", "Meeting Booked"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -61,14 +102,50 @@ const filterToStatus: Record<Filter, string | null> = {
 export function ContactsView({
   initialContacts,
   initialAgents,
+  listening = false,
+  latestNewId,
 }: {
   initialContacts?: Contact[];
   initialAgents?: Agent[];
+  /** Agent is actively listening — empty state is calm, not "stuck". */
+  listening?: boolean;
+  /** Most recently arrived contact id — highlights 1-by-1 stream. */
+  latestNewId?: string | null;
 }) {
   const [filter, setFilter] = useState<Filter>("All contacts");
   const [search, setSearch] = useState("");
+  const [flashIds, setFlashIds] = useState<Set<string>>(new Set());
+  const seenRef = useRef<Set<string>>(new Set());
 
   const all = initialContacts ?? contacts;
+
+  // Mark newly arrived rows for a soft highlight (1, then 1, then 1).
+  useEffect(() => {
+    const nextFlash = new Set<string>();
+    for (const c of all) {
+      if (!seenRef.current.has(c.id)) {
+        if (seenRef.current.size > 0) {
+          nextFlash.add(c.id);
+        }
+        seenRef.current.add(c.id);
+      }
+    }
+    if (latestNewId) nextFlash.add(latestNewId);
+    if (nextFlash.size === 0) return;
+    setFlashIds((prev) => {
+      const merged = new Set(prev);
+      nextFlash.forEach((id) => merged.add(id));
+      return merged;
+    });
+    const t = setTimeout(() => {
+      setFlashIds((prev) => {
+        const copy = new Set(prev);
+        nextFlash.forEach((id) => copy.delete(id));
+        return copy;
+      });
+    }, 2400);
+    return () => clearTimeout(t);
+  }, [all, latestNewId]);
 
   const list = all.filter((c) => {
     const statusOk = !filterToStatus[filter] || c.status === filterToStatus[filter];
@@ -84,6 +161,23 @@ export function ContactsView({
 
   return (
     <div className="space-y-4">
+      {listening && (
+        <div
+          className="flex items-start gap-2.5 rounded-2xl border border-leaf-200/80 bg-leaf-50/80 px-3.5 py-2.5"
+          role="status"
+        >
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-leaf-600 shadow-sm">
+            <Radio className="size-3.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-ink">Active · watching for intent</p>
+            <p className="mt-0.5 text-[12px] leading-snug text-mist">
+              New matches show up here one by one — no long wait screen. Safe pacing protects your LinkedIn session.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* ── Top bar ── */}
       <div className="flex flex-wrap items-center gap-3">
         {/* Search */}
@@ -126,8 +220,17 @@ export function ContactsView({
 
       {/* ── Table ── */}
       {list.length === 0 ? (
-        <div className="flex min-h-40 items-center justify-center rounded-2xl border border-dashed border-ink/10 p-6">
-          <p className="text-[13px] text-mist">No contacts found.</p>
+        <div className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-ink/10 p-6 text-center">
+          {listening ? (
+            <>
+              <p className="text-[13px] font-medium text-ink">Listening for the first match</p>
+              <p className="max-w-sm text-[12px] leading-relaxed text-mist">
+                Your agent is active. Profiles appear here as soon as we spot intent — one at a time.
+              </p>
+            </>
+          ) : (
+            <p className="text-[13px] text-mist">No contacts found.</p>
+          )}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-ink/8 bg-white">
@@ -148,7 +251,7 @@ export function ContactsView({
             </thead>
             <tbody className="divide-y divide-ink/6">
               {list.map((c) => (
-                <ContactRow key={c.id} contact={c} />
+                <ContactRow key={c.id} contact={c} isNew={flashIds.has(c.id)} />
               ))}
             </tbody>
           </table>
@@ -159,16 +262,26 @@ export function ContactsView({
 }
 
 // ── Row component ────────────────────────────────────────────────────────────
-function ContactRow({ contact: c }: { contact: Contact }) {
+function ContactRow({ contact: c, isNew }: { contact: Contact; isNew?: boolean }) {
   const [rejected, setRejected] = useState(false);
   if (rejected) return null;
 
   return (
-    <tr className="group hover:bg-paper/60 transition-colors">
+    <tr
+      className={cn(
+        "group transition-colors",
+        isNew ? "bg-leaf-50/90 animate-[contactIn_0.45s_ease-out]" : "hover:bg-paper/60",
+      )}
+    >
       {/* CONTACT */}
       <td className="px-4 py-3 pl-5">
         <div className="flex items-center gap-3 min-w-[180px] max-w-[220px]">
-          <Avatar initials={c.initials} tint={c.tint} className="size-9 shrink-0" />
+          <Avatar
+            initials={c.initials}
+            tint={c.tint}
+            photoUrl={c.photoUrl}
+            className="size-9 shrink-0"
+          />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <p className="truncate font-semibold text-ink leading-tight">{c.name}</p>
@@ -193,19 +306,38 @@ function ContactRow({ contact: c }: { contact: Contact }) {
         </div>
       </td>
 
-      {/* SIGNAL / WHY */}
-      <td className="px-4 py-3 max-w-[260px]">
-        <p className="text-[12px] font-medium text-ink leading-snug line-clamp-2">
-          {c.signal || "Intent signal"}
+      {/* SIGNAL / WHY — "LinkedIn post" is a live link to the post when proofUrl exists */}
+      <td className="px-4 py-3 max-w-[280px]">
+        <p className="text-[12px] font-medium text-ink leading-snug line-clamp-3">
+          <TextWithPostLink
+            text={c.signal || "Intent signal"}
+            proofUrl={c.proofUrl}
+          />
         </p>
         {c.why && c.why !== c.signal ? (
           <p className="mt-0.5 text-[11px] text-ink-soft leading-snug line-clamp-2" title={c.why}>
-            {c.why}
+            <TextWithPostLink text={c.why} proofUrl={c.proofUrl} />
           </p>
+        ) : null}
+        {/* Fallback chip if signal text has no "LinkedIn post" phrase but we still have a post URL */}
+        {c.proofUrl &&
+        c.proofKind === "post" &&
+        !/linkedin\s+post/i.test(c.signal || "") &&
+        !/linkedin\s+post/i.test(c.why || "") ? (
+          <a
+            href={c.proofUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#0A66C2] hover:underline"
+            title={c.proofUrl}
+          >
+            <ExternalLink className="size-3" />
+            LinkedIn post
+          </a>
         ) : null}
       </td>
 
-      {/* PROOF — clickable LinkedIn post / profile link */}
+      {/* PROOF — same post link as backup button */}
       <td className="px-4 py-3">
         {c.proofUrl ? (
           <a

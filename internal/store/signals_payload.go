@@ -11,6 +11,7 @@ type jobPayload struct {
 	ICPSeniorities []string `json:"icp_seniorities,omitempty"`
 	ICPIndustries  []string `json:"icp_industries,omitempty"`
 	ICPSizes       []string `json:"icp_sizes,omitempty"`
+	ICPLocations   []string `json:"icp_locations,omitempty"`
 }
 
 // payloadJSON returns a JSON *object* as bytes for jsonb columns.
@@ -22,6 +23,7 @@ func payloadJSON(j signalstore.WatcherJob) []byte {
 		ICPSeniorities: j.ICPSeniorities,
 		ICPIndustries:  j.ICPIndustries,
 		ICPSizes:       j.ICPSizes,
+		ICPLocations:   j.ICPLocations,
 	})
 	if err != nil || len(b) == 0 {
 		return []byte("{}")
@@ -42,6 +44,7 @@ func applyPayload(j *signalstore.WatcherJob, raw []byte) {
 	j.ICPSeniorities = p.ICPSeniorities
 	j.ICPIndustries = p.ICPIndustries
 	j.ICPSizes = p.ICPSizes
+	j.ICPLocations = p.ICPLocations
 }
 
 // unwrapJSONObject fixes accidental double-encoding where the jsonb column

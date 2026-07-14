@@ -108,13 +108,14 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 		isNew = !existed
 	}
 
-	// Stub company — prefer company on the finding; else "Prospect".
+	// Real employer only — never invent "Warm lead" stubs for self-employed people.
 	coName := strings.TrimSpace(sig.CompanyName)
-	if coName == "" {
-		coName = extractEmployerFromTitle(sig.PersonTitle)
+	if coName == "" || signalstore.IsFakeEmployer(coName) {
+		coName = signalstore.ResolveEmployer(sig.PersonTitle, sig.CompanyName)
 	}
-	if coName == "" {
-		coName = "Warm lead"
+	if coName == "" || signalstore.IsFakeEmployer(coName) {
+		// Final gate: do not write contacts without a real company.
+		return "", false, nil
 	}
 	nodeID := "warm_" + personKey
 	var companyID string
@@ -151,6 +152,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 	}
 
 	// signals jsonb: UI reads kind/label/url/why — url is always the clickable proof.
+	photo := strings.TrimSpace(sig.PhotoURL)
 	entry := map[string]string{
 		"kind":  sig.SignalKind,
 		"label": signalLabel,
@@ -160,6 +162,9 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 	}
 	if snip != "" {
 		entry["snippet"] = truncateRunes(snip, 160)
+	}
+	if photo != "" {
+		entry["photo"] = photo
 	}
 	sigPayload := []map[string]string{
 		// Mapped kind for older UI helpers (job_change / post / hiring / funding).
@@ -172,23 +177,30 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 		},
 		entry,
 	}
+	if photo != "" {
+		sigPayload[0]["photo"] = photo
+	}
 	sigJSON, _ := json.Marshal(sigPayload)
 
 	err = s.pool.QueryRow(ctx, `
 		insert into people (
 			campaign_id, company_id, person_key, name, title, headline,
-			linkedin_url, confidence, confidence_reasons, reason_discovered,
+			linkedin_url, photo_url, confidence, confidence_reasons, reason_discovered,
 			is_best_contact, status, sources, signals
 		) values (
 			$1, $2, $3, $4, $5, $6,
-			$7, $8, $9, $10,
-			true, 'qualified', $11, $12::jsonb
+			$7, $8, $9, $10, $11,
+			true, 'qualified', $12, $13::jsonb
 		)
 		on conflict (company_id, person_key) do update set
 			name              = excluded.name,
 			title             = excluded.title,
 			headline          = excluded.headline,
 			linkedin_url      = excluded.linkedin_url,
+			photo_url         = case
+				when excluded.photo_url <> '' then excluded.photo_url
+				else people.photo_url
+			end,
 			confidence        = excluded.confidence,
 			reason_discovered = excluded.reason_discovered,
 			is_best_contact   = true,
@@ -197,7 +209,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 			signals           = excluded.signals
 		returning id`,
 		sig.CampaignID, companyID, personKey, name, sig.PersonTitle, sig.PersonTitle,
-		li, 85, []string{why}, reason,
+		li, photo, WarmLeadConfidence(sig.SignalKind), []string{why}, reason,
 		[]string{"voyager", "intent_signal", sig.SignalKind}, string(sigJSON),
 	).Scan(&personID)
 	if err != nil {
@@ -228,6 +240,8 @@ func mapPeopleSignalKind(kind string) string {
 		return "job_change"
 	case signalstore.KindFunding:
 		return "funding"
+	case signalstore.KindICPMatch:
+		return "icp_match"
 	default:
 		return kind
 	}
@@ -273,7 +287,48 @@ func proofLinkKind(proofURL, signalKind string) string {
 }
 
 // whyFound is a short human reason for the Contacts "Why" column (no raw URL).
+// Competitor engagers: only the short "Just engaged…" line — post URL is proof.
+// Job-change: strategic window + ICP title.
 func whyFound(kind, snippet, title string) string {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	if k == signalstore.KindCompetitorEngagement {
+		return signalstore.SignalLabel(signalstore.KindCompetitorEngagement)
+	}
+	if k == signalstore.KindJobChange {
+		base := signalstore.SignalLabel(signalstore.KindJobChange)
+		if t := strings.TrimSpace(title); t != "" {
+			return base + " · ICP title: " + truncateRunes(t, 70)
+		}
+		return base
+	}
+	if k == signalstore.KindICPMatch {
+		base := signalstore.SignalLabel(signalstore.KindICPMatch)
+		if snip := strings.TrimSpace(snippet); snip != "" && !strings.EqualFold(snip, strings.TrimSpace(title)) {
+			return base + " — " + truncateRunes(snip, 100)
+		}
+		if t := strings.TrimSpace(title); t != "" {
+			return base + " · " + truncateRunes(t, 70)
+		}
+		return base
+	}
+	if k == signalstore.KindHiring {
+		base := signalstore.SignalLabel(signalstore.KindHiring)
+		if snip := strings.TrimSpace(snippet); snip != "" && !strings.EqualFold(snip, strings.TrimSpace(title)) {
+			return base + " — " + truncateRunes(snip, 90)
+		}
+		if t := strings.TrimSpace(title); t != "" {
+			return base + " · ICP title: " + truncateRunes(t, 70)
+		}
+		return base
+	}
+	if k == signalstore.KindPainPost {
+		// Short why: they posted a problem we can solve (post URL is proof).
+		base := signalstore.SignalLabel(signalstore.KindPainPost)
+		if snip := strings.TrimSpace(snippet); snip != "" && !strings.EqualFold(snip, strings.TrimSpace(title)) {
+			return base + " — " + truncateRunes(snip, 90)
+		}
+		return base
+	}
 	base := signalstore.SignalLabel(kind)
 	snip := strings.TrimSpace(snippet)
 	// Drop useless snippets that just echo the job title.
@@ -284,6 +339,27 @@ func whyFound(kind, snippet, title string) string {
 		return base + " · title matches ICP (" + truncateRunes(t, 60) + ")"
 	}
 	return base
+}
+
+// WarmLeadConfidence scores contacts by signal kind (UI fire score uses this).
+// Job-change under 90d is highest intent for ICP buyers.
+func WarmLeadConfidence(kind string) int {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case signalstore.KindJobChange:
+		return 95
+	case signalstore.KindHiring:
+		return 88
+	case signalstore.KindCompetitorEngagement:
+		return 82
+	case signalstore.KindPainPost:
+		return 80
+	case signalstore.KindFunding:
+		return 84
+	case signalstore.KindICPMatch:
+		return 86 // strong fit, not a timed trigger
+	default:
+		return 85
+	}
 }
 
 func extractEmployerFromTitle(title string) string {

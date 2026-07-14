@@ -54,7 +54,7 @@ func TestCompetitorPollUsesCommentsNotEmployees(t *testing.T) {
 		return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("no")), Header: make(http.Header), Request: r}, nil
 	})
 
-	acct := voyager.NewAccount("t", "cookie", voyager.DefaultAccountLimits())
+	acct := voyager.NewAccount("t", "cookie", voyager.FastTestLimits())
 	p := watcher.VoyagerPoller{Transport: transport}
 	findings, err := p.Poll(context.Background(), acct, signalstore.WatcherJob{
 		ID:        "j1",

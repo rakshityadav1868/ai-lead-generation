@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -85,6 +86,10 @@ func (c *HTTPClient) EnsureSession(ctx context.Context) error {
 
 	csrf := ""
 	for _, path := range []string{"/feed/", "/", "/voyager/api/me"} {
+		// Bootstrap hits also count toward daily budget + inter-call gap.
+		if err := c.account.Pace(ctx, rand.New(rand.NewSource(time.Now().UnixNano()))); err != nil {
+			return err
+		}
 		u := c.base + path
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
@@ -100,6 +105,10 @@ func (c *HTTPClient) EnsureSession(ctx context.Context) error {
 		}
 
 		resp, err := boot.Do(req)
+		// Count the attempt whether or not we got a CSRF (prevents bootstrap thrash).
+		if !c.account.IsHardStopped(time.Now()) {
+			c.account.RecordSuccess(time.Now())
+		}
 		if err != nil {
 			continue
 		}
@@ -179,9 +188,17 @@ func (c *HTTPClient) plantJSESSIONID(csrf string) {
 }
 
 // GetJSON performs an authenticated GET and returns status, location, body.
+// Every call paces on the account (inter-GET gap + daily HTTP budget) so multi-request
+// jobs cannot burst faster than a human session.
 func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, location string, body []byte, err error) {
+	// Bootstrap (if needed) paces/counts its own hits; then we pace again for this API GET.
 	if err := c.EnsureSession(ctx); err != nil {
 		return 0, "", nil, err
+	}
+	if c.account != nil {
+		if err := c.account.Pace(ctx, rand.New(rand.NewSource(time.Now().UnixNano()))); err != nil {
+			return 0, "", nil, err
+		}
 	}
 	u := path
 	if strings.HasPrefix(path, "/") {
@@ -195,6 +212,10 @@ func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, loca
 
 	resp, err := c.http.Do(req)
 	if err != nil {
+		// Network error still burns a slot so we do not tight-loop.
+		if c.account != nil && !c.account.IsHardStopped(time.Now()) {
+			c.account.RecordSuccess(time.Now())
+		}
 		return 0, "", nil, err
 	}
 	defer resp.Body.Close()
@@ -215,6 +236,10 @@ func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, loca
 	if ClassifyHTTPError(resp.StatusCode, loc, string(body)) {
 		c.account.HardStop(time.Now())
 		return resp.StatusCode, loc, body, fmt.Errorf("voyager: hard-stop status=%d loc=%s", resp.StatusCode, loc)
+	}
+	// Successful or soft-failed HTTP (non hard-stop) consumes one daily GET.
+	if c.account != nil && !c.account.IsHardStopped(time.Now()) {
+		c.account.RecordSuccess(time.Now())
 	}
 	if resp.StatusCode == 302 || resp.StatusCode == 303 || resp.StatusCode == 307 {
 		// Likely expired session — clear CSRF so next call re-bootstraps.
@@ -302,19 +327,24 @@ func SearchPostsPath(keyword string) string {
 
 // SearchPeoplePath is a people type search (use sparingly — one page only).
 func SearchPeoplePath(keyword string) string {
-	return SearchPeoplePathPaged(keyword, "", 0, 5)
+	return SearchPeoplePathPaged(keyword, "", 0, 5, nil)
 }
 
 // SearchPeoplePathWithFilter adds optional queryParameters filters, e.g.
 // recentlyChangedJobs:List(true) or activelyHiring:List(true).
 // count is capped at 5 to stay non-aggressive.
 func SearchPeoplePathWithFilter(keyword, extraFilter string) string {
-	return SearchPeoplePathPaged(keyword, extraFilter, 0, 5)
+	return SearchPeoplePathPaged(keyword, extraFilter, 0, 5, nil)
 }
 
 // SearchPeoplePathPaged is people search with start offset for variety across jobs
 // (same keyword at start=0 always returns the same top profiles).
-func SearchPeoplePathPaged(keyword, extraFilter string, start, count int) string {
+//
+// geoIDs are LinkedIn geoUrn numeric IDs (e.g. 103644278 = United States).
+// When set, they are applied as geoUrn:List(...) and origin switches to
+// FACETED_SEARCH so results are NOT the cookie account's local "suggestions"
+// (GLOBAL_SEARCH_HEADER personalizes heavily to the login region).
+func SearchPeoplePathPaged(keyword, extraFilter string, start, count int, geoIDs []string) string {
 	kw := strings.TrimSpace(keyword)
 	if kw == "" {
 		kw = "VP Sales"
@@ -335,10 +365,49 @@ func SearchPeoplePathPaged(keyword, extraFilter string, start, count int) string
 	if ef := strings.TrimSpace(extraFilter); ef != "" {
 		filters = filters + "," + ef
 	}
+	// Geo is mandatory for non-local ICP: without it LinkedIn returns people
+	// near the cookie account (India backups → Jaipur "VP Sales" spam).
+	if geo := formatGeoUrnList(geoIDs); geo != "" {
+		filters = filters + "," + geo
+	}
+	origin := "GLOBAL_SEARCH_HEADER"
+	if len(geoIDs) > 0 || strings.TrimSpace(extraFilter) != "" {
+		// Faceted search respects filters; header search injects local recommendations.
+		origin = "FACETED_SEARCH"
+	}
 	return fmt.Sprintf(
-		"/voyager/api/search/dash/clusters?decorationId=com.linkedin.voyager.dash.deco.search.SearchClusterCollection-165&origin=GLOBAL_SEARCH_HEADER&q=all&query=(keywords:%s,flagshipSearchIntent:SEARCH_SRP,queryParameters:(%s),includeFiltersInResponse:false)&count=%d&start=%d",
-		enc, filters, count, start,
+		"/voyager/api/search/dash/clusters?decorationId=com.linkedin.voyager.dash.deco.search.SearchClusterCollection-165&origin=%s&q=all&query=(keywords:%s,flagshipSearchIntent:SEARCH_SRP,queryParameters:(%s),includeFiltersInResponse:false)&count=%d&start=%d",
+		origin, enc, filters, count, start,
 	)
+}
+
+// formatGeoUrnList builds geoUrn:List(id1,id2,…) for queryParameters.
+func formatGeoUrnList(geoIDs []string) string {
+	var ids []string
+	seen := map[string]struct{}{}
+	for _, id := range geoIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		// Accept bare numeric or full urn:li:geo:ID
+		if strings.HasPrefix(id, "urn:li:geo:") {
+			id = strings.TrimPrefix(id, "urn:li:geo:")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	// Cap geos so the query string stays small.
+	if len(ids) > 6 {
+		ids = ids[:6]
+	}
+	return "geoUrn:List(" + strings.Join(ids, ",") + ")"
 }
 
 // JobSearchPath is a hiring signal path (best-effort).

@@ -76,7 +76,7 @@ func TestRegisterJobsAndClaim(t *testing.T) {
 	if n != 5 {
 		t.Fatalf("want 5 jobs, got %d", n)
 	}
-	jobs, err := m.ClaimJobs(ctx, 10, time.Minute)
+	jobs, err := m.ClaimJobs(ctx, 10, time.Minute, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestRegisterJobsAndClaim(t *testing.T) {
 		t.Fatalf("want 5 claimed, got %d", len(jobs))
 	}
 	// Immediate reclaim should be empty (staleAfter not elapsed).
-	again, err := m.ClaimJobs(ctx, 10, time.Hour)
+	again, err := m.ClaimJobs(ctx, 10, time.Hour, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,13 +123,15 @@ func TestMatchICP(t *testing.T) {
 
 func TestPriorityOrder(t *testing.T) {
 	now := time.Now()
+	// Job change highest, then hiring, competitor, funding.
 	in := []signalstore.Signal{
 		{SignalKind: signalstore.KindFunding, PersonName: "F", ObservedAt: now},
 		{SignalKind: signalstore.KindHiring, PersonName: "H", ObservedAt: now},
 		{SignalKind: signalstore.KindCompetitorEngagement, PersonName: "C", ObservedAt: now},
+		{SignalKind: signalstore.KindJobChange, PersonName: "J", ObservedAt: now},
 	}
 	out := signalstore.SortSignalsByPriority(in)
-	if out[0].PersonName != "C" || out[1].PersonName != "H" || out[2].PersonName != "F" {
-		t.Fatalf("bad order: %v %v %v", out[0].PersonName, out[1].PersonName, out[2].PersonName)
+	if out[0].PersonName != "J" || out[1].PersonName != "H" || out[2].PersonName != "C" || out[3].PersonName != "F" {
+		t.Fatalf("bad order: %v %v %v %v", out[0].PersonName, out[1].PersonName, out[2].PersonName, out[3].PersonName)
 	}
 }

@@ -8,7 +8,9 @@ export const PeopleRepository = {
     return sql<PersonRow[]>`
       select
         p.id, p.campaign_id, p.company_id, p.name, p.title, p.role,
-        p.linkedin_url, p.email, p.confidence, p.reason_discovered,
+        p.linkedin_url,
+        coalesce(nullif(p.photo_url, ''), '') as photo_url,
+        p.email, p.confidence, p.reason_discovered,
         coalesce(p.signals, '[]'::jsonb) as signals,
         p.is_best_contact, p.status, p.created_at,
         c.name                 as company_name,

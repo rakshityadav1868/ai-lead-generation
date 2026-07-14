@@ -1,6 +1,7 @@
 package voyager_test
 
 import (
+	"context"
 	"math/rand"
 	"testing"
 	"time"
@@ -106,6 +107,49 @@ func TestHardStopOn429(t *testing.T) {
 	}
 	if a.RemainingBudget(now) != 0 {
 		t.Fatalf("budget should be zeroed, got %d", a.RemainingBudget(now))
+	}
+}
+
+func TestPaceBlocksUntilGap(t *testing.T) {
+	limits := voyager.AccountLimits{
+		DailyReads:  10,
+		MinGap:      40 * time.Millisecond,
+		MaxGap:      40 * time.Millisecond,
+		BurstWindow: time.Hour,
+		BurstCap:    50,
+	}
+	a := voyager.NewAccount("t", "c", limits)
+	ctx := context.Background()
+	if err := a.Pace(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	a.RecordSuccess(time.Now())
+	start := time.Now()
+	if err := a.Pace(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) < 30*time.Millisecond {
+		t.Fatalf("Pace returned too early: %v", time.Since(start))
+	}
+}
+
+func TestBindCampaignIsolation(t *testing.T) {
+	p := voyager.NewPool(voyager.WithPoolLimits(voyager.FastTestLimits()))
+	a1 := p.BindCampaign("camp-a", "user_a", "cookie-a")
+	a2 := p.BindCampaign("camp-b", "user_b", "cookie-b")
+	if a1 == nil || a2 == nil {
+		t.Fatal("expected accounts")
+	}
+	if p.ForCampaign("camp-a") != a1 || p.ForCampaign("camp-b") != a2 {
+		t.Fatal("campaign binding mismatch")
+	}
+	// Same cookie shared budget
+	a3 := p.BindCampaign("camp-c", "user_a", "cookie-a")
+	if a3 != a1 {
+		t.Fatal("same li_at must reuse Account")
+	}
+	if p.Len() != 2 {
+		t.Fatalf("want 2 unique cookies, got %d", p.Len())
 	}
 }
 

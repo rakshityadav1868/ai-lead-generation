@@ -102,8 +102,8 @@ func (m *Memory) InsertJob(ctx context.Context, j WatcherJob) (WatcherJob, error
 }
 
 // ClaimJobs returns up to limit jobs that are pending/active and due for a poll,
-// marking them active and stamping last_polled_at.
-func (m *Memory) ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration) ([]WatcherJob, error) {
+// marking them active and stamping last_polled_at. campaignID scopes when non-empty.
+func (m *Memory) ClaimJobs(ctx context.Context, limit int, staleAfter time.Duration, campaignID string) ([]WatcherJob, error) {
 	_ = ctx
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -121,6 +121,9 @@ func (m *Memory) ClaimJobs(ctx context.Context, limit int, staleAfter time.Durat
 		if j.Status != StatusPending && j.Status != StatusActive {
 			continue
 		}
+		if campaignID != "" && j.CampaignID != campaignID {
+			continue
+		}
 		if j.LastPolledAt != nil && now.Sub(*j.LastPolledAt) < staleAfter {
 			continue
 		}
@@ -128,6 +131,12 @@ func (m *Memory) ClaimJobs(ctx context.Context, limit int, staleAfter time.Durat
 	}
 	sort.Slice(candidates, func(i, k int) bool {
 		a, b := candidates[i].j, candidates[k].j
+		// Strategic window first: job_change always before other kinds when due.
+		pa, pb := JobKindPriority(a.JobKind), JobKindPriority(b.JobKind)
+		if pa != pb {
+			return pa < pb
+		}
+		// Within kind: fair rotation (never-polled, then oldest poll).
 		if a.LastPolledAt == nil && b.LastPolledAt != nil {
 			return true
 		}
@@ -135,7 +144,9 @@ func (m *Memory) ClaimJobs(ctx context.Context, limit int, staleAfter time.Durat
 			return false
 		}
 		if a.LastPolledAt != nil && b.LastPolledAt != nil {
-			return a.LastPolledAt.Before(*b.LastPolledAt)
+			if !a.LastPolledAt.Equal(*b.LastPolledAt) {
+				return a.LastPolledAt.Before(*b.LastPolledAt)
+			}
 		}
 		return a.CreatedAt.Before(b.CreatedAt)
 	})

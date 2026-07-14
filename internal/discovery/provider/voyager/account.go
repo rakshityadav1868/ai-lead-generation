@@ -1,6 +1,8 @@
 package voyager
 
 import (
+	"context"
+	"fmt"
 	"math"
 	"math/rand"
 	"os"
@@ -11,35 +13,47 @@ import (
 )
 
 // AccountLimits are per-account Voyager safety ceilings (config-overridable).
+// DailyReads / gaps apply to each HTTP GET (not each watcher job).
 type AccountLimits struct {
-	// DailyReads is the hard ceiling of read-type calls per rolling 24h (default 90).
+	// DailyReads is the hard ceiling of Voyager HTTP GETs per rolling 24h (default 80).
 	DailyReads int
-	// MinGap / MaxGap bound the inter-call delay (default 8s–15s).
+	// MinGap / MaxGap bound the inter-GET delay (default 45s–90s).
 	MinGap time.Duration
 	MaxGap time.Duration
-	// BurstWindow + BurstCap cap calls in a sliding window (default 10 / 10m).
+	// BurstWindow + BurstCap cap GETs in a sliding window (default 8 / 10m).
 	BurstWindow time.Duration
 	BurstCap    int
 }
 
-// DefaultAccountLimits returns conservative per-account ceilings.
-// Speed should come from MORE accounts in parallel, not zero gaps on one account.
+// DefaultAccountLimits returns conservative per-account ceilings for user-cookie mode.
+// Speed comes from more tenants (each with their own cookie), not zero gaps on one login.
 func DefaultAccountLimits() AccountLimits {
 	return AccountLimits{
-		DailyReads:  100,
-		MinGap:      5 * time.Second,
-		MaxGap:      10 * time.Second,
+		DailyReads:  80,
+		MinGap:      45 * time.Second,
+		MaxGap:      90 * time.Second,
 		BurstWindow: 10 * time.Minute,
-		BurstCap:    12,
+		BurstCap:    8,
+	}
+}
+
+// FastTestLimits is near-zero pacing for unit tests (never use in production).
+func FastTestLimits() AccountLimits {
+	return AccountLimits{
+		DailyReads:  10_000,
+		MinGap:      time.Microsecond,
+		MaxGap:      time.Microsecond,
+		BurstWindow: time.Hour,
+		BurstCap:    10_000,
 	}
 }
 
 // LimitsFromEnv overrides defaults via env (optional).
 //
-//	VOYAGER_DAILY_READS=100
-//	VOYAGER_MIN_GAP_SEC=5
-//	VOYAGER_MAX_GAP_SEC=10
-//	VOYAGER_BURST_CAP=12
+//	VOYAGER_DAILY_READS=80
+//	VOYAGER_MIN_GAP_SEC=45
+//	VOYAGER_MAX_GAP_SEC=90
+//	VOYAGER_BURST_CAP=8
 func LimitsFromEnv() AccountLimits {
 	l := DefaultAccountLimits()
 	if v := os.Getenv("VOYAGER_DAILY_READS"); v != "" {
@@ -184,7 +198,7 @@ func (a *Account) WaitDuration(now time.Time, rng *rand.Rand) time.Duration {
 	return a.nextAllowed.Sub(now)
 }
 
-// RecordSuccess consumes one daily read and schedules the next allowed call time.
+// RecordSuccess consumes one daily read (one HTTP GET) and schedules the next allowed call.
 func (a *Account) RecordSuccess(now time.Time) {
 	a.RecordSuccessWithRNG(now, rand.New(rand.NewSource(now.UnixNano())))
 }
@@ -206,6 +220,52 @@ func (a *Account) RecordSuccessWithRNG(now time.Time, rng *rand.Rand) {
 		gap = time.Duration(min * math.Pow(max/min, u))
 	}
 	a.nextAllowed = now.Add(gap)
+}
+
+// Pace blocks until this account may perform another Voyager HTTP GET.
+// Returns an error when the account is hard-stopped, daily budget is exhausted,
+// or ctx is cancelled. Call once before every LinkedIn HTTP request.
+func (a *Account) Pace(ctx context.Context, rng *rand.Rand) error {
+	if a == nil {
+		return fmt.Errorf("voyager: nil account")
+	}
+	if rng == nil {
+		rng = rand.New(rand.NewSource(time.Now().UnixNano()))
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		now := time.Now()
+		wait := a.WaitDuration(now, rng)
+		if wait < 0 {
+			return fmt.Errorf("voyager: account %s unavailable (daily budget or hard-stop)", a.ID)
+		}
+		if wait == 0 && a.Available(now) {
+			return nil
+		}
+		if wait == 0 {
+			// Available false but WaitDuration 0 — brief yield (burst edge).
+			wait = 200 * time.Millisecond
+		}
+		// Slice long waits so context cancel is responsive.
+		slice := wait
+		if slice > 5*time.Second {
+			slice = 5 * time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(slice):
+		}
+	}
+}
+
+// Limits returns a copy of the account's safety ceilings (for logging/metrics).
+func (a *Account) Limits() AccountLimits {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.limits
 }
 
 // HardStop zeros the remaining daily budget and removes the account until next day.

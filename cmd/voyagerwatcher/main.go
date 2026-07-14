@@ -1,37 +1,36 @@
 // Command voyagerwatcher is the LinkedIn intent signal poller.
 //
-// Production target (user intent):
-//   - Run every ~12–14 hours
-//   - Each batch aims for ≥50 quality ICP leads across all 5 signals
-//   - Speed = more LinkedIn accounts in parallel, never zero gap on one login
+// Production model (user-cookie isolation):
+//   - Each campaign runs only on its owner's onboarding li_at
+//   - Per-HTTP pacing (default 45–90s) + daily GET budget (default 80)
+//   - Scale = more users with their own sessions, never zero gap on one login
+//   - Platform BACKUP cookies are opt-in only (VOYAGER_USE_ENV_COOKIES=1)
 //
 // Usage:
 //
 //	# Continuous (daemon)
 //	go run ./cmd/voyagerwatcher
 //
-//	# One 12–14h production batch (cron-friendly)
+//	# One production batch (cron-friendly)
 //	go run ./cmd/voyagerwatcher -batch
 //
 //	# One tick only
 //	go run ./cmd/voyagerwatcher -once
 //
-// Env (batch-oriented defaults shown):
+// Env (safe defaults):
 //
 //	VOYAGER_BATCH_TARGET_LEADS=50
-//	VOYAGER_BATCH_MAX_HOURS=14
-//	VOYAGER_USE_ENV_COOKIES=1        load BACKUP_1..3 (default on for -batch; heavy work only)
-//	VOYAGER_INCLUDE_USER_COOKIE=0    never put onboarding/user li_at in watcher pool (default)
-//	VOYAGER_DAILY_READS=200          per-account read budget for a long batch
-//	VOYAGER_MIN_GAP_SEC=6
-//	VOYAGER_MAX_GAP_SEC=12
-//	VOYAGER_JOBS_PER_TICK=8
-//	VOYAGER_MAX_POSTS=5
-//	VOYAGER_STALE_AFTER_SEC=60
-//
-// Cookie split (user request):
-//   - Heavy discovery/watcher/batch → LINKEDIN_BACKUP_LI_AT_1..3 only
-//   - Outreach / invites / basic user → onboarding_states.linkedin_li_at (user cookie)
+//	VOYAGER_BATCH_MAX_HOURS=48
+//	VOYAGER_BATCH_INTERVAL_HOURS=14
+//	VOYAGER_FORCE_BATCH=1
+//	VOYAGER_DAILY_READS=80          per-account HTTP GETs / 24h
+//	VOYAGER_MIN_GAP_SEC=45
+//	VOYAGER_MAX_GAP_SEC=90
+//	VOYAGER_BURST_CAP=8
+//	VOYAGER_JOBS_PER_TICK=2
+//	VOYAGER_MAX_POSTS=2
+//	VOYAGER_USE_ENV_COOKIES=0       backups off by default
+//	VOYAGER_JOB_CHANGE_MAX_DAYS=90  #1 priority: role start within N days
 package main
 
 import (
@@ -81,6 +80,13 @@ func main() {
 			log.Error("migrate failed", "err", err)
 			os.Exit(1)
 		}
+		// After account deletion, leftover agents/jobs must not keep thrashing LinkedIn.
+		if res, cerr := st.WipeOrphanPipelineData(ctx); cerr != nil {
+			log.Warn("orphan cleanup failed", "err", cerr)
+		} else if res.Agents+res.Campaigns+res.WatcherJobs > 0 {
+			log.Info("wiped orphan data (no live accounts)",
+				"agents", res.Agents, "campaigns", res.Campaigns, "jobs", res.WatcherJobs, "people", res.People)
+		}
 		repo = store.SignalStoreAdapter{S: st}
 		log.Info("using postgres signal store")
 	} else {
@@ -97,9 +103,10 @@ func main() {
 	pool := buildAccountPool(ctx, st, log, limits)
 	log.Info("account pool ready",
 		"accounts", pool.Len(),
-		"daily_reads_per_account", limits.DailyReads,
+		"campaign_bindings", pool.HasCampaignBindings(),
+		"daily_http_gets_per_account", limits.DailyReads,
 		"gap_sec", fmt.Sprintf("%v-%v", limits.MinGap, limits.MaxGap),
-		"note", "50 leads / 14h needs ~3–5 LinkedIn accounts; one cookie cannot safely hit that alone",
+		"note", "user-cookie isolation: each campaign uses only its owner li_at; pace is per HTTP GET",
 	)
 
 	forceDry := *dry ||
@@ -113,13 +120,13 @@ func main() {
 		log.Info("dry poller active")
 		poller = watcher.DryPoller{}
 	case pool.Len() == 0:
-		log.Warn("no LinkedIn cookies — connect in app and/or set BACKUP li_at in .env")
+		log.Warn("no LinkedIn cookies — connect LinkedIn in onboarding")
 		poller = watcher.DryPoller{}
 	default:
 		log.Info("voyager HTTP poller active")
-		maxPosts := intEnv("VOYAGER_MAX_POSTS", 5)
-		if maxPosts > 8 {
-			maxPosts = 8 // hard cap per tick
+		maxPosts := intEnv("VOYAGER_MAX_POSTS", 2)
+		if maxPosts > 4 {
+			maxPosts = 4 // hard cap — more posts = more GETs = more ban risk
 		}
 		// Skip already-in-Contacts profiles during people-title fallback so we
 		// page for new faces instead of re-logging Vishnu/Vikrant forever.
@@ -143,15 +150,25 @@ func main() {
 
 	w := watcher.New(repo, pool, poller, log)
 	w.RequireAccount = requireAccount
-	w.StaleAfter = durationEnvSec("VOYAGER_STALE_AFTER_SEC", 60)
-	w.JobsPerTick = intEnv("VOYAGER_JOBS_PER_TICK", 8)
-	w.IdleSleep = durationEnvSec("VOYAGER_IDLE_SLEEP_SEC", 1)
+	w.StaleAfter = durationEnvSec("VOYAGER_STALE_AFTER_SEC", 90)
+	w.JobsPerTick = intEnv("VOYAGER_JOBS_PER_TICK", 2)
+	w.IdleSleep = durationEnvSec("VOYAGER_IDLE_SLEEP_SEC", 2)
 
 	log.Info("watcher pacing",
 		"stale_after", w.StaleAfter.String(),
 		"jobs_per_tick", w.JobsPerTick,
 		"idle_sleep", w.IdleSleep.String(),
 	)
+
+	// Continuous / -once: seed job_change (90d) + other kinds so claim order can
+	// prioritize strategic window. -batch has its own prepareBatchJobs path.
+	if st != nil && !*batch {
+		if n, cerr := ensureContinuousJobs(ctx, st, log); cerr != nil {
+			log.Warn("ensure continuous watcher jobs failed", "err", cerr)
+		} else if n > 0 {
+			log.Info("seeded missing watcher jobs (job_change first)", "new_jobs", n)
+		}
+	}
 
 	if *once {
 		n, written, err := w.RunOnce(ctx)
@@ -164,31 +181,49 @@ func main() {
 	}
 
 	if *batch {
+		var campaignID string
 		if st != nil {
-			prepareBatchJobs(ctx, st, log)
+			var prepErr error
+			campaignID, prepErr = prepareBatchJobs(ctx, st, log)
+			if prepErr != nil {
+				log.Error("batch not started", "err", prepErr)
+				os.Exit(1)
+			}
 		}
+		// Scope lead counting + claims to this campaign only.
+		w.CampaignID = campaignID
+
 		tgt := *targetLeads
 		if tgt <= 0 {
 			tgt = intEnv("VOYAGER_BATCH_TARGET_LEADS", 50)
 		}
 		hours := *maxHours
 		if hours <= 0 {
-			hours = floatEnv("VOYAGER_BATCH_MAX_HOURS", 14)
+			hours = floatEnv("VOYAGER_BATCH_MAX_HOURS", 48)
 		}
 		maxDur := time.Duration(hours * float64(time.Hour))
 		// Capacity warning
 		capEst := estimateBatchCapacity(pool.Len(), limits, maxDur)
 		log.Info("batch capacity estimate",
 			"accounts", pool.Len(),
-			"est_api_calls", capEst,
+			"est_http_gets", capEst,
 			"target_leads", tgt,
-			"note", "if est_api_calls < target*4, add more LinkedIn accounts (VOYAGER_USE_ENV_COOKIES=1 + BACKUP li_at)",
+			"campaign", campaignID,
+			"max_hours", hours,
+			"note", "safe pace is slow by design; UI streams matches 1-by-1",
 		)
-		if pool.Len() < 2 && !forceDry {
-			log.Warn("single LinkedIn account — 50 quality leads / 14h is unlikely; add 2–4 backup cookies")
+		if pool.Len() < 1 && !forceDry {
+			log.Warn("no user LinkedIn cookies — connect LinkedIn in onboarding")
 		}
 
 		res, err := w.RunBatch(ctx, tgt, maxDur)
+		// Always clear the UI "Searching leads" flag when the batch ends
+		// (success, under-target, interrupt, or hard error).
+		if st != nil && campaignID != "" {
+			if ferr := st.MarkBatchFinished(ctx, campaignID); ferr != nil {
+				log.Warn("mark batch finished failed", "err", ferr)
+			}
+		}
 		if err != nil && ctx.Err() == nil {
 			log.Error("batch failed", "err", err)
 			os.Exit(1)
@@ -228,52 +263,121 @@ func main() {
 	log.Info("voyagerwatcher stopped")
 }
 
-func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) {
-	// Prefer active AI outreach campaign; else any campaign that already has jobs.
-	var campaignID string
-	_ = st.Pool().QueryRow(ctx, `
-		select campaign_id from watcher_jobs
-		group by campaign_id order by count(*) desc limit 1`).Scan(&campaignID)
-	if campaignID == "" {
-		_ = st.Pool().QueryRow(ctx, `select id from campaigns order by created_at desc nulls last limit 1`).Scan(&campaignID)
-	}
-	if campaignID == "" {
-		log.Warn("no campaign for batch seed — skipping EnsureBatchWatcherJobs")
-		return
-	}
-	n, err := st.EnsureBatchWatcherJobs(ctx, campaignID, signalstore.DefaultSalesBuyerTitles(), nil, nil)
+// ensureContinuousJobs seeds the launched campaign's watcher jobs (idempotent),
+// especially job_change per ICP title for the <90d strategic window.
+func ensureContinuousJobs(ctx context.Context, st *store.Store, log *slog.Logger) (int, error) {
+	campaignID, agentName, err := st.ActiveLaunchedCampaign(ctx)
 	if err != nil {
-		log.Warn("batch seed jobs failed", "err", err)
-	} else {
-		log.Info("batch jobs ensured", "campaign", campaignID, "new_jobs", n)
+		// No launched agent yet — nothing to seed.
+		log.Info("no launched campaign — skip job seed", "err", err)
+		return 0, nil
 	}
+	if n, perr := st.PauseWatcherJobsExcept(ctx, campaignID); perr != nil {
+		log.Warn("pause other campaigns failed", "err", perr)
+	} else if n > 0 {
+		log.Info("paused watcher jobs on other campaigns", "count", n)
+	}
+	titles, _ := st.CampaignBuyerTitles(ctx, campaignID)
+	if len(titles) == 0 {
+		log.Warn("campaign has no decision_maker_roles — using default sales buyer titles for job_change")
+		titles = signalstore.DefaultSalesBuyerTitles()
+	} else {
+		log.Info("continuous seed ICP titles", "agent", agentName, "titles", titles, "count", len(titles))
+	}
+	n, err := st.EnsureBatchWatcherJobs(ctx, campaignID, titles, nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	if _, uerr := st.UnlockAllWatcherJobs(ctx, campaignID); uerr != nil {
+		log.Warn("unlock jobs failed", "err", uerr)
+	}
+	return n, nil
+}
+
+// prepareBatchJobs selects the launched agent campaign (not leftover job piles),
+// loads ICP buyer titles from onboarding, enforces 14h spacing, and pauses other campaigns.
+func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (campaignID string, err error) {
+	campaignID, agentName, err := st.ActiveLaunchedCampaign(ctx)
+	if err != nil {
+		return "", fmt.Errorf("%w — complete onboarding Launch Agent (sourcing on)", err)
+	}
+	log.Info("batch campaign selected",
+		"campaign", campaignID,
+		"agent", agentName,
+		"note", "only this launched agent; other campaigns' jobs are paused",
+	)
+
+	// 14h minimum between batches unless VOYAGER_FORCE_BATCH=1.
+	force := strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_FORCE_BATCH")), "1") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_FORCE_BATCH")), "true")
+	due, nextRun, _ := st.BatchDue(ctx, campaignID, force)
+	if !due {
+		when := "unknown"
+		if nextRun != nil {
+			when = nextRun.Local().Format(time.RFC3339)
+		}
+		return "", fmt.Errorf("batch not due until %s (14h spacing) — set VOYAGER_FORCE_BATCH=1 to override", when)
+	}
+
+	// Never keep thrashing deleted/old campaigns.
+	if n, perr := st.PauseWatcherJobsExcept(ctx, campaignID); perr != nil {
+		log.Warn("pause other campaigns failed", "err", perr)
+	} else if n > 0 {
+		log.Info("paused watcher jobs on other campaigns", "count", n)
+	}
+
+	// ICP titles from campaign decision_maker_roles (user onboarding) — not always VP Sales.
+	titles, _ := st.CampaignBuyerTitles(ctx, campaignID)
+	if len(titles) == 0 {
+		log.Warn("campaign has no decision_maker_roles — falling back to default sales buyer titles")
+		titles = signalstore.DefaultSalesBuyerTitles()
+	} else {
+		log.Info("using onboarding ICP buyer titles", "titles", titles, "count", len(titles))
+	}
+
+	n, err := st.EnsureBatchWatcherJobs(ctx, campaignID, titles, nil, nil)
+	if err != nil {
+		return campaignID, fmt.Errorf("batch seed jobs: %w", err)
+	}
+	log.Info("batch jobs ensured", "campaign", campaignID, "new_jobs", n)
+
 	unlocked, err := st.UnlockAllWatcherJobs(ctx, campaignID)
 	if err != nil {
 		log.Warn("unlock jobs failed", "err", err)
 	} else {
-		log.Info("jobs unlocked for batch claim", "count", unlocked)
+		log.Info("jobs unlocked for batch claim", "count", unlocked, "campaign", campaignID)
 	}
+
+	// Schedule next allowed window (~14h).
+	interval := time.Duration(floatEnv("VOYAGER_BATCH_INTERVAL_HOURS", 14) * float64(time.Hour))
+	if merr := st.MarkBatchStarted(ctx, campaignID, interval); merr != nil {
+		log.Warn("mark batch started failed", "err", merr)
+	} else {
+		log.Info("next batch window scheduled", "interval", interval.String())
+	}
+	return campaignID, nil
 }
 
 // applyBatchEnvDefaults fills env-style knobs only when unset.
-// Tuned for ~4 accounts → 50 quality leads without thrashing (human-like gaps).
+// Tuned for user-cookie isolation + ~99% safe HTTP pacing (not shared backup thrash).
 func applyBatchEnvDefaults() {
 	setDefault := func(k, v string) {
 		if strings.TrimSpace(os.Getenv(k)) == "" {
 			_ = os.Setenv(k, v)
 		}
 	}
-	setDefault("VOYAGER_USE_ENV_COOKIES", "1") // need backups for 50-lead floor
+	setDefault("VOYAGER_USE_ENV_COOKIES", "0") // production: user cookies only
 	setDefault("VOYAGER_BATCH_TARGET_LEADS", "50")
-	// 4 accounts × ~180 reads ≈ 720 calls; 8–10h is enough when yield is healthy.
-	setDefault("VOYAGER_BATCH_MAX_HOURS", "8")
-	setDefault("VOYAGER_DAILY_READS", "180")
-	setDefault("VOYAGER_MIN_GAP_SEC", "7")
-	setDefault("VOYAGER_MAX_GAP_SEC", "12")
-	setDefault("VOYAGER_JOBS_PER_TICK", "4") // ≈ one job per account / tick
-	setDefault("VOYAGER_MAX_POSTS", "4")
-	setDefault("VOYAGER_STALE_AFTER_SEC", "45")
-	setDefault("VOYAGER_IDLE_SLEEP_SEC", "1")
+	// Slow fill window — UI shows matches as they arrive (not one big wait).
+	setDefault("VOYAGER_BATCH_MAX_HOURS", "48")
+	setDefault("VOYAGER_DAILY_READS", "80")
+	setDefault("VOYAGER_MIN_GAP_SEC", "45")
+	setDefault("VOYAGER_MAX_GAP_SEC", "90")
+	setDefault("VOYAGER_BURST_CAP", "8")
+	setDefault("VOYAGER_JOBS_PER_TICK", "2")
+	setDefault("VOYAGER_MAX_POSTS", "2")
+	setDefault("VOYAGER_STALE_AFTER_SEC", "90")
+	setDefault("VOYAGER_IDLE_SLEEP_SEC", "2")
 }
 
 func estimateBatchCapacity(accounts int, limits voyager.AccountLimits, maxDur time.Duration) int {
@@ -293,75 +397,73 @@ func estimateBatchCapacity(accounts int, limits voyager.AccountLimits, maxDur ti
 }
 
 func buildAccountPool(ctx context.Context, st *store.Store, log *slog.Logger, limits voyager.AccountLimits) *voyager.Pool {
-	// Heavy work pool = BACKUP cookies only.
-	// User / onboarding li_at is reserved for outreach + basic app use (invite job).
-	_ = ctx
-	_ = st
-
+	// Production: bind each campaign to its owner's onboarding li_at only.
+	// Optional BACKUP cookies (VOYAGER_USE_ENV_COOKIES=1) are ops escape hatches — not multi-tenant capacity.
 	pool := voyager.NewPool(voyager.WithPoolLimits(limits))
-	seen := map[string]struct{}{}
-	add := func(id, liAt string) {
-		liAt = strings.TrimSpace(liAt)
-		if liAt == "" {
-			return
-		}
-		if _, ok := seen[liAt]; ok {
-			return
-		}
-		seen[liAt] = struct{}{}
-		pool.Add(id, liAt)
-	}
 
-	// Opt-in only: put the SINGLE primary user cookie in watcher (not all onboardings).
-	// Default off — primary is for outreach/basic only.
-	includeUser := strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_INCLUDE_USER_COOKIE")), "1") ||
-		strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_INCLUDE_USER_COOKIE")), "true")
-	if includeUser && st != nil {
-		// Exactly one onboarding account — never every user in the DB.
-		c, err := st.PrimaryUserLinkedInCookie(ctx)
+	nBound := 0
+	if st != nil {
+		sessions, err := st.ListCampaignLinkedInSessions(ctx)
 		if err != nil {
-			log.Warn("load primary onboarding li_at failed", "err", err)
-		} else if c != "" {
-			add("onboarding_primary", c)
-			log.Warn("primary user cookie IN watcher pool (one account only) — riskier for primary",
-				"accounts", 1)
+			log.Warn("load campaign LinkedIn sessions failed", "err", err)
+		} else {
+			for _, s := range sessions {
+				id := "user_" + shortID(s.UserID)
+				if a := pool.BindCampaign(s.CampaignID, id, s.LiAt); a != nil {
+					nBound++
+				}
+			}
+			log.Info("user-cookie campaign bindings loaded",
+				"campaigns", nBound,
+				"unique_accounts", pool.Len(),
+				"model", "job runs only on owner li_at",
+			)
 		}
-	} else {
-		log.Info("user cookie excluded from watcher (outreach/basic only — one onboarding account)",
-			"note", "set VOYAGER_INCLUDE_USER_COOKIE=1 only if you intentionally want primary on heavy work")
 	}
 
-	// Heavy discovery: BACKUP_1..3 only (never SYSTEM thrash / never primary by default).
-	// Default ON unless explicitly disabled (VOYAGER_USE_ENV_COOKIES=0).
+	// Escape hatch: load BACKUP_1..3 only when explicitly enabled (never default).
 	useEnvRaw := strings.TrimSpace(os.Getenv("VOYAGER_USE_ENV_COOKIES"))
-	useEnv := useEnvRaw == "" ||
-		strings.EqualFold(useEnvRaw, "1") ||
-		strings.EqualFold(useEnvRaw, "true")
-	if strings.EqualFold(useEnvRaw, "0") || strings.EqualFold(useEnvRaw, "false") {
-		useEnv = false
-	}
+	useEnv := strings.EqualFold(useEnvRaw, "1") || strings.EqualFold(useEnvRaw, "true")
 	if useEnv {
 		nBackup := 0
 		for i := 1; i <= 3; i++ {
 			before := pool.Len()
-			add(fmt.Sprintf("backup_%d", i), os.Getenv(fmt.Sprintf("LINKEDIN_BACKUP_LI_AT_%d", i)))
+			key := fmt.Sprintf("LINKEDIN_BACKUP_LI_AT_%d", i)
+			li := strings.TrimSpace(os.Getenv(key))
+			if li == "" {
+				continue
+			}
+			pool.Add(fmt.Sprintf("backup_%d", i), li)
 			if pool.Len() > before {
 				nBackup++
 			}
 		}
-		log.Info("heavy work pool = BACKUP cookies only",
+		log.Warn("VOYAGER_USE_ENV_COOKIES=1 — BACKUP cookies in pool (not campaign-isolated)",
 			"backups_loaded", nBackup,
-			"sources", "LINKEDIN_BACKUP_LI_AT_1..3",
-			"user_cookie", "excluded (outreach/invites only)",
+			"note", "prefer user cookies for multi-tenant; backups share work via NextAvailable only when unbound",
 		)
-	} else {
-		log.Warn("VOYAGER_USE_ENV_COOKIES disabled — no BACKUP pool; heavy work will idle without cookies")
+	}
+
+	// Single-tenant dev: LINKEDIN_LI_AT if still empty.
+	if pool.Len() == 0 {
+		if li := strings.TrimSpace(os.Getenv("LINKEDIN_LI_AT")); li != "" {
+			pool.Add("env_user", li)
+			log.Info("loaded LINKEDIN_LI_AT as sole account (no campaign bindings)")
+		}
 	}
 
 	if pool.Len() == 0 {
-		log.Warn("empty pool — set LINKEDIN_BACKUP_LI_AT_1..3 in .env for heavy discovery")
+		log.Warn("empty pool — connect LinkedIn in onboarding (onboarding_states.linkedin_li_at)")
 	}
 	return pool
+}
+
+func shortID(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= 8 {
+		return s
+	}
+	return s[:8]
 }
 
 func intEnv(key string, def int) int {

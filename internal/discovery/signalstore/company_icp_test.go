@@ -45,17 +45,59 @@ func TestCompanyICPFitAllowsB2BTech(t *testing.T) {
 	}
 }
 
+func TestHasRealEmployerRejectsSelfEmployed(t *testing.T) {
+	cases := []struct{ title, company string }{
+		{"Vice President of Sales", "Self-employed"},
+		{"VP Sales", ""},
+		{"VP Sales · Self-employed", ""},
+		{"Freelance VP Sales", "Freelance"},
+	}
+	for _, c := range cases {
+		ok, why := signalstore.HasRealEmployer(c.title, c.company)
+		if ok {
+			t.Fatalf("expected reject for title=%q company=%q got ok why=%s", c.title, c.company, why)
+		}
+	}
+	ok, emp := signalstore.HasRealEmployer("VP Sales at Rippling", "")
+	if !ok || !strings.Contains(strings.ToLower(emp), "rippling") {
+		t.Fatalf("expected Rippling employer, got ok=%v emp=%q", ok, emp)
+	}
+}
+
+func TestEvaluateBuyerRejectsSelfEmployedVPSales(t *testing.T) {
+	icp := salesICP()
+	icp.Industries = signalstore.DefaultB2BICPIndustries()
+	ev := signalstore.EvaluateBuyerWithSource(
+		signalstore.KindPainPost,
+		"Vishnu Teli",
+		"Vice President of Sales",
+		"Self-employed",
+		"https://www.linkedin.com/in/vishnu-teli-417aa3275",
+		"",
+		"Struggling with lead generation and sales prospecting tools",
+		"https://www.linkedin.com/feed/update/urn:li:activity:9",
+		"",
+		"",
+		icp,
+	)
+	if ev.Match || ev.Promote {
+		t.Fatalf("self-employed VP must never promote: %+v", ev)
+	}
+}
+
 func TestEvaluateBuyerRejectsRealtyEvenWithVPSalesTitle(t *testing.T) {
 	icp := salesICP()
 	icp.Industries = signalstore.DefaultB2BICPIndustries()
-	ev := signalstore.EvaluateBuyer(
+	ev := signalstore.EvaluateBuyerWithSource(
 		signalstore.KindPainPost,
 		"Aditya Kapoor",
 		"Vice President-Sales @ Great Value Realty | Driving Strategic Growth",
 		"Great Value Realty",
 		"https://www.linkedin.com/in/aditya-kapoor-realty",
 		"",
-		"pain",
+		"Struggling with sales prospecting tools for our realty pipeline",
+		"https://www.linkedin.com/feed/update/urn:li:activity:8",
+		"",
 		"",
 		icp,
 	)
@@ -64,7 +106,8 @@ func TestEvaluateBuyerRejectsRealtyEvenWithVPSalesTitle(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(ev.Reason), "icp") &&
 		!strings.Contains(strings.ToLower(ev.Reason), "realty") &&
-		!strings.Contains(strings.ToLower(ev.Reason), "outside") {
+		!strings.Contains(strings.ToLower(ev.Reason), "outside") &&
+		!strings.Contains(strings.ToLower(ev.Reason), "company") {
 		t.Fatalf("reason=%q", ev.Reason)
 	}
 }

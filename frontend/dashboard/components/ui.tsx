@@ -31,11 +31,49 @@ export function Avatar({
   initials,
   tint,
   className,
+  photoUrl,
 }: {
   initials: string;
   tint: keyof typeof tintClasses;
   className?: string;
+  /** When set, show real profile photo; initials are fallback if image fails. */
+  photoUrl?: string;
 }) {
+  const src = (photoUrl || "").trim();
+  if (src) {
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          "relative flex size-9 shrink-0 overflow-hidden rounded-full bg-paper",
+          className,
+        )}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- LinkedIn CDN; avoid next/image domain allowlist */}
+        <img
+          src={src}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="size-full object-cover"
+          onError={(e) => {
+            // Hide broken photo; show initials underneath via sibling.
+            const el = e.currentTarget;
+            el.style.display = "none";
+            const fallback = el.nextElementSibling as HTMLElement | null;
+            if (fallback) fallback.style.display = "flex";
+          }}
+        />
+        <span
+          className={cn(
+            "absolute inset-0 hidden items-center justify-center text-[12px] font-semibold",
+            tintClasses[tint],
+          )}
+        >
+          {initials}
+        </span>
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden

@@ -145,7 +145,7 @@ export default async function DashboardPage({
                     key={c.id}
                     className="flex items-center gap-3 px-4 py-3.5 sm:px-5"
                   >
-                    <Avatar initials={c.initials} tint={c.tint} />
+                    <Avatar initials={c.initials} tint={c.tint} photoUrl={c.photoUrl} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[14px] font-medium text-ink">
                         {c.name}

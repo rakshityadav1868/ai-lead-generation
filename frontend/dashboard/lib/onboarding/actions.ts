@@ -763,7 +763,7 @@ type PersonSignal = {
 
 // Derive the clean, standardized SIGNAL label shown in discovery — the same two
 // framings the dashboard uses. Gated on the contact's REAL signals:
-//   • a recent job change (<90d)  → strategic buying window
+//   • verified recent job change (join language / LinkedIn 90d insight)
 //   • otherwise an ICP-matched, active contact → LinkedIn activity
 function deriveContactSignal(signals: unknown): string {
   const list: PersonSignal[] = Array.isArray(signals) ? signals : [];
@@ -774,16 +774,23 @@ function deriveContactSignal(signals: unknown): string {
 
   // Priority: real buying triggers first (freshest intent), then generic fit.
   const jc = find("job_change");
-  if (jc) return text(jc) || "Strategic Window: Just hired (<90d)";
+  if (jc) return "Strategic window: job change under 90 days";
+  const hiring = find("hiring");
+  if (hiring) return "Hiring signal (actively hiring)";
+  const icp = find("icp_match");
+  if (icp) return "Matches your ICP";
+  const ce = find("competitor_engagement");
+  if (ce) return "Just engaged with a LinkedIn post";
   const post = find("post");
-  if (post) return text(post) || "Engaged with a competitor / posted publicly";
+  if (post) {
+    const lbl = text(post);
+    if (lbl && /competitor post engagement/i.test(lbl)) {
+      return "Just engaged with a LinkedIn post";
+    }
+    return lbl || "Just engaged with a LinkedIn post";
+  }
   const funding = find("funding");
   if (funding) return text(funding) || "Recently funded";
-  const hiring = find("hiring");
-  if (hiring) {
-    const lbl = text(hiring);
-    return lbl ? `Hiring: ${lbl}` : "Actively hiring — building the team";
-  }
   return "Top 5% most active in your ICP (LinkedIn)";
 }
 

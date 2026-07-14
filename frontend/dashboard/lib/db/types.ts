@@ -104,10 +104,11 @@ export interface PersonRow {
   title: string | null;
   role: string | null;
   linkedin_url: string | null;
+  photo_url?: string | null;
   email: string | null;
   confidence: number | null;
   reason_discovered: string | null;
-  signals: { Kind?: string; Text?: string; url?: string; why?: string; proof?: string }[];
+  signals: { Kind?: string; Text?: string; url?: string; why?: string; proof?: string; photo?: string }[];
   is_best_contact: boolean;
   status: string;
   created_at: string;

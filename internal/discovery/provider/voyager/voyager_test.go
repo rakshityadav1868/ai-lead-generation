@@ -69,12 +69,25 @@ func TestFetchReadsOnlyICPMatchedFromStore(t *testing.T) {
 	if len(res.People) != 2 {
 		t.Fatalf("want 2 people (icp_match only), got %d: %+v", len(res.People), names(res.People))
 	}
-	// Priority: competitor engagement first.
-	if res.People[0].FullName != "Alice Matched" {
-		t.Fatalf("want Alice first by priority, got %s", res.People[0].FullName)
+	// Priority: hiring (#2 intent) before competitor engagement (#3).
+	if res.People[0].FullName != "Hiring Mgr" {
+		t.Fatalf("want Hiring Mgr first by priority, got %s", res.People[0].FullName)
 	}
-	if len(res.People[0].Signals) == 0 || res.People[0].Signals[0].Kind != provider.SignalPost {
-		t.Fatalf("want SignalPost on competitor engagement, got %+v", res.People[0].Signals)
+	if len(res.People[0].Signals) == 0 || res.People[0].Signals[0].Kind != provider.SignalHiring {
+		t.Fatalf("want SignalHiring on hiring lead, got %+v", res.People[0].Signals)
+	}
+	// Alice (competitor engagement) still present with post signal.
+	var aliceOK bool
+	for _, pe := range res.People {
+		if pe.FullName == "Alice Matched" {
+			aliceOK = true
+			if len(pe.Signals) == 0 || pe.Signals[0].Kind != provider.SignalPost {
+				t.Fatalf("want SignalPost on competitor engagement, got %+v", pe.Signals)
+			}
+		}
+	}
+	if !aliceOK {
+		t.Fatal("Alice Matched missing from ICP-matched fetch")
 	}
 
 	// Hiring capability should only return hiring/job_change kinds.

@@ -1,6 +1,7 @@
 package signalstore_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
@@ -28,6 +29,13 @@ func TestSignalLabelExplicit(t *testing.T) {
 	}
 	if got := signalstore.SignalLabel(signalstore.KindPainPost); got == "" {
 		t.Fatal("empty pain label")
+	}
+	jc := signalstore.SignalLabel(signalstore.KindJobChange)
+	if jc == "" {
+		t.Fatal("empty job-change label")
+	}
+	if !strings.Contains(strings.ToLower(jc), "job change") {
+		t.Fatalf("job-change label = %q", jc)
 	}
 }
 

@@ -21,9 +21,17 @@ type Finding struct {
 	PersonTitle       string
 	CompanyDomain     string
 	CompanyName       string
-	SourceURL         string
-	TextSnippet       string
-	ObservedAt        time.Time
+	// PersonLocation is LinkedIn secondarySubtitle (city/region) when present.
+	// Used to reject cookie-local suggestions outside campaign ICP countries.
+	PersonLocation string
+	// ProfileURN is urn:li:fsd_profile:ACo… when known from search cards.
+	// Preferred over vanity for experience/date API calls.
+	ProfileURN string
+	// PhotoURL is a LinkedIn CDN profile image when Voyager returns one.
+	PhotoURL    string
+	SourceURL   string
+	TextSnippet string
+	ObservedAt  time.Time
 	// Evidence is machine provenance from the poll path (never forged user text).
 	// e.g. signalstore.EvidenceLinkedInRecentlyChangedJobs
 	Evidence []string
@@ -67,6 +75,8 @@ func (s StubPoller) Poll(ctx context.Context, account *voyager.Account, job sign
 		if out[i].SignalKind == "" {
 			out[i].SignalKind = kindForJob(job)
 		}
+		// Never inject free-pass path evidence. Hiring + job_change both require
+		// real language/insight text in EvaluateBuyer.
 	}
 	return out, nil
 }
@@ -82,6 +92,8 @@ type Watcher struct {
 	JobsPerTick    int
 	IdleSleep      time.Duration
 	RequireAccount bool
+	// CampaignID when set scopes claim + warm-lead counting to one launched agent.
+	CampaignID string
 }
 
 // New builds a Watcher.
@@ -167,7 +179,7 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 		return 0, 0, nil
 	}
 
-	jobs, err := w.repo.ClaimJobs(ctx, limit, w.StaleAfter)
+	jobs, err := w.repo.ClaimJobs(ctx, limit, w.StaleAfter, w.CampaignID)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -184,7 +196,26 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 		}
 
 		now = time.Now()
-		acct := w.pool.NextAvailable(now)
+		// Multi-tenant isolation: job runs only on the campaign owner's cookie.
+		// Fallback: round-robin NextAvailable (tests / single shared pool without bindings).
+		var acct *voyager.Account
+		if w.pool.HasCampaignBindings() {
+			acct = w.pool.ForCampaignReady(job.CampaignID, now)
+			if acct == nil {
+				// Owner cookie cooling, exhausted, or unbound — release this job only.
+				_ = w.repo.ReleaseJob(ctx, job.ID)
+				if bound := w.pool.ForCampaign(job.CampaignID); bound == nil {
+					w.log.Warn("no LinkedIn cookie bound for campaign — job released",
+						"job", job.ID, "campaign", job.CampaignID)
+				} else {
+					w.log.Info("campaign cookie not ready — job released for later",
+						"job", job.ID, "campaign", job.CampaignID, "account", bound.ID)
+				}
+				continue
+			}
+		} else {
+			acct = w.pool.NextAvailable(now)
+		}
 		if acct == nil {
 			if w.RequireAccount {
 				// Rare after pre-wait (e.g. soft-disable mid-batch). Release ALL
@@ -211,27 +242,20 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 			"job", job.ID,
 			"kind", job.JobKind,
 			"account", acct.ID,
+			"campaign", job.CampaignID,
 			"target", firstNonEmpty(job.TargetURL, job.TargetKeyword),
 		)
 		findings, pollErr := w.poller.Poll(ctx, acct, job)
-		// Always record pacing after an attempt that used the account.
-		// On hard-stop the account is already disabled.
+		// Pacing is per-HTTP inside HTTPClient.GetJSON — do NOT RecordSuccess here
+		// (that double-counted and made job-level gaps while GETs still burst).
 		if pollErr != nil {
 			w.log.Warn("watcher poll failed", "job", job.ID, "kind", job.JobKind, "account", acct.ID, "err", pollErr)
 			if voyager.IsBootstrapError(pollErr) && !acct.IsHardStopped(time.Now()) {
 				acct.SoftDisable(time.Now(), 2*time.Hour)
 				w.log.Info("account soft-disabled after session failure", "account", acct.ID)
 			}
-			// Still consume a gap slot so we don't immediately thrash the same cookie
-			// on a 500/404 storm.
-			if !acct.IsHardStopped(time.Now()) {
-				acct.RecordSuccessWithRNG(time.Now(), w.pool.RNG())
-			}
 			processed++
 			continue
-		}
-		if !acct.IsHardStopped(time.Now()) {
-			acct.RecordSuccessWithRNG(time.Now(), w.pool.RNG())
 		}
 		n := w.persistFindings(ctx, job, findings)
 		written += n
@@ -267,17 +291,24 @@ func (w *Watcher) persistFindings(ctx context.Context, job signalstore.WatcherJo
 			Seniorities: job.ICPSeniorities,
 			Industries:  job.ICPIndustries,
 			Sizes:       job.ICPSizes,
+			Locations:   job.ICPLocations,
+		}
+		// Never evaluate without geo allowlist — cookie locale would slip through.
+		if len(icp.Locations) == 0 {
+			icp.Locations = []string{"United States", "United Kingdom", "Canada", "Australia"}
 		}
 		// Single quality gate for all five signal kinds (buyer vs junk/staff).
 		competitorTarget := ""
 		if job.JobKind == signalstore.JobCompetitorPosts || kind == signalstore.KindCompetitorEngagement {
 			competitorTarget = job.TargetURL
 		}
-		eval := signalstore.EvaluateBuyer(
+		eval := signalstore.EvaluateBuyerWithSource(
 			kind,
 			f.PersonName, f.PersonTitle, f.CompanyName, f.PersonLinkedInURL, "",
 			f.TextSnippet,
+			f.SourceURL,
 			competitorTarget,
+			f.PersonLocation,
 			icp,
 			f.Evidence...,
 		)
@@ -298,6 +329,7 @@ func (w *Watcher) persistFindings(ctx context.Context, job signalstore.WatcherJo
 			PersonTitle:       f.PersonTitle,
 			CompanyDomain:     f.CompanyDomain,
 			CompanyName:       f.CompanyName,
+			PhotoURL:          f.PhotoURL,
 			SourceURL:         f.SourceURL,
 			TextSnippet:       f.TextSnippet,
 			ICPMatch:          eval.Match,
@@ -392,16 +424,18 @@ func (w *Watcher) RunBatch(ctx context.Context, targetLeads int, maxDur time.Dur
 	deadline := start.Add(maxDur)
 	var res BatchResult
 
-	// Resume from DB / memory so restart does not pretend you have 0 leads.
-	if n, err := w.repo.CountWarmLeads(ctx, ""); err != nil {
+	// Resume from DB for this campaign only (not global leftover contacts).
+	if n, err := w.repo.CountWarmLeads(ctx, w.CampaignID); err != nil {
 		w.log.Warn("count existing warm leads failed — starting from 0", "err", err)
 	} else if n > 0 {
 		res.LeadsWritten = n
 		w.log.Info("batch resume from existing contacts",
+			"campaign", w.CampaignID,
 			"already_have", n, "target", targetLeads, "still_need", max(0, targetLeads-n))
 	}
 
 	w.log.Info("batch started",
+		"campaign", w.CampaignID,
 		"target_leads", targetLeads,
 		"leads_so_far", res.LeadsWritten,
 		"max_duration", maxDur.String(),
