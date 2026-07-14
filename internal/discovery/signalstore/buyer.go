@@ -87,6 +87,12 @@ func EvaluateBuyer(
 		return BuyerEval{Reason: "title does not match ICP buyer roles"}
 	}
 
+	// 5b) Company must sit inside ICP industries (not just "VP Sales" at a bank/realty).
+	// Uses job ICPIndustries when set; otherwise DefaultB2BICPIndustries.
+	if ok, why := CompanyICPFit(title, personCompany, "", icp.Industries); !ok {
+		return BuyerEval{Reason: why}
+	}
+
 	// 6) Promote policy per kind.
 	if !ShouldPromoteToContacts(kind) {
 		return BuyerEval{
@@ -95,10 +101,14 @@ func EvaluateBuyer(
 		}
 	}
 	hit := firstICPHit(title, icp)
+	coWhy := "company ICP ok"
+	if ok, why := CompanyICPFit(title, personCompany, "", icp.Industries); ok {
+		coWhy = why
+	}
 	return BuyerEval{
 		Match:   true,
 		Promote: true,
-		Reason:  "ICP buyer: " + hit,
+		Reason:  "ICP buyer: " + hit + "; " + coWhy,
 	}
 }
 

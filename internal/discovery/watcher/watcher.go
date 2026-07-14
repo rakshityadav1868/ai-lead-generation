@@ -378,6 +378,9 @@ type BatchResult struct {
 // RunBatch polls until lead target is hit or max duration elapses (or ctx cancel).
 // Designed for scheduled runs every ~12–14h aiming for a floor of N quality leads
 // across all five signal kinds (not zero-gap spam — account pool pacing still applies).
+//
+// Restart-safe: seeds LeadsWritten from Contacts already in the store so Ctrl+C /
+// re-run continues toward 50 total unique people (does not reset progress to 0).
 func (w *Watcher) RunBatch(ctx context.Context, targetLeads int, maxDur time.Duration) (BatchResult, error) {
 	if targetLeads <= 0 {
 		targetLeads = 50
@@ -389,8 +392,18 @@ func (w *Watcher) RunBatch(ctx context.Context, targetLeads int, maxDur time.Dur
 	deadline := start.Add(maxDur)
 	var res BatchResult
 
+	// Resume from DB / memory so restart does not pretend you have 0 leads.
+	if n, err := w.repo.CountWarmLeads(ctx, ""); err != nil {
+		w.log.Warn("count existing warm leads failed — starting from 0", "err", err)
+	} else if n > 0 {
+		res.LeadsWritten = n
+		w.log.Info("batch resume from existing contacts",
+			"already_have", n, "target", targetLeads, "still_need", max(0, targetLeads-n))
+	}
+
 	w.log.Info("batch started",
 		"target_leads", targetLeads,
+		"leads_so_far", res.LeadsWritten,
 		"max_duration", maxDur.String(),
 		"jobs_per_tick", w.JobsPerTick,
 		"stale_after", w.StaleAfter.String(),
@@ -399,6 +412,9 @@ func (w *Watcher) RunBatch(ctx context.Context, targetLeads int, maxDur time.Dur
 	for {
 		if ctx.Err() != nil {
 			res.Duration = time.Since(start)
+			w.log.Info("batch stopped (interrupt/cancel)",
+				"leads", res.LeadsWritten, "target", targetLeads, "duration", res.Duration.String(),
+				"note", "contacts are saved — re-run -batch to continue from leads_so_far")
 			return res, ctx.Err()
 		}
 		if time.Now().After(deadline) {

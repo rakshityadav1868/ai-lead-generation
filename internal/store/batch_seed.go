@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
@@ -27,12 +28,17 @@ func DefaultSalesCompetitorURLs() []string {
 // EnsureBatchWatcherJobs makes sure a campaign has enough jobs across all five
 // signal kinds for a 12–14h / 50-lead batch (competitors + pain keywords +
 // hiring + job_change + funding). Idempotent per target_url / keyword.
+// industries come from campaigns.industries (ICP) when available.
 func (s *Store) EnsureBatchWatcherJobs(ctx context.Context, campaignID string, titles, seniorities, painKeywords []string) (int, error) {
 	if campaignID == "" {
 		return 0, fmt.Errorf("store: campaign id required")
 	}
 	if len(titles) == 0 {
 		titles = signalstore.DefaultSalesBuyerTitles()
+	}
+	industries, _ := s.CampaignICPIndustries(ctx, campaignID)
+	if len(industries) == 0 {
+		industries = signalstore.DefaultB2BICPIndustries()
 	}
 	if len(painKeywords) == 0 {
 		painKeywords = []string{
@@ -54,7 +60,8 @@ func (s *Store) EnsureBatchWatcherJobs(ctx context.Context, campaignID string, t
 	for _, u := range DefaultSalesCompetitorURLs() {
 		n, err := s.ensureJob(ctx, signalstore.WatcherJob{
 			CampaignID: campaignID, JobKind: signalstore.JobCompetitorPosts, TargetURL: u,
-			ICPTitles: titles, ICPSeniorities: seniorities, Status: signalstore.StatusPending,
+			ICPTitles: titles, ICPSeniorities: seniorities, ICPIndustries: industries,
+			Status: signalstore.StatusPending,
 		})
 		if err != nil {
 			return added, err
@@ -65,7 +72,8 @@ func (s *Store) EnsureBatchWatcherJobs(ctx context.Context, campaignID string, t
 	for _, kw := range painKeywords {
 		n, err := s.ensureJob(ctx, signalstore.WatcherJob{
 			CampaignID: campaignID, JobKind: signalstore.JobPainKeywords, TargetKeyword: kw,
-			ICPTitles: titles, ICPSeniorities: seniorities, Status: signalstore.StatusPending,
+			ICPTitles: titles, ICPSeniorities: seniorities, ICPIndustries: industries,
+			Status: signalstore.StatusPending,
 		})
 		if err != nil {
 			return added, err
@@ -75,11 +83,14 @@ func (s *Store) EnsureBatchWatcherJobs(ctx context.Context, campaignID string, t
 	// Single-slot kinds
 	for _, j := range []signalstore.WatcherJob{
 		{CampaignID: campaignID, JobKind: signalstore.JobHiring, TargetKeyword: "VP Sales",
-			ICPTitles: titles, ICPSeniorities: seniorities, Status: signalstore.StatusPending},
+			ICPTitles: titles, ICPSeniorities: seniorities, ICPIndustries: industries,
+			Status: signalstore.StatusPending},
 		{CampaignID: campaignID, JobKind: signalstore.JobJobChange, TargetKeyword: "VP Sales",
-			ICPTitles: titles, ICPSeniorities: seniorities, Status: signalstore.StatusPending},
+			ICPTitles: titles, ICPSeniorities: seniorities, ICPIndustries: industries,
+			Status: signalstore.StatusPending},
 		{CampaignID: campaignID, JobKind: signalstore.JobFunding, TargetKeyword: "Series A SaaS",
-			ICPTitles: titles, ICPSeniorities: seniorities, Status: signalstore.StatusPending},
+			ICPTitles: titles, ICPSeniorities: seniorities, ICPIndustries: industries,
+			Status: signalstore.StatusPending},
 	} {
 		n, err := s.ensureJob(ctx, j)
 		if err != nil {
@@ -136,6 +147,24 @@ func (s *Store) ensureJob(ctx context.Context, j signalstore.WatcherJob) (int, e
 		return 0, err
 	}
 	return 1, nil
+}
+
+// CampaignICPIndustries reads campaigns.industries for company-side ICP matching.
+func (s *Store) CampaignICPIndustries(ctx context.Context, campaignID string) ([]string, error) {
+	var inds []string
+	err := s.pool.QueryRow(ctx, `
+		select coalesce(industries, '{}') from campaigns where id = $1`, campaignID).Scan(&inds)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(inds))
+	for _, i := range inds {
+		i = strings.TrimSpace(i)
+		if i != "" {
+			out = append(out, i)
+		}
+	}
+	return out, nil
 }
 
 // UnlockAllWatcherJobs clears last_polled_at so a new batch can claim every job.

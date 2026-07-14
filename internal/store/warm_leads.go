@@ -9,6 +9,52 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
+// CountWarmLeads returns unique people with a LinkedIn /in/ URL (warm contacts).
+// Empty campaignID counts across all campaigns.
+func (s *Store) CountWarmLeads(ctx context.Context, campaignID string) (int, error) {
+	var n int
+	var err error
+	if strings.TrimSpace(campaignID) == "" {
+		err = s.pool.QueryRow(ctx, `
+			select count(distinct lower(linkedin_url))::int from people
+			where linkedin_url <> '' and linkedin_url like '%/in/%'`).Scan(&n)
+	} else {
+		err = s.pool.QueryRow(ctx, `
+			select count(distinct lower(linkedin_url))::int from people
+			where campaign_id = $1 and linkedin_url <> '' and linkedin_url like '%/in/%'`,
+			campaignID).Scan(&n)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("store: count warm leads: %w", err)
+	}
+	return n, nil
+}
+
+// ListWarmLeadLinkedInURLs returns lowercased LinkedIn profile URLs already in
+// people for this campaign (used to skip duplicate people-search results).
+func (s *Store) ListWarmLeadLinkedInURLs(ctx context.Context, campaignID string) (map[string]struct{}, error) {
+	rows, err := s.pool.Query(ctx, `
+		select lower(linkedin_url) from people
+		where campaign_id = $1 and linkedin_url <> '' and linkedin_url like '%/in/%'`,
+		campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list warm lead urls: %w", err)
+	}
+	defer rows.Close()
+	out := make(map[string]struct{})
+	for rows.Next() {
+		var u string
+		if err := rows.Scan(&u); err != nil {
+			return nil, fmt.Errorf("store: scan warm lead url: %w", err)
+		}
+		u = strings.TrimSpace(u)
+		if u != "" {
+			out[u] = struct{}{}
+		}
+	}
+	return out, rows.Err()
+}
+
 // UpsertWarmLeadFromSignal promotes an ICP-matched intent signal into the
 // people + companies tables so the Contact shows up in the Agent Contacts UI
 // with an explicit signal label (which of the five intent signals found them).

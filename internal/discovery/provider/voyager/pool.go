@@ -144,22 +144,17 @@ func (p *Pool) SoonestWait(now time.Time) time.Duration {
 	return best
 }
 
-// PoolFromEnv loads user + backup cookies.
-// userLiAt is the single end-user cookie from onboarding (may be empty).
-// Backups (any of these, de-duped by cookie value):
+// PoolFromEnv loads the **heavy-work** account pool (BACKUP cookies only).
+// User/onboarding li_at is intentionally NOT loaded here — that cookie is for
+// outreach/invites (see server invite_job). userLiAt is ignored unless
+// VOYAGER_INCLUDE_USER_COOKIE=1 (escape hatch).
+//
+// Backups (de-duped by cookie value):
 //   - LINKEDIN_BACKUP_LI_AT_1..3
-//   - SYSTEM_LINKEDIN_LI_ATS (comma-separated legacy pool used by invite job)
-// Also accepts LINKEDIN_LI_AT as user when userLiAt is empty.
+// SYSTEM_* is not loaded (avoid thrashing owner system cookies).
 func PoolFromEnv(userLiAt string, opts ...PoolOption) *Pool {
 	p := NewPool(opts...)
-	if strings.TrimSpace(userLiAt) == "" {
-		userLiAt = strings.TrimSpace(os.Getenv("LINKEDIN_LI_AT"))
-	}
-	p.Add("user", userLiAt)
 	seen := map[string]struct{}{}
-	if userLiAt != "" {
-		seen[userLiAt] = struct{}{}
-	}
 	add := func(id, liAt string) {
 		liAt = strings.TrimSpace(liAt)
 		if liAt == "" {
@@ -171,17 +166,20 @@ func PoolFromEnv(userLiAt string, opts ...PoolOption) *Pool {
 		seen[liAt] = struct{}{}
 		p.Add(id, liAt)
 	}
+	includeUser := strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_INCLUDE_USER_COOKIE")), "1") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_INCLUDE_USER_COOKIE")), "true")
+	if includeUser {
+		if strings.TrimSpace(userLiAt) == "" {
+			userLiAt = strings.TrimSpace(os.Getenv("LINKEDIN_USER_LI_AT"))
+		}
+		if strings.TrimSpace(userLiAt) == "" {
+			userLiAt = strings.TrimSpace(os.Getenv("LINKEDIN_LI_AT"))
+		}
+		add("user", userLiAt)
+	}
 	for i := 1; i <= 3; i++ {
 		key := "LINKEDIN_BACKUP_LI_AT_" + strconv.Itoa(i)
 		add("backup_"+strconv.Itoa(i), os.Getenv(key))
-	}
-	// Legacy comma-separated owner accounts.
-	if raw := strings.TrimSpace(os.Getenv("SYSTEM_LINKEDIN_LI_ATS")); raw != "" {
-		n := 0
-		for _, part := range strings.Split(raw, ",") {
-			n++
-			add("system_"+strconv.Itoa(n), part)
-		}
 	}
 	return p
 }
