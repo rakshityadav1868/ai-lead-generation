@@ -7,14 +7,23 @@
 # Secrets / auth material — never commit
 cookies.txt
 
-# Compiled binaries
+# Compiled binaries (never commit — they blow up clone/push)
 main
 business
-bin/
+qualify
 server
+voyagerwatcher
+localagent
+bin/
+cmd/**/market
+cmd/**/discovery
+cmd/**/business
 *.exe
 *.test
 *.out
+# Go build artifacts anywhere
+**/market/market
+**/discovery/discovery
 
 # Runtime state / checkpoints
 .discovery/
@@ -24,6 +33,12 @@ server
 .qualify/
 .debug/
 debug/
+.provider-cache/
+
+# Dependencies (install on each machine)
+node_modules/
+frontend/**/node_modules/
+frontend/**/.next/
 
 # Screenshots & dumps
 *.png
