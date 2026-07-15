@@ -7,21 +7,40 @@
 # Secrets / auth material — never commit
 cookies.txt
 
-# Compiled binaries (never commit — they blow up clone/push)
-main
-business
-qualify
-server
-voyagerwatcher
-localagent
-bin/
-cmd/**/market
-cmd/**/discovery
-cmd/**/business
+# ── Compiled binaries (clone killers — never commit) ─────────────────────────
+/main
+/business
+/qualify
+/server
+/voyagerwatcher
+/localagent
+/backend
+/reset
 *.exe
 *.test
 *.out
-# Go build artifacts anywhere
+*.dll
+*.so
+*.dylib
+
+bin/
+**/bin/
+
+# cmd/<name>/<name> executables
+cmd/discovery/discovery
+cmd/market/market
+cmd/business/business
+cmd/campaign/campaign
+cmd/contacts/contacts
+cmd/crawler/crawler
+cmd/outreach/outreach
+cmd/planner/planner
+cmd/qualify/qualify
+cmd/research/research
+cmd/voyagerwatcher/voyagerwatcher
+cmd/localagent/localagent
+cmd/server/server
+cmd/backend/backend
 **/market/market
 **/discovery/discovery
 
@@ -34,23 +53,41 @@ cmd/**/business
 .debug/
 debug/
 .provider-cache/
-
-# Dependencies (install on each machine)
-node_modules/
-frontend/**/node_modules/
-frontend/**/.next/
+.provider-cache/**
 
 # Screenshots & dumps
 *.png
 *.html
 *.json
 !package.json
+!package-lock.json
 !tsconfig.json
 !tsconfig.*.json
 !next.config.json
+!next-env.d.ts
 
 # Marketing site is real source, not a dump
 !website/*.html
 
+# Dependencies (install per machine)
+node_modules/
+**/node_modules/
+frontend/**/node_modules/
+.next/
+**/.next/
+dist/
+build/
+coverage/
+
 # Log files
 *.log
+onboarding.log
+
+# Large local dumps
+discovery-graph.json
+discovery-results.json
+people-results.json
+qualified-leads.json
+lead-search-plan.json
+campaign-config.json
+business-profile.json
