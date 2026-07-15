@@ -19,18 +19,20 @@
 //
 // Env (safe defaults):
 //
-//	VOYAGER_BATCH_TARGET_LEADS=50
-//	VOYAGER_BATCH_MAX_HOURS=48
+//	VOYAGER_BATCH_TARGET_LEADS=35
+//	VOYAGER_BATCH_MAX_HOURS=1
 //	VOYAGER_BATCH_INTERVAL_HOURS=14
 //	VOYAGER_FORCE_BATCH=1
-//	VOYAGER_DAILY_READS=100         per-account HTTP GETs / 24h
+//	VOYAGER_DAILY_READS=120
+//	VOYAGER_DAILY_SEARCHES=10
+//	VOYAGER_MONTHLY_SEARCHES=240
 //	VOYAGER_MIN_GAP_SEC=20
 //	VOYAGER_MAX_GAP_SEC=35
-//	VOYAGER_BURST_CAP=8
+//	VOYAGER_BURST_CAP=24
 //	VOYAGER_JOBS_PER_TICK=2
 //	VOYAGER_MAX_POSTS=2
-//	VOYAGER_USE_ENV_COOKIES=0       backups off by default
-//	VOYAGER_JOB_CHANGE_MAX_DAYS=150 #1 priority: role start within N days
+//	VOYAGER_USE_ENV_COOKIES=0
+//	VOYAGER_JOB_CHANGE_MAX_DAYS=150
 package main
 
 import (
@@ -55,8 +57,8 @@ func main() {
 	once := flag.Bool("once", false, "run one tick and exit")
 	batch := flag.Bool("batch", false, "run one production batch (target leads or max hours) then exit")
 	dry := flag.Bool("dry", false, "force dry poller (no LinkedIn HTTP)")
-	targetLeads := flag.Int("target-leads", 0, "batch: stop after this many ICP warm leads (0=env/default 50)")
-	maxHours := flag.Float64("max-hours", 0, "batch: max hours (0=env/default 14)")
+	targetLeads := flag.Int("target-leads", 0, "batch: stop after this many ICP warm leads (0=env/default 35)")
+	maxHours := flag.Float64("max-hours", 0, "batch: max hours of work then stop (0=env/default 1); next run after 14h")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -153,6 +155,23 @@ func main() {
 	w.StaleAfter = durationEnvSec("VOYAGER_STALE_AFTER_SEC", 90)
 	w.JobsPerTick = intEnv("VOYAGER_JOBS_PER_TICK", 2)
 	w.IdleSleep = durationEnvSec("VOYAGER_IDLE_SLEEP_SEC", 2)
+	// Settings → change LinkedIn cookie: pick up within ~2 min, no process restart.
+	if st != nil {
+		w.CookieReloader = func(ctx context.Context) {
+			sessions, err := st.ListCampaignLinkedInSessions(ctx)
+			if err != nil {
+				log.Warn("cookie hot-reload list failed", "err", err)
+				return
+			}
+			for _, s := range sessions {
+				id := "user_" + shortID(s.UserID)
+				if pool.RefreshCampaignCookie(s.CampaignID, id, s.LiAt) {
+					log.Info("hot-reloaded LinkedIn cookie (no restart needed)",
+						"campaign", s.CampaignID, "account", id)
+				}
+			}
+		}
+	}
 
 	log.Info("watcher pacing",
 		"stale_after", w.StaleAfter.String(),
@@ -195,11 +214,11 @@ func main() {
 
 		tgt := *targetLeads
 		if tgt <= 0 {
-			tgt = intEnv("VOYAGER_BATCH_TARGET_LEADS", 50)
+			tgt = intEnv("VOYAGER_BATCH_TARGET_LEADS", 35)
 		}
 		hours := *maxHours
 		if hours <= 0 {
-			hours = floatEnv("VOYAGER_BATCH_MAX_HOURS", 48)
+			hours = floatEnv("VOYAGER_BATCH_MAX_HOURS", 1)
 		}
 		maxDur := time.Duration(hours * float64(time.Hour))
 		// Capacity warning
@@ -248,14 +267,23 @@ func main() {
 			"hit_deadline", res.HitDeadline,
 		)
 		if !res.HitTarget {
-			log.Warn("batch finished under target — add accounts, competitors, or re-run next window",
-				"leads", res.LeadsWritten, "target", tgt)
+			if res.LeadsWritten == 0 {
+				log.Warn("batch finished with 0 leads — check logs for '0 findings this job' + poll failures",
+					"leads", 0, "target", tgt, "jobs", res.JobsProcessed, "ticks", res.Ticks,
+					"priority", "job_change(≤150d) → hiring → competitor → pain → funding",
+					"common_causes", "expired li_at (302), search budget exhausted, geo/title mismatch, no jobs seeded",
+					"next", "refresh LinkedIn cookie in Settings if 302s; re-run next 14h window or VOYAGER_FORCE_BATCH=1",
+				)
+			} else {
+				log.Warn("batch finished under target — continue next 14h window (progress kept in Contacts)",
+					"leads", res.LeadsWritten, "target", tgt)
+			}
 			os.Exit(2) // non-zero so cron can alert
 		}
 		return
 	}
 
-	log.Info("voyagerwatcher started (continuous); for 50-lead batches use -batch on a 12–14h cron")
+	log.Info("voyagerwatcher started (continuous); production: use -batch for 35 leads / ~1h then 14h wait")
 	if err := w.Run(ctx); err != nil && ctx.Err() == nil {
 		log.Error("watcher stopped", "err", err)
 		os.Exit(1)
@@ -367,17 +395,21 @@ func applyBatchEnvDefaults() {
 		}
 	}
 	setDefault("VOYAGER_USE_ENV_COOKIES", "0") // production: user cookies only
-	setDefault("VOYAGER_BATCH_TARGET_LEADS", "50")
-	// Slow fill window — UI shows matches as they arrive (not one big wait).
-	setDefault("VOYAGER_BATCH_MAX_HOURS", "48")
-	setDefault("VOYAGER_DAILY_READS", "100")
+	setDefault("VOYAGER_BATCH_TARGET_LEADS", "35")
+	// One focused window (~1h), then stop until next 14h slot.
+	setDefault("VOYAGER_BATCH_MAX_HOURS", "1")
+	setDefault("VOYAGER_BATCH_INTERVAL_HOURS", "14")
+	setDefault("VOYAGER_DAILY_READS", "120")
+	setDefault("VOYAGER_DAILY_SEARCHES", "10")
+	setDefault("VOYAGER_MONTHLY_SEARCHES", "240")
 	setDefault("VOYAGER_MIN_GAP_SEC", "20")
 	setDefault("VOYAGER_MAX_GAP_SEC", "35")
-	setDefault("VOYAGER_BURST_CAP", "10")
+	setDefault("VOYAGER_BURST_CAP", "24")
 	setDefault("VOYAGER_JOBS_PER_TICK", "2")
 	setDefault("VOYAGER_MAX_POSTS", "2")
 	setDefault("VOYAGER_STALE_AFTER_SEC", "90")
 	setDefault("VOYAGER_IDLE_SLEEP_SEC", "2")
+	setDefault("VOYAGER_JOB_CHANGE_MAX_DAYS", "150")
 }
 
 func estimateBatchCapacity(accounts int, limits voyager.AccountLimits, maxDur time.Duration) int {

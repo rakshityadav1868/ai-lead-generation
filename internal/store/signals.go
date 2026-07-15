@@ -117,7 +117,7 @@ func (s *Store) ClaimWatcherJobs(ctx context.Context, limit int, staleAfter time
 			  and ($3 = '' or campaign_id::text = $3)
 			order by
 			  -- #1 strategic window: always claim job_change first among due jobs
-			  -- (recently joined / role start <90d). Then fair rotation within kind.
+			  -- (profile-verified role start ≤150d). Then fair rotation within kind.
 			  case job_kind
 			    when 'job_change' then 0
 			    when 'hiring' then 1

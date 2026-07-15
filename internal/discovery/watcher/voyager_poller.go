@@ -618,59 +618,68 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 		return f, true, false
 	}
 
-	// ── 1) SHORTLIST: people search (title + geo + recentlyChangedJobs) ─────
-	filter := "recentlyChangedJobs:List(true)"
-	var qs []string
-	seenQ := map[string]struct{}{}
-	addQ := func(q string) {
-		q = strings.TrimSpace(q)
-		if q == "" {
-			return
-		}
-		k := strings.ToLower(q)
-		if _, ok := seenQ[k]; ok {
-			return
-		}
-		seenQ[k] = struct{}{}
-		qs = append(qs, q)
+	// ── 1) SHORTLIST: must return faces (don't burn day on empty CUL filters) ─
+	// Free LinkedIn often returns EMPTY for recentlyChangedJobs — try once, then
+	// fall back to title+geo and VERIFY dates ourselves (≤150d).
+	q := primary
+	// LinkedIn search hates long parenthetical titles.
+	if i := strings.Index(q, "("); i > 0 {
+		q = strings.TrimSpace(q[:i])
 	}
-	addQ(primary)
-	for _, t := range job.ICPTitles {
-		addQ(t)
-		if len(qs) >= 5 {
-			break
+	if q == "" {
+		q = "VP Sales"
+	}
+	// Prefer single US geo for yield on free accounts (still ICP-gated later).
+	searchGeo := geoIDs
+	if len(searchGeo) > 1 {
+		for _, id := range searchGeo {
+			if id == "103644278" {
+				searchGeo = []string{"103644278"}
+				break
+			}
+		}
+		if len(searchGeo) > 1 {
+			searchGeo = searchGeo[:1]
 		}
 	}
 
-	bucket := time.Now().UTC().Unix() / (20 * 60)
-	pageStarts := []int{0, 5, 10, 15, 20}
-	pageBase := stableIndex(job.ID+"|jc|"+fmt.Sprintf("%d", bucket), len(pageStarts))
-	maxQ := 4
-	if maxQ > len(qs) {
-		maxQ = len(qs)
-	}
-	// Cap profile opens per job tick (LinkedIn budget).
-	maxVerify := 10
+	// Cap profile opens per job (fast path feel + search quota).
+	maxVerify := 5
 	verified := 0
+	searchesUsed := 0
 
-	for i := 0; i < maxQ; i++ {
-		if len(collected) >= 6 || verified >= maxVerify {
-			break
+	runPeopleSearch := func(filter, label string, start int) []Finding {
+		if client.Account() != nil && !client.Account().CanSearch(time.Now()) {
+			if p.Log != nil {
+				d, m := client.Account().SearchBudgetLeft(time.Now())
+				p.Log.Warn("job_change search budget exhausted — stop searching",
+					"day_left", d, "month_left", m)
+			}
+			return nil
 		}
-		q := qs[i]
-		start := pageStarts[(pageBase+i)%len(pageStarts)]
-		path := peopleSearchPath(job, q, filter, start)
+		path := voyager.SearchPeoplePathPaged(q, filter, start, 10, searchGeo)
 		if p.Log != nil {
 			p.Log.Info("job_change people search", "q", q, "start", start,
-				"filter", "recentlyChangedJobs", "geo_ids", geoIDs, "origin", "FACETED_SEARCH",
-				"note", "pace + LinkedIn round-trip next (~20–35s); not stuck")
+				"filter", label, "geo_ids", searchGeo,
+				"note", "if empty, next strategy — not more empty pages")
 		}
 		findings, err := p.pollTyped(ctx, client, job, signalstore.KindJobChange, path)
-		lastErr = err
-		if err != nil || len(findings) == 0 {
-			continue
+		searchesUsed++
+		if client.Account() != nil {
+			client.Account().RecordSearch(time.Now())
 		}
-		if p.Log != nil && len(findings) > 0 {
+		lastErr = err
+		if err != nil {
+			return nil
+		}
+		return findings
+	}
+
+	processFindings := func(findings []Finding, usedRCJ bool) {
+		if len(findings) == 0 {
+			return
+		}
+		if p.Log != nil {
 			f0 := findings[0]
 			p.Log.Info("job_change shortlist sample",
 				"n", len(findings),
@@ -678,36 +687,28 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 				"title", shortTitle(f0.PersonTitle),
 				"company", f0.CompanyName,
 				"linkedin", f0.PersonLinkedInURL,
-				"note", "will verify strategic window (default ≤150d) on profiles that pass light title gate",
+				"max_days", maxDays,
 			)
 		}
 		for _, f := range findings {
-			if len(collected) >= 6 || verified >= maxVerify {
-				break
+			if len(collected) >= 5 || verified >= maxVerify {
+				return
 			}
 			select {
 			case <-ctx.Done():
-				return collected, ctx.Err()
+				return
 			default:
 			}
-			// Light pre-gate only (title + profile URL). Company/industry gates run
-			// AFTER profile enrich + at EvaluateBuyer promote — otherwise we drop
-			// every shortlist face and never open experience dates (UI stays empty).
 			if why := jobChangeShortlistOK(f, icp, job.TargetURL); why != "" {
 				skippedGate++
 				if p.Log != nil {
 					p.Log.Info("job_change shortlist skip",
-						"name", f.PersonName,
-						"title", shortTitle(f.PersonTitle),
-						"company", f.CompanyName,
-						"reason", why,
-					)
+						"name", f.PersonName, "title", shortTitle(f.PersonTitle), "reason", why)
 				}
 				continue
 			}
 			key := strings.ToLower(strings.TrimSpace(f.PersonLinkedInURL))
 			if key == "" {
-				skippedGate++
 				continue
 			}
 			if _, ok := known[key]; ok {
@@ -716,89 +717,78 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 			if _, ok := seenURL[key]; ok {
 				continue
 			}
-			// Shortlist tag only (does not promote by itself).
-			if len(geoIDs) > 0 {
+			if usedRCJ && len(geoIDs) > 0 {
 				f.Evidence = append(f.Evidence, signalstore.EvidenceLinkedInRecentlyChangedJobsGeo)
 			}
-			// Verify profile dates for strategic window; if outside window but still
-			// a strong ICP buyer (title+company), keep as "Matches your ICP".
 			verified++
 			if p.Log != nil {
 				p.Log.Info("job_change verifying profile window",
-					"name", f.PersonName,
-					"title", shortTitle(f.PersonTitle),
-					"linkedin", f.PersonLinkedInURL,
-					"max_days", maxDays,
-				)
+					"name", f.PersonName, "title", shortTitle(f.PersonTitle),
+					"linkedin", f.PersonLinkedInURL, "max_days", maxDays)
 			}
 			vf, ok, roleOld := verifyProfileDate(f)
 			if ok {
-				// Full ICP (incl. company) at promote time inside tryAddKind → EvaluateBuyer.
 				if !passesPollerGates(vf, icp, job.TargetURL) {
 					skippedGate++
-					if p.Log != nil {
-						p.Log.Info("job_change skip after profile (ICP/company)",
-							"name", vf.PersonName, "title", shortTitle(vf.PersonTitle),
-							"company", vf.CompanyName)
-					}
 					continue
 				}
 				tryAddKind(vf, signalstore.KindJobChange)
 				continue
 			}
 			if roleOld {
-				// e.g. CRO at Cresta since 2023 — not 90d, but still a great lead.
-				if !passesPollerGates(vf, icp, job.TargetURL) {
-					skippedGate++
-					continue
+				if passesPollerGates(vf, icp, job.TargetURL) {
+					keepAsICPMatch(vf, "title + company match your ICP")
 				}
-				keepAsICPMatch(vf, "title + company match your ICP")
 				continue
 			}
-			// Profile fetch failed / no date: only promote with join language, not free-pass.
 			if signalstore.LooksLikeLinkedInJobChangeInsight(f.TextSnippet) && passesPollerGates(f, icp, job.TargetURL) {
 				tryAddKind(f, signalstore.KindJobChange)
 			} else if p.Log != nil {
-				p.Log.Info("job_change no profile date — skip (need role start in window or join language)",
+				p.Log.Info("job_change no profile date — skip",
 					"name", f.PersonName, "title", shortTitle(f.PersonTitle))
 			}
 		}
 	}
 
-	// ── 2) CONTENT: join posts (optional — people who DID announce) ────────
-	if len(collected) < 4 {
-		contentQs := []string{
-			`excited to join ` + primary,
-			`thrilled to join ` + primary,
-			`recently joined ` + primary,
-			`new role as ` + primary,
+	// Strategy A: recentlyChangedJobs once at start=0.
+	fA := runPeopleSearch("recentlyChangedJobs:List(true)", "recentlyChangedJobs", 0)
+	processFindings(fA, true)
+
+	// Strategy B: title+geo only (returns faces on free accounts).
+	if len(collected) < 3 && verified < maxVerify {
+		fB := runPeopleSearch("", "title+geo", 0)
+		processFindings(fB, false)
+		if len(fB) == 0 {
+			// One more page only if first page empty/parse-failed.
+			fB2 := runPeopleSearch("", "title+geo", 5)
+			processFindings(fB2, false)
 		}
-		for _, q := range contentQs {
-			if len(collected) >= 6 {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return collected, ctx.Err()
-			default:
-			}
-			if p.Log != nil {
-				p.Log.Info("job_change content search", "q", q)
-			}
-			status, _, body, err := client.GetJSON(ctx, voyager.SearchPostsPath(q))
-			_ = status
-			if err != nil {
-				lastErr = err
-				continue
-			}
+	}
+
+	// ── 2) CONTENT: at most ONE join-post search (don't burn CUL) ───────────
+	if len(collected) < 2 && client.Account() != nil && client.Account().CanSearch(time.Now()) {
+		cq := `excited to join ` + q
+		if p.Log != nil {
+			p.Log.Info("job_change content search", "q", cq, "note", "single content try only")
+		}
+		status, _, body, err := client.GetJSON(ctx, voyager.SearchPostsPath(cq))
+		_ = status
+		searchesUsed++
+		client.Account().RecordSearch(time.Now())
+		if err != nil {
+			lastErr = err
+		} else {
 			for _, f := range parseContentPostAuthors(body, job, signalstore.KindJobChange) {
-				// Post text is already join language → verified 90d-style job change.
 				tryAddKind(f, signalstore.KindJobChange)
 			}
 		}
 	}
 
 	if p.Log != nil {
+		dayL, monL := 0, 0
+		if client.Account() != nil {
+			dayL, monL = client.Account().SearchBudgetLeft(time.Now())
+		}
 		p.Log.Info("job_change result",
 			"new_faces", len(collected),
 			"profile_ok", profileOK,
@@ -807,9 +797,11 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 			"skipped_no_date", skippedNoDate,
 			"skipped_icp_gate", skippedGate,
 			"max_days", maxDays,
-			"title", primary,
-			"geo_ids", len(geoIDs),
-			"note", "90d = profile start within window; else keep strong ICP as Matches your ICP",
+			"title", q,
+			"searches_used", searchesUsed,
+			"search_day_left", dayL,
+			"search_month_left", monL,
+			"note", "≤150d profile start = job_change; older ICP optional",
 		)
 	}
 	if len(collected) > 0 {

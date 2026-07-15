@@ -94,6 +94,10 @@ type Watcher struct {
 	RequireAccount bool
 	// CampaignID when set scopes claim + warm-lead counting to one launched agent.
 	CampaignID string
+	// CookieReloader hot-swaps li_at from DB without process restart (Settings change).
+	// Called at most every ~2 minutes from RunOnce.
+	CookieReloader func(ctx context.Context)
+	lastCookieLoad time.Time
 }
 
 // New builds a Watcher.
@@ -126,6 +130,12 @@ func New(repo signalstore.Repository, pool *voyager.Pool, poller Poller, log *sl
 // account" thrash).
 func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err error) {
 	now := time.Now()
+
+	// Hot-reload LinkedIn cookies from app settings without Ctrl+C restart.
+	if w.CookieReloader != nil && (w.lastCookieLoad.IsZero() || now.Sub(w.lastCookieLoad) >= 2*time.Minute) {
+		w.CookieReloader(ctx)
+		w.lastCookieLoad = now
+	}
 
 	if w.RequireAccount {
 		if w.pool.Len() == 0 {
@@ -257,11 +267,39 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 			processed++
 			continue
 		}
+		if len(findings) == 0 {
+			// Explicit zero-yield so ops can see why batch isn't filling (not silent 5m idle).
+			w.log.Info("0 findings this job",
+				"job", job.ID,
+				"kind", job.JobKind,
+				"account", acct.ID,
+				"target", firstNonEmpty(job.TargetURL, job.TargetKeyword),
+				"hint", zeroFindingsHint(job.JobKind),
+			)
+		}
 		n := w.persistFindings(ctx, job, findings)
 		written += n
 		processed++
 	}
 	return processed, written, nil
+}
+
+// zeroFindingsHint explains common empty outcomes per signal kind (ops / user-facing logs).
+func zeroFindingsHint(kind string) string {
+	switch kind {
+	case signalstore.JobJobChange:
+		return "no ICP buyer with role start ≤150d (filter/geo/title miss or all older than window)"
+	case signalstore.JobHiring:
+		return "no hiring posts matched keyword / no ICP people at hiring cos"
+	case signalstore.JobCompetitorPosts:
+		return "no competitor posts, no comments, or only competitor staff filtered out"
+	case signalstore.JobPainKeywords:
+		return "no posts matching pain keyword for ICP authors"
+	case signalstore.JobFunding:
+		return "no posts with real funding language"
+	default:
+		return "poll returned empty — check cookie, geo, ICP titles, daily search budget"
+	}
 }
 
 // countReadyAccounts returns how many pool accounts can take a call right now.
@@ -397,7 +435,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 	}
 }
 
-// BatchResult is the outcome of one 12–14h (or custom) production batch.
+// BatchResult is the outcome of one production batch (~1h window, then 14h rest).
 type BatchResult struct {
 	JobsProcessed int
 	LeadsWritten  int // warm contacts promoted (ICP buyers)
@@ -408,17 +446,17 @@ type BatchResult struct {
 }
 
 // RunBatch polls until lead target is hit or max duration elapses (or ctx cancel).
-// Designed for scheduled runs every ~12–14h aiming for a floor of N quality leads
-// across all five signal kinds (not zero-gap spam — account pool pacing still applies).
+// Designed for scheduled runs: ~1h work → stop → next window after ~14h, aiming
+// for N quality leads (default 35) across five signal kinds with safe pacing.
 //
 // Restart-safe: seeds LeadsWritten from Contacts already in the store so Ctrl+C /
-// re-run continues toward 50 total unique people (does not reset progress to 0).
+// re-run continues toward target unique people (does not reset progress to 0).
 func (w *Watcher) RunBatch(ctx context.Context, targetLeads int, maxDur time.Duration) (BatchResult, error) {
 	if targetLeads <= 0 {
-		targetLeads = 50
+		targetLeads = 35
 	}
 	if maxDur <= 0 {
-		maxDur = 14 * time.Hour
+		maxDur = 1 * time.Hour
 	}
 	start := time.Now()
 	deadline := start.Add(maxDur)

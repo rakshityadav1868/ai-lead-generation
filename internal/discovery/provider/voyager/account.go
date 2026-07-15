@@ -15,52 +15,73 @@ import (
 
 // AccountLimits are per-account Voyager safety ceilings (config-overridable).
 // DailyReads / gaps apply to each HTTP GET (not each watcher job).
+// Search* counters track people/content search separately (Commercial Use Limit).
 type AccountLimits struct {
-	// DailyReads is the hard ceiling of Voyager HTTP GETs per rolling 24h (default 80).
+	// DailyReads is the hard ceiling of ALL Voyager HTTP GETs per rolling 24h.
 	DailyReads int
-	// MinGap / MaxGap bound the inter-GET delay (default 45s–90s).
+	// DailySearches caps people/content search endpoints per day (free CUL).
+	DailySearches int
+	// MonthlySearches caps search endpoints per calendar month (free ~250–300 CUL).
+	MonthlySearches int
+	// MinGap / MaxGap bound the inter-GET delay.
 	MinGap time.Duration
 	MaxGap time.Duration
-	// BurstWindow + BurstCap cap GETs in a sliding window (default 8 / 10m).
+	// BurstWindow + BurstCap cap GETs in a sliding window.
+	// BurstCap high enough that normal 20–35s pacing never forces multi-minute waits.
 	BurstWindow time.Duration
 	BurstCap    int
 }
 
 // DefaultAccountLimits returns conservative per-account ceilings for user-cookie mode.
-// Speed comes from more tenants (each with their own cookie), not zero gaps on one login.
-// Gaps ~20–35s: faster than 45–90 (felt stuck) but not 1s bursts (flag risk).
+// Gaps ~20–35s: faster than 45–90 (bad UX) but not 1s bursts (flag risk).
 func DefaultAccountLimits() AccountLimits {
 	return AccountLimits{
-		DailyReads:  100,
-		MinGap:      20 * time.Second,
-		MaxGap:      35 * time.Second,
-		BurstWindow: 10 * time.Minute,
-		BurstCap:    10,
+		DailyReads:      120,
+		DailySearches:   10,
+		MonthlySearches: 240,
+		MinGap:          20 * time.Second,
+		MaxGap:          35 * time.Second,
+		BurstWindow:     5 * time.Minute,
+		BurstCap:        24, // ~ at 20s/gap, burst rarely trips; avoids 5m cool-downs
 	}
 }
 
 // FastTestLimits is near-zero pacing for unit tests (never use in production).
 func FastTestLimits() AccountLimits {
 	return AccountLimits{
-		DailyReads:  10_000,
-		MinGap:      time.Microsecond,
-		MaxGap:      time.Microsecond,
-		BurstWindow: time.Hour,
-		BurstCap:    10_000,
+		DailyReads:      10_000,
+		DailySearches:   10_000,
+		MonthlySearches: 10_000,
+		MinGap:          time.Microsecond,
+		MaxGap:          time.Microsecond,
+		BurstWindow:     time.Hour,
+		BurstCap:        10_000,
 	}
 }
 
 // LimitsFromEnv overrides defaults via env (optional).
 //
-//	VOYAGER_DAILY_READS=100
+//	VOYAGER_DAILY_READS=120
+//	VOYAGER_DAILY_SEARCHES=10
+//	VOYAGER_MONTHLY_SEARCHES=240
 //	VOYAGER_MIN_GAP_SEC=20
 //	VOYAGER_MAX_GAP_SEC=35
-//	VOYAGER_BURST_CAP=10
+//	VOYAGER_BURST_CAP=24
 func LimitsFromEnv() AccountLimits {
 	l := DefaultAccountLimits()
 	if v := os.Getenv("VOYAGER_DAILY_READS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			l.DailyReads = n
+		}
+	}
+	if v := os.Getenv("VOYAGER_DAILY_SEARCHES"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			l.DailySearches = n
+		}
+	}
+	if v := os.Getenv("VOYAGER_MONTHLY_SEARCHES"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			l.MonthlySearches = n
 		}
 	}
 	if v := os.Getenv("VOYAGER_MIN_GAP_SEC"); v != "" {
@@ -94,6 +115,9 @@ type Account struct {
 	mu            sync.Mutex
 	dayStart      time.Time
 	readsToday    int
+	searchesToday int
+	monthStart    time.Time // UTC month bucket for Commercial Use Limit
+	searchesMonth int
 	lastCall      time.Time
 	nextAllowed   time.Time // deterministic gap (do not re-sample every WaitDuration call)
 	burstTimes    []time.Time
@@ -122,6 +146,12 @@ func NewAccount(id, liAt string, limits AccountLimits) *Account {
 	}
 	if limits.BurstCap <= 0 {
 		limits.BurstCap = d.BurstCap
+	}
+	if limits.DailySearches <= 0 {
+		limits.DailySearches = d.DailySearches
+	}
+	if limits.MonthlySearches <= 0 {
+		limits.MonthlySearches = d.MonthlySearches
 	}
 	return &Account{
 		ID:     id,
@@ -192,7 +222,18 @@ func (a *Account) WaitDuration(now time.Time, rng *rand.Rand) time.Duration {
 	a.pruneBurst(now)
 	if len(a.burstTimes) >= a.limits.BurstCap {
 		oldest := a.burstTimes[0]
-		return oldest.Add(a.limits.BurstWindow).Sub(now)
+		bw := oldest.Add(a.limits.BurstWindow).Sub(now)
+		// Never force multi-minute surprise sleeps; cap burst wait at 2× MaxGap.
+		capW := a.limits.MaxGap * 2
+		if capW < 30*time.Second {
+			capW = 30 * time.Second
+		}
+		if bw > capW {
+			bw = capW
+		}
+		if bw > 0 {
+			return bw
+		}
 	}
 	if a.nextAllowed.IsZero() || !now.Before(a.nextAllowed) {
 		return 0
@@ -366,11 +407,57 @@ func (a *Account) rollDay(now time.Time) {
 	if a.dayStart.IsZero() || day.After(a.dayStart) {
 		a.dayStart = day
 		a.readsToday = 0
+		a.searchesToday = 0
 		a.burstTimes = nil
 		if !a.disabledUntil.IsZero() && !now.Before(a.disabledUntil) {
 			a.disabledUntil = time.Time{}
 		}
 	}
+	// Calendar month for search Commercial Use Limit.
+	month := time.Date(now.UTC().Year(), now.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
+	if a.monthStart.IsZero() || month.After(a.monthStart) {
+		a.monthStart = month
+		a.searchesMonth = 0
+	}
+}
+
+// CanSearch reports whether another people/content search is allowed (day + month).
+func (a *Account) CanSearch(now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.rollDay(now)
+	if a.searchesToday >= a.limits.DailySearches {
+		return false
+	}
+	if a.searchesMonth >= a.limits.MonthlySearches {
+		return false
+	}
+	return true
+}
+
+// RecordSearch counts one people/content search toward day + month CUL budgets.
+func (a *Account) RecordSearch(now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.rollDay(now)
+	a.searchesToday++
+	a.searchesMonth++
+}
+
+// SearchBudgetLeft returns remaining daily and monthly search slots.
+func (a *Account) SearchBudgetLeft(now time.Time) (dayLeft, monthLeft int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.rollDay(now)
+	dayLeft = a.limits.DailySearches - a.searchesToday
+	if dayLeft < 0 {
+		dayLeft = 0
+	}
+	monthLeft = a.limits.MonthlySearches - a.searchesMonth
+	if monthLeft < 0 {
+		monthLeft = 0
+	}
+	return dayLeft, monthLeft
 }
 
 func (a *Account) pruneBurst(now time.Time) {
