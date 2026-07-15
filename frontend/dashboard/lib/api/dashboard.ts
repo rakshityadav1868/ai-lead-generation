@@ -91,7 +91,7 @@ export async function getWorkspaceSettings() {
       ctx.campaignId ? CampaignRepository.getById(ctx.campaignId) : null,
     ]);
 
-    const isLinkedinConnected = !!(ctx?.linkedinEmail);
+    const isLinkedinConnected = !!(ctx?.linkedinConnected);
     const features = asStringList(profile?.features);
     const pains = asStringList(profile?.pain_points);
     const industries = profile?.target_industries?.length

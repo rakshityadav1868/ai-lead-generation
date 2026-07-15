@@ -1,9 +1,13 @@
 import { redirect } from "next/navigation";
 import { getWorkspaceSettings } from "@/lib/api/dashboard";
-import { getLinkedInInviteSettings } from "@/lib/onboarding/actions";
-import { Linkedin, LogOut, Mail } from "lucide-react";
+import {
+  getLinkedInInviteSettings,
+  getLinkedInSenderStatus,
+} from "@/lib/onboarding/actions";
+import { LogOut, Mail } from "lucide-react";
 import { Card, PageHeader } from "@/components/ui";
 import { LinkedInInviteLimit } from "@/components/LinkedInInviteLimit";
+import { LinkedInSenderSettings } from "@/components/LinkedInSenderSettings";
 import { WorkspaceCompanySettings } from "@/components/WorkspaceCompanySettings";
 import { getSessionUser } from "@/lib/auth/user";
 import { signOut } from "@/lib/auth/actions";
@@ -17,6 +21,7 @@ export default async function SettingsPage() {
   if (!user) redirect("/");
   const settings = await getWorkspaceSettings();
   const inviteSettings = await getLinkedInInviteSettings();
+  const linkedInSender = await getLinkedInSenderStatus();
 
   return (
     <div className="space-y-8">
@@ -75,8 +80,9 @@ export default async function SettingsPage() {
             Connected accounts
           </h2>
           <p className="mb-3 text-[12px] text-mist">
-            Workspace identity. Per-agent LinkedIn / Google senders are under{" "}
-            <span className="font-medium text-ink-soft">Agent → Settings</span>.
+            Workspace LinkedIn session powers discovery and outreach. You can change
+            email + cookie anytime — restart{" "}
+            <code className="text-ink-soft">voyagerwatcher</code> after updating.
           </p>
           <Card className="divide-y divide-ink/6">
             <div className="flex items-center gap-3 px-5 py-4">
@@ -91,24 +97,7 @@ export default async function SettingsPage() {
                 <p className="text-[12px] text-leaf-700">Connected · account email</p>
               </div>
             </div>
-            <div className="flex items-center gap-3 px-5 py-4">
-              <span
-                className="flex size-9 items-center justify-center rounded-xl bg-paper text-ink-soft"
-                aria-hidden
-              >
-                <Linkedin className="size-4" />
-              </span>
-              <div className="flex-1">
-                <p className="text-[13px] font-medium text-ink">
-                  LinkedIn{settings.linkedinEmail ? ` — ${settings.linkedinEmail}` : ""}
-                </p>
-                {settings.isLinkedinConnected ? (
-                  <p className="text-[12px] text-leaf-700">Connected · user outreach identity</p>
-                ) : (
-                  <p className="text-[12px] text-amber-600">Not connected · connect in onboarding</p>
-                )}
-              </div>
-            </div>
+            <LinkedInSenderSettings initial={linkedInSender} />
           </Card>
         </section>
 

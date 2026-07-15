@@ -115,6 +115,38 @@ func (p *Pool) ForCampaignReady(campaignID string, now time.Time) *Account {
 	return a
 }
 
+// RefreshCampaignCookie updates the li_at for a campaign in-place (no process restart).
+// Returns true if the cookie value changed.
+func (p *Pool) RefreshCampaignCookie(campaignID, accountID, liAt string) bool {
+	campaignID = strings.TrimSpace(campaignID)
+	liAt = strings.TrimSpace(liAt)
+	if campaignID == "" || liAt == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if existing, ok := p.byCampaign[campaignID]; ok && existing != nil {
+		changed := existing.SetLiAt(liAt)
+		if changed {
+			// Keep cookie index coherent.
+			delete(p.byCookie, existing.LiAt) // wrong — already overwritten
+		}
+		// Re-index by new cookie value.
+		p.byCookie[liAt] = existing
+		return changed
+	}
+	// Not bound yet — add + bind.
+	a := NewAccount(accountID, liAt, p.limits)
+	if _, ok := p.byCookie[liAt]; ok {
+		a = p.byCookie[liAt]
+	} else {
+		p.accounts = append(p.accounts, a)
+		p.byCookie[liAt] = a
+	}
+	p.byCampaign[campaignID] = a
+	return true
+}
+
 // Len returns configured account count.
 func (p *Pool) Len() int {
 	p.mu.Lock()

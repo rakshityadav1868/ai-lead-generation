@@ -3,6 +3,7 @@ package voyager
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"math/rand"
 	"os"
@@ -27,13 +28,14 @@ type AccountLimits struct {
 
 // DefaultAccountLimits returns conservative per-account ceilings for user-cookie mode.
 // Speed comes from more tenants (each with their own cookie), not zero gaps on one login.
+// Gaps ~20–35s: faster than 45–90 (felt stuck) but not 1s bursts (flag risk).
 func DefaultAccountLimits() AccountLimits {
 	return AccountLimits{
-		DailyReads:  80,
-		MinGap:      45 * time.Second,
-		MaxGap:      90 * time.Second,
+		DailyReads:  100,
+		MinGap:      20 * time.Second,
+		MaxGap:      35 * time.Second,
 		BurstWindow: 10 * time.Minute,
-		BurstCap:    8,
+		BurstCap:    10,
 	}
 }
 
@@ -50,10 +52,10 @@ func FastTestLimits() AccountLimits {
 
 // LimitsFromEnv overrides defaults via env (optional).
 //
-//	VOYAGER_DAILY_READS=80
-//	VOYAGER_MIN_GAP_SEC=45
-//	VOYAGER_MAX_GAP_SEC=90
-//	VOYAGER_BURST_CAP=8
+//	VOYAGER_DAILY_READS=100
+//	VOYAGER_MIN_GAP_SEC=20
+//	VOYAGER_MAX_GAP_SEC=35
+//	VOYAGER_BURST_CAP=10
 func LimitsFromEnv() AccountLimits {
 	l := DefaultAccountLimits()
 	if v := os.Getenv("VOYAGER_DAILY_READS"); v != "" {
@@ -225,6 +227,9 @@ func (a *Account) RecordSuccessWithRNG(now time.Time, rng *rand.Rand) {
 // Pace blocks until this account may perform another Voyager HTTP GET.
 // Returns an error when the account is hard-stopped, daily budget is exhausted,
 // or ctx is cancelled. Call once before every LinkedIn HTTP request.
+//
+// When wait > 2s, logs once so operators do not think the process hung
+// (people-search log prints before GetJSON, which then paces 45–90s).
 func (a *Account) Pace(ctx context.Context, rng *rand.Rand) error {
 	if a == nil {
 		return fmt.Errorf("voyager: nil account")
@@ -232,6 +237,7 @@ func (a *Account) Pace(ctx context.Context, rng *rand.Rand) error {
 	if rng == nil {
 		rng = rand.New(rand.NewSource(time.Now().UnixNano()))
 	}
+	logged := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -247,6 +253,14 @@ func (a *Account) Pace(ctx context.Context, rng *rand.Rand) error {
 		if wait == 0 {
 			// Available false but WaitDuration 0 — brief yield (burst edge).
 			wait = 200 * time.Millisecond
+		}
+		if !logged && wait > 2*time.Second {
+			logged = true
+			slog.Info("voyager safe pace — waiting before next LinkedIn call",
+				"account", a.ID,
+				"wait", wait.Round(time.Second).String(),
+				"note", "not stuck; ban-safe gap (usually 20–35s)",
+			)
 		}
 		// Slice long waits so context cancel is responsive.
 		slice := wait
@@ -266,6 +280,25 @@ func (a *Account) Limits() AccountLimits {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.limits
+}
+
+// SetLiAt hot-swaps the session cookie without recreating the Account
+// (preserves daily budget / pacing). Clears sticky CSRF so next call re-bootstraps.
+// No-op if the cookie value is unchanged.
+func (a *Account) SetLiAt(liAt string) bool {
+	liAt = strings.TrimSpace(liAt)
+	if liAt == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.LiAt == liAt {
+		return false
+	}
+	a.LiAt = liAt
+	a.csrfToken = ""
+	a.csrfDay = time.Time{}
+	return true
 }
 
 // HardStop zeros the remaining daily budget and removes the account until next day.

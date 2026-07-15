@@ -822,7 +822,8 @@ export async function processGtmData(): Promise<GtmData> {
     const campaignId = ctx.campaignId;
     const businessProfileId = ctx.businessProfileId;
     const linkedinEmail = (ctx.linkedinEmail ?? "").trim();
-    const linkedinConnected = !!linkedinEmail;
+    // Connected = real li_at session cookie (not just an email label).
+    const linkedinConnected = !!ctx.linkedinConnected;
 
     const [
       agentRows,

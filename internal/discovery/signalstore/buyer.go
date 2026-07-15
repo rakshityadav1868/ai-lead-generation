@@ -22,7 +22,7 @@ const (
 	EvidenceLinkedInRecentlyChangedJobsGeo = "linkedin_recently_changed_jobs_geo"
 	EvidenceLinkedInActivelyHiringGeo      = "linkedin_actively_hiring_geo"
 	// Profile experience: current role start date is within the strategic window
-	// (default 90 days). Ground-truth verification — no post required.
+	// (default 150 days). Ground-truth verification — no post required.
 	EvidenceProfileCurrentRoleRecent = "profile_current_role_recent"
 )
 

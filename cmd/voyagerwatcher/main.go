@@ -23,14 +23,14 @@
 //	VOYAGER_BATCH_MAX_HOURS=48
 //	VOYAGER_BATCH_INTERVAL_HOURS=14
 //	VOYAGER_FORCE_BATCH=1
-//	VOYAGER_DAILY_READS=80          per-account HTTP GETs / 24h
-//	VOYAGER_MIN_GAP_SEC=45
-//	VOYAGER_MAX_GAP_SEC=90
+//	VOYAGER_DAILY_READS=100         per-account HTTP GETs / 24h
+//	VOYAGER_MIN_GAP_SEC=20
+//	VOYAGER_MAX_GAP_SEC=35
 //	VOYAGER_BURST_CAP=8
 //	VOYAGER_JOBS_PER_TICK=2
 //	VOYAGER_MAX_POSTS=2
 //	VOYAGER_USE_ENV_COOKIES=0       backups off by default
-//	VOYAGER_JOB_CHANGE_MAX_DAYS=90  #1 priority: role start within N days
+//	VOYAGER_JOB_CHANGE_MAX_DAYS=150 #1 priority: role start within N days
 package main
 
 import (
@@ -160,7 +160,7 @@ func main() {
 		"idle_sleep", w.IdleSleep.String(),
 	)
 
-	// Continuous / -once: seed job_change (90d) + other kinds so claim order can
+	// Continuous / -once: seed job_change (strategic window) + other kinds so claim order can
 	// prioritize strategic window. -batch has its own prepareBatchJobs path.
 	if st != nil && !*batch {
 		if n, cerr := ensureContinuousJobs(ctx, st, log); cerr != nil {
@@ -264,7 +264,7 @@ func main() {
 }
 
 // ensureContinuousJobs seeds the launched campaign's watcher jobs (idempotent),
-// especially job_change per ICP title for the <90d strategic window.
+// especially job_change per ICP title for the strategic window (default 150d).
 func ensureContinuousJobs(ctx context.Context, st *store.Store, log *slog.Logger) (int, error) {
 	campaignID, agentName, err := st.ActiveLaunchedCampaign(ctx)
 	if err != nil {
@@ -370,10 +370,10 @@ func applyBatchEnvDefaults() {
 	setDefault("VOYAGER_BATCH_TARGET_LEADS", "50")
 	// Slow fill window — UI shows matches as they arrive (not one big wait).
 	setDefault("VOYAGER_BATCH_MAX_HOURS", "48")
-	setDefault("VOYAGER_DAILY_READS", "80")
-	setDefault("VOYAGER_MIN_GAP_SEC", "45")
-	setDefault("VOYAGER_MAX_GAP_SEC", "90")
-	setDefault("VOYAGER_BURST_CAP", "8")
+	setDefault("VOYAGER_DAILY_READS", "100")
+	setDefault("VOYAGER_MIN_GAP_SEC", "20")
+	setDefault("VOYAGER_MAX_GAP_SEC", "35")
+	setDefault("VOYAGER_BURST_CAP", "10")
 	setDefault("VOYAGER_JOBS_PER_TICK", "2")
 	setDefault("VOYAGER_MAX_POSTS", "2")
 	setDefault("VOYAGER_STALE_AFTER_SEC", "90")
