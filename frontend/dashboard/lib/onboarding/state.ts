@@ -26,6 +26,8 @@ export type OnboardingContext = {
   completed: boolean;
   /** LinkedIn email stored in DB (empty string when not yet connected) */
   linkedinEmail: string;
+  /** True when a non-empty li_at session cookie is stored for discovery/outreach */
+  linkedinConnected: boolean;
 };
 
 /**
@@ -115,13 +117,15 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
       campaign_id: string | null;
       completed_at: string | null;
       linkedin_email: string | null;
+      linkedin_li_at: string | null;
     }[]
   >`
     insert into onboarding_states (user_id)
     values (${dbUserId}::uuid)
     on conflict (user_id) do update set user_id = excluded.user_id
-    returning current_step, business_profile_id, campaign_id, completed_at, linkedin_email`;
+    returning current_step, business_profile_id, campaign_id, completed_at, linkedin_email, linkedin_li_at`;
 
+  const liAt = (state.linkedin_li_at ?? "").trim();
   return {
     user,
     dbUserId,
@@ -130,6 +134,7 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
     campaignId: state.campaign_id,
     completed: state.completed_at !== null,
     linkedinEmail: state.linkedin_email ?? "",
+    linkedinConnected: liAt.length > 0,
   };
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand"
 	"net/http"
 	"net/http/cookiejar"
@@ -84,59 +85,54 @@ func (c *HTTPClient) EnsureSession(ctx context.Context) error {
 		},
 	}
 
-	csrf := ""
-	for _, path := range []string{"/feed/", "/", "/voyager/api/me"} {
-		// Bootstrap hits also count toward daily budget + inter-call gap.
-		if err := c.account.Pace(ctx, rand.New(rand.NewSource(time.Now().UnixNano()))); err != nil {
-			return err
-		}
-		u := c.base + path
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return err
-		}
-		req.Header.Set("User-Agent", defaultUA)
-		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-		req.Header.Set("Cookie", "li_at="+c.account.LiAt)
-		if path == "/voyager/api/me" {
-			req.Header.Set("Accept", "application/vnd.linkedin.normalized+json+2.1")
-			req.Header.Set("x-restli-protocol-version", "2.0.0")
-		}
+	// Bootstrap = one human-like open of /feed (NOT a 1s multi-hit burst — flag risk).
+	// Full 45–90s safe pace applies here and to every real API GetJSON after.
+	slog.Info("voyager session bootstrap",
+		"account", c.account.ID,
+		"note", "single /feed open for CSRF — safe pace, no rapid login spam",
+	)
 
-		resp, err := boot.Do(req)
-		// Count the attempt whether or not we got a CSRF (prevents bootstrap thrash).
-		if !c.account.IsHardStopped(time.Now()) {
-			c.account.RecordSuccess(time.Now())
-		}
-		if err != nil {
-			continue
-		}
-		// Pull Set-Cookie from this hop.
+	if err := c.account.Pace(ctx, rand.New(rand.NewSource(time.Now().UnixNano()))); err != nil {
+		return err
+	}
+
+	csrf := ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/feed/", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", defaultUA)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("Cookie", "li_at="+c.account.LiAt)
+
+	resp, err := boot.Do(req)
+	if !c.account.IsHardStopped(time.Now()) {
+		c.account.RecordSuccess(time.Now())
+	}
+	if err == nil {
 		for _, ck := range resp.Cookies() {
 			if strings.EqualFold(ck.Name, "JSESSIONID") {
 				csrf = strings.Trim(ck.Value, `"`)
 			}
 		}
-		// Also parse raw Set-Cookie headers (some transports strip quotes oddly).
 		if csrf == "" {
 			csrf = jsessionFromHeaders(resp.Header)
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
-
 		if csrf == "" {
 			csrf = c.readJSESSIONIDFromJar()
-		}
-		if csrf != "" {
-			break
 		}
 	}
 
 	if csrf == "" {
-		// Last resort: many LinkedIn clients mint a client-side ajax token.
-		// Real servers often still accept a fresh ajax:{timestamp} paired with valid li_at.
+		// Prefer synthetic ajax token over extra LinkedIn hits during login.
 		csrf = fmt.Sprintf("ajax:%d", time.Now().UnixNano()/1e6)
+		slog.Info("voyager bootstrap using synthetic csrf",
+			"account", c.account.ID,
+			"note", "no JSESSIONID from /feed — ajax token fallback (no extra hits)",
+		)
 	}
 
 	c.account.SetCSRF(csrf, time.Now())
@@ -209,6 +205,15 @@ func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, loca
 		return 0, "", nil, err
 	}
 	c.applyHeaders(req)
+
+	// Short path label for logs (avoid dumping full query strings every time).
+	logPath := path
+	if i := strings.Index(logPath, "?"); i > 0 && i < 80 {
+		logPath = logPath[:i] + "?…"
+	} else if len(logPath) > 96 {
+		logPath = logPath[:93] + "…"
+	}
+	slog.Info("voyager HTTP request", "account", accountID(c), "path", logPath)
 
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -294,6 +299,13 @@ func truncateBody(b []byte, n int) string {
 		return s[:n] + "…"
 	}
 	return s
+}
+
+func accountID(c *HTTPClient) string {
+	if c == nil || c.account == nil {
+		return ""
+	}
+	return c.account.ID
 }
 
 // CompanyUpdatesPath builds a company feed path from a LinkedIn company URL,

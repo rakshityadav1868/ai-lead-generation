@@ -26,6 +26,7 @@ import {
   Search,
 } from "lucide-react";
 import { getAgentContacts, setLeadsSourcing } from "@/lib/api/agents";
+import { LinkedInSenderSettings } from "@/components/LinkedInSenderSettings";
 import {
   type Agent,
   activities,
@@ -922,7 +923,6 @@ function AgentSettings({ agent }: { agent: Agent }) {
   }, [storageKey]);
 
   const liConnected = s.linkedinConnected;
-  const liEmail = s.linkedinAccount || "Not connected";
   const gConnected = s.googleConnected;
   const gEmail = s.googleAccount || "Not connected";
 
@@ -964,31 +964,15 @@ function AgentSettings({ agent }: { agent: Agent }) {
 
       {/* Senders */}
       <SettingSection title="Senders">
-        {/* LinkedIn */}
-        <div className="flex flex-wrap items-center gap-3 px-5 py-4">
-          <span
-            className={cn(
-              "flex size-10 items-center justify-center rounded-xl",
-              liConnected ? "bg-[#0A66C2]/10 text-[#0A66C2]" : "bg-paper text-mist",
-            )}
-          >
-            <Linkedin className="size-5" fill={liConnected ? "currentColor" : "none"} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-ink">LinkedIn sender</p>
-            <p className="truncate text-[12px] text-ink-soft">{liEmail}</p>
-          </div>
-          <span
-            className={cn(
-              "rounded-full px-2.5 py-1 text-[11px] font-semibold",
-              liConnected
-                ? "bg-leaf-50 text-leaf-800"
-                : "bg-amber-50 text-amber-800",
-            )}
-          >
-            {liConnected ? "Connected" : "Disconnected"}
-          </span>
-        </div>
+        {/* LinkedIn — change email + li_at; same workspace cookie as discovery */}
+        <LinkedInSenderSettings
+          compact
+          initial={{
+            connected: liConnected,
+            email: s.linkedinAccount || "",
+            cookieHint: liConnected ? "•••• saved" : "",
+          }}
+        />
         {/* Google */}
         <div className="flex flex-wrap items-center gap-3 px-5 py-4">
           <span

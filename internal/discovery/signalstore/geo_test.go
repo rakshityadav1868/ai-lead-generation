@@ -50,6 +50,27 @@ func TestLocationICPFitRejectsIndiaLocal(t *testing.T) {
 		t.Fatalf("SF must pass: %s", why)
 	}
 
+	// City + state abbrev (production LinkedIn cards).
+	ok, why = signalstore.LocationICPFit("Boston, MA", "VP of Sales", "Acme", allow)
+	if !ok {
+		t.Fatalf("Boston, MA must pass: %s", why)
+	}
+	ok, why = signalstore.LocationICPFit("United States", "VP of Sales", "Acme", allow)
+	if !ok {
+		t.Fatalf("United States label must pass: %s", why)
+	}
+
+	// Onboarding often stores regions, not country names.
+	regions := []string{"North America", "Europe", "Asia-Pacific"}
+	ok, why = signalstore.LocationICPFit("San Francisco, CA", "VP of Sales", "Fathom", regions)
+	if !ok {
+		t.Fatalf("SF under North America region must pass: %s", why)
+	}
+	ok, why = signalstore.LocationICPFit("London, England", "Head of Sales", "Acme", regions)
+	if !ok {
+		t.Fatalf("London under Europe region must pass: %s", why)
+	}
+
 	// Indianapolis must NOT match "india" substring.
 	ok, why = signalstore.LocationICPFit("Indianapolis, Indiana, United States", "CRO", "Acme", allow)
 	if !ok {

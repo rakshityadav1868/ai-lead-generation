@@ -32,19 +32,38 @@ var linkedInGeoIDs = map[string]string{
 
 // GeoIDsForLocations maps campaign country/region labels to LinkedIn geo IDs.
 // Deduped, stable order. Empty if nothing maps (caller should not search open-world).
+// Regions like "North America" expand to US+CA (multiple IDs).
 func GeoIDsForLocations(locations []string) []string {
 	seen := map[string]struct{}{}
 	var out []string
-	for _, loc := range locations {
-		id := geoIDForLabel(loc)
+	add := func(id string) {
 		if id == "" {
-			continue
+			return
 		}
 		if _, ok := seen[id]; ok {
-			continue
+			return
 		}
 		seen[id] = struct{}{}
 		out = append(out, id)
+	}
+	for _, loc := range locations {
+		low := strings.ToLower(strings.TrimSpace(loc))
+		if low == "" {
+			continue
+		}
+		// Prefer expanded countries for regions (multiple geo URNs).
+		expanded := expandLocationLabel(low)
+		if len(expanded) > 1 || (len(expanded) == 1 && expanded[0] != low) {
+			for _, exp := range expanded {
+				if id, ok := linkedInGeoIDs[exp]; ok {
+					add(id)
+				} else {
+					add(geoIDForLabel(exp))
+				}
+			}
+			continue
+		}
+		add(geoIDForLabel(loc))
 	}
 	return out
 }
@@ -53,6 +72,12 @@ func geoIDForLabel(label string) string {
 	low := strings.ToLower(strings.TrimSpace(label))
 	if low == "" {
 		return ""
+	}
+	// Expand broad regions before single-key lookup (North America ≠ only "america").
+	for _, exp := range expandLocationLabel(low) {
+		if id, ok := linkedInGeoIDs[exp]; ok {
+			return id
+		}
 	}
 	if id, ok := linkedInGeoIDs[low]; ok {
 		return id
@@ -64,6 +89,26 @@ func geoIDForLabel(label string) string {
 		}
 	}
 	return ""
+}
+
+// expandLocationLabel maps onboarding regions (North America, Europe, …) to
+// concrete country keys used by geo IDs and allowlist matching.
+func expandLocationLabel(label string) []string {
+	low := strings.ToLower(strings.TrimSpace(label))
+	switch {
+	case low == "north america" || low == "na" || strings.Contains(low, "north america"):
+		return []string{"united states", "canada", "usa", "us"}
+	case low == "europe" || low == "eu" || low == "emea" || strings.Contains(low, "europe"):
+		return []string{"united kingdom", "uk", "germany", "france", "netherlands", "ireland"}
+	case low == "asia-pacific" || low == "asia pacific" || low == "apac" ||
+		strings.Contains(low, "asia-pacific") || strings.Contains(low, "asia pacific"):
+		// APAC without auto-including India (cookie-local flood). SG + AU primary.
+		return []string{"australia", "singapore"}
+	case low == "latin america" || low == "latam" || strings.Contains(low, "latin america"):
+		return []string{} // no geo IDs mapped yet
+	default:
+		return []string{low}
+	}
 }
 
 // indiaLocationMarkers — hard-block when India is not in the campaign allowlist.
@@ -205,11 +250,64 @@ func locationMatchesAllowlist(loc string, allow []string) bool {
 		if strings.Contains(loc, a) || strings.Contains(a, loc) {
 			return true
 		}
-		// Country aliases / cities.
+		// Expand regions (North America → US/CA tokens) then match cities/states.
+		for _, exp := range expandLocationLabel(a) {
+			if exp != a && (strings.Contains(loc, exp) || strings.Contains(exp, loc)) {
+				return true
+			}
+			for _, tok := range countryMatchTokens(exp) {
+				if tok != "" && strings.Contains(loc, tok) {
+					return true
+				}
+			}
+		}
+		// Country aliases / cities for the raw allow label too.
 		for _, tok := range countryMatchTokens(a) {
 			if tok != "" && strings.Contains(loc, tok) {
 				return true
 			}
+		}
+	}
+	// US state abbreviations: "Boston, MA", "San Francisco, CA", "Seattle, WA"
+	if usStateAbbrInLocation(loc) {
+		for _, a := range allow {
+			a = strings.ToLower(strings.TrimSpace(a))
+			if a == "united states" || a == "usa" || a == "us" || a == "north america" ||
+				strings.Contains(a, "north america") || a == "america" {
+				return true
+			}
+			// Expanded allow already handled above; also if any expand is US.
+			for _, exp := range expandLocationLabel(a) {
+				if exp == "united states" || exp == "usa" || exp == "us" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// usStateAbbrInLocation detects ", CA", ", MA", " NY" style US state codes.
+func usStateAbbrInLocation(loc string) bool {
+	loc = strings.ToLower(strings.TrimSpace(loc))
+	if loc == "" {
+		return false
+	}
+	// Common two-letter US states appearing after a comma or as standalone.
+	states := []string{
+		"al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "id",
+		"il", "in", "ia", "ks", "ky", "la", "me", "md", "ma", "mi", "mn", "ms",
+		"mo", "mt", "ne", "nv", "nh", "nj", "nm", "ny", "nc", "nd", "oh", "ok",
+		"or", "pa", "ri", "sc", "sd", "tn", "tx", "ut", "vt", "va", "wa", "wv",
+		"wi", "wy", "dc",
+	}
+	// ", ca" / ", ma" / " ca," patterns
+	padded := " " + strings.ReplaceAll(loc, ",", " , ") + " "
+	for _, st := range states {
+		if strings.Contains(padded, " "+st+" ") || strings.Contains(padded, " "+st+",") ||
+			strings.HasSuffix(loc, " "+st) || strings.HasSuffix(loc, ","+st) ||
+			strings.HasSuffix(loc, ", "+st) {
+			return true
 		}
 	}
 	return false
@@ -217,16 +315,42 @@ func locationMatchesAllowlist(loc string, allow []string) bool {
 
 func countryMatchTokens(country string) []string {
 	c := strings.ToLower(strings.TrimSpace(country))
+	// Regions first.
+	switch {
+	case c == "north america" || strings.Contains(c, "north america"):
+		var out []string
+		out = append(out, countryMatchTokens("united states")...)
+		out = append(out, countryMatchTokens("canada")...)
+		return out
+	case c == "europe" || c == "eu" || c == "emea" || strings.Contains(c, "europe"):
+		var out []string
+		for _, x := range []string{"united kingdom", "germany", "france", "netherlands", "ireland"} {
+			out = append(out, countryMatchTokens(x)...)
+		}
+		return out
+	case c == "asia-pacific" || c == "asia pacific" || c == "apac" ||
+		strings.Contains(c, "asia-pacific") || strings.Contains(c, "asia pacific"):
+		var out []string
+		for _, x := range []string{"australia", "singapore"} {
+			out = append(out, countryMatchTokens(x)...)
+		}
+		return out
+	}
 	switch {
 	case c == "united states" || c == "usa" || c == "us" || c == "u.s." || c == "u.s.a." || c == "america":
 		return []string{
 			"united states", "usa", "u.s.", "america",
-			"new york", "california", "texas", "florida", "illinois",
-			"washington", "seattle", "san francisco", "los angeles", "boston",
-			"chicago", "austin", "denver", "atlanta", "miami", "dallas",
-			"san diego", "san jose", "bay area", "silicon valley",
+			// State names + major metros (LinkedIn secondarySubtitle style)
+			"new york", "california", "texas", "florida", "illinois", "massachusetts",
+			"washington", "colorado", "georgia", "arizona", "oregon", "pennsylvania",
+			"ohio", "michigan", "north carolina", "new jersey", "virginia", "tennessee",
+			"seattle", "san francisco", "los angeles", "boston", "chicago", "austin",
+			"denver", "atlanta", "miami", "dallas", "houston", "phoenix", "portland",
+			"san diego", "san jose", "bay area", "silicon valley", "brooklyn", "manhattan",
 			"remote, united states", "greater new york", "greater boston",
 			"greater chicago", "greater seattle", "greater los angeles",
+			// state abbreviations as whole tokens matched via usStateAbbrInLocation
+			", ca", ", ny", ", tx", ", wa", ", ma", ", il", ", co", ", ga", ", fl",
 		}
 	case c == "united kingdom" || c == "uk" || c == "great britain" || c == "england":
 		return []string{

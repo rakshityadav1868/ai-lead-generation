@@ -108,11 +108,13 @@ func TestFiveSignalBuyerPipelinePromotesOnlyRealBuyers(t *testing.T) {
 
 	w := watcher.New(mem, pool, multiKindStub{}, nil)
 	w.RequireAccount = true
-	w.StaleAfter = 0
-	w.JobsPerTick = 12
+	// One account → one job/tick. After claim, job is not due until StaleAfter;
+	// use a long stale so job_change does not monopolize every tick.
+	w.StaleAfter = time.Hour
+	w.JobsPerTick = 1
 
-	// Process all jobs (may need multiple ticks due to per-account claim limit).
-	for i := 0; i < 10; i++ {
+	// Process all signal kinds (job_change first, then hiring, competitor, pain, funding…).
+	for i := 0; i < 12; i++ {
 		_, _, err := w.RunOnce(ctx)
 		if err != nil {
 			t.Fatal(err)

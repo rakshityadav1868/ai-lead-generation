@@ -3,6 +3,7 @@
 // Onboarding server actions — every step reads/writes PostgreSQL and starts
 // backend jobs on the Go pipeline server. The UI never owns data.
 
+import { revalidatePath } from "next/cache";
 import { getSql } from "@/lib/db/client";
 import { getOnboardingContext, setOnboardingStep, type Step } from "./state";
 import { MAX_WEEKLY_INVITES } from "./constants";
@@ -550,6 +551,15 @@ export async function savePlan(
   return {};
 }
 
+function validateLinkedInCookie(liAt: string): string | null {
+  const v = liAt.trim();
+  if (!v) return "Paste your LinkedIn li_at cookie.";
+  if (v.length < 40) return "That li_at value looks too short — paste the full cookie.";
+  // Real LinkedIn li_at cookies are long base64-ish tokens (often start with AQED…).
+  if (/\s/.test(v)) return "li_at should be a single cookie value with no spaces.";
+  return null;
+}
+
 // connectLinkedInAccount saves the user's single LinkedIn session (li_at) and
 // advances to launch. No discovery preview job is started — the Watcher picks
 // up watcher_jobs registered at launch (docs/new_arc.md).
@@ -572,6 +582,8 @@ export async function connectLinkedInAccount(input: {
       return { error: "Paste your LinkedIn li_at cookie to connect one account." };
     }
   } else {
+    const bad = validateLinkedInCookie(liAt);
+    if (bad) return { error: bad };
     await sql`
       update onboarding_states set
         linkedin_li_at = ${liAt},
@@ -586,6 +598,110 @@ export async function connectLinkedInAccount(input: {
 
   await setOnboardingStep(ctx.dbUserId, "launch");
   return {};
+}
+
+export type LinkedInSenderStatus = {
+  connected: boolean;
+  email: string;
+  /** Masked cookie preview when connected (never full secret). */
+  cookieHint: string;
+};
+
+/** Workspace LinkedIn sender status (settings + agent settings). */
+export async function getLinkedInSenderStatus(): Promise<LinkedInSenderStatus> {
+  const empty: LinkedInSenderStatus = { connected: false, email: "", cookieHint: "" };
+  try {
+    const ctx = await getOnboardingContext();
+    if (!ctx?.dbUserId) return empty;
+    const sql = getSql();
+    const [row] = await sql<{ linkedin_li_at: string | null; linkedin_email: string | null }[]>`
+      select linkedin_li_at, linkedin_email from onboarding_states
+      where user_id = ${ctx.dbUserId}::uuid`;
+    const liAt = (row?.linkedin_li_at ?? "").trim();
+    const email = (row?.linkedin_email ?? "").trim();
+    if (!liAt) return { connected: false, email, cookieHint: "" };
+    const hint =
+      liAt.length > 12 ? `${liAt.slice(0, 6)}…${liAt.slice(-4)}` : "•••• saved";
+    return { connected: true, email, cookieHint: hint };
+  } catch {
+    return empty;
+  }
+}
+
+/**
+ * Update the workspace LinkedIn account used for discovery (voyagerwatcher)
+ * and outreach.
+ *
+ * - Email can be changed alone (label) when a cookie is already saved.
+ * - New li_at is required only when connecting the first time or replacing the session.
+ */
+export async function updateLinkedInAccount(input: {
+  email: string;
+  liAt?: string;
+}): Promise<{ ok: boolean; error?: string; email?: string; connected?: boolean }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.dbUserId) return { ok: false, error: "Not signed in." };
+
+  const email = (input.email ?? "").trim().toLowerCase();
+  const liAt = (input.liAt ?? "").trim();
+
+  if (!email || !email.includes("@")) {
+    return { ok: false, error: "Enter the LinkedIn account email (label for this sender)." };
+  }
+
+  const sql = getSql();
+  const [existing] = await sql<{ linkedin_li_at: string | null }[]>`
+    select linkedin_li_at from onboarding_states
+    where user_id = ${ctx.dbUserId}::uuid`;
+  const haveCookie = !!(existing?.linkedin_li_at ?? "").trim();
+
+  if (liAt) {
+    const bad = validateLinkedInCookie(liAt);
+    if (bad) return { ok: false, error: bad };
+    await sql`
+      update onboarding_states set
+        linkedin_li_at = ${liAt},
+        linkedin_email = ${email},
+        updated_at = now()
+      where user_id = ${ctx.dbUserId}::uuid`;
+  } else if (haveCookie) {
+    // Email-only update — keep existing session cookie.
+    await sql`
+      update onboarding_states set
+        linkedin_email = ${email},
+        updated_at = now()
+      where user_id = ${ctx.dbUserId}::uuid`;
+  } else {
+    return {
+      ok: false,
+      error: "Paste your LinkedIn li_at cookie to connect (required the first time).",
+    };
+  }
+
+  revalidatePath("/settings");
+  revalidatePath("/agents");
+  revalidatePath("/dashboard");
+  revalidatePath("/agents", "layout");
+
+  return { ok: true, email, connected: true };
+}
+
+/** Disconnect LinkedIn session (stops user-cookie discovery until reconnected). */
+export async function disconnectLinkedInAccount(): Promise<{ ok: boolean; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.dbUserId) return { ok: false, error: "Not signed in." };
+  const sql = getSql();
+  await sql`
+    update onboarding_states set
+      linkedin_li_at = null,
+      linkedin_email = null,
+      updated_at = now()
+    where user_id = ${ctx.dbUserId}::uuid`;
+  revalidatePath("/settings");
+  revalidatePath("/agents");
+  revalidatePath("/dashboard");
+  revalidatePath("/agents", "layout");
+  return { ok: true };
 }
 
 // registerWatcherJobs seeds watcher_jobs from campaign competitor_urls +

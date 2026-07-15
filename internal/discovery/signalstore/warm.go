@@ -19,7 +19,7 @@ func SignalLabel(kind string) string {
 		return "Hiring post (we're hiring / open roles)"
 	case KindJobChange:
 		// Geo-scoped LinkedIn ~90d filter and/or join language / insight.
-		return "Strategic window: job change under 90 days"
+		return "Strategic window: job change under 150 days"
 	case KindFunding:
 		return "Funding / news signal"
 	case KindICPMatch:

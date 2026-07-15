@@ -469,12 +469,12 @@ func (p VoyagerPoller) pollFunding(ctx context.Context, client *voyager.HTTPClie
 }
 
 // pollJobChange is the #1 priority path: ICP buyers who recently joined /
-// whose CURRENT role started within the strategic window (default 90 days).
+// whose CURRENT role started within the strategic window (default 150 days).
 // Most people never post "I changed jobs" — so we:
 //
 //  1. SHORTLIST via people search (title + geo + recentlyChangedJobs filter)
 //  2. VERIFY each shortlist profile: fetch experience, read current role start date
-//  3. Promote only if start is within maxDays (VOYAGER_JOB_CHANGE_MAX_DAYS, default 90)
+//  3. Promote only if start is within maxDays (VOYAGER_JOB_CHANGE_MAX_DAYS, default 150)
 //
 // Search never promotes alone. Posts/insights remain optional boosts.
 func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPClient, job signalstore.WatcherJob) ([]Finding, error) {
@@ -662,12 +662,24 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 		path := peopleSearchPath(job, q, filter, start)
 		if p.Log != nil {
 			p.Log.Info("job_change people search", "q", q, "start", start,
-				"filter", "recentlyChangedJobs", "geo_ids", geoIDs, "origin", "FACETED_SEARCH")
+				"filter", "recentlyChangedJobs", "geo_ids", geoIDs, "origin", "FACETED_SEARCH",
+				"note", "pace + LinkedIn round-trip next (~20–35s); not stuck")
 		}
 		findings, err := p.pollTyped(ctx, client, job, signalstore.KindJobChange, path)
 		lastErr = err
 		if err != nil || len(findings) == 0 {
 			continue
+		}
+		if p.Log != nil && len(findings) > 0 {
+			f0 := findings[0]
+			p.Log.Info("job_change shortlist sample",
+				"n", len(findings),
+				"name", f0.PersonName,
+				"title", shortTitle(f0.PersonTitle),
+				"company", f0.CompanyName,
+				"linkedin", f0.PersonLinkedInURL,
+				"note", "will verify strategic window (default ≤150d) on profiles that pass light title gate",
+			)
 		}
 		for _, f := range findings {
 			if len(collected) >= 6 || verified >= maxVerify {
@@ -678,13 +690,24 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 				return collected, ctx.Err()
 			default:
 			}
-			// Cheap ICP gate before spending a profile call.
-			if !passesPollerGates(f, icp, job.TargetURL) {
+			// Light pre-gate only (title + profile URL). Company/industry gates run
+			// AFTER profile enrich + at EvaluateBuyer promote — otherwise we drop
+			// every shortlist face and never open experience dates (UI stays empty).
+			if why := jobChangeShortlistOK(f, icp, job.TargetURL); why != "" {
 				skippedGate++
+				if p.Log != nil {
+					p.Log.Info("job_change shortlist skip",
+						"name", f.PersonName,
+						"title", shortTitle(f.PersonTitle),
+						"company", f.CompanyName,
+						"reason", why,
+					)
+				}
 				continue
 			}
 			key := strings.ToLower(strings.TrimSpace(f.PersonLinkedInURL))
 			if key == "" {
+				skippedGate++
 				continue
 			}
 			if _, ok := known[key]; ok {
@@ -700,22 +723,44 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 			// Verify profile dates for strategic window; if outside window but still
 			// a strong ICP buyer (title+company), keep as "Matches your ICP".
 			verified++
+			if p.Log != nil {
+				p.Log.Info("job_change verifying profile window",
+					"name", f.PersonName,
+					"title", shortTitle(f.PersonTitle),
+					"linkedin", f.PersonLinkedInURL,
+					"max_days", maxDays,
+				)
+			}
 			vf, ok, roleOld := verifyProfileDate(f)
 			if ok {
+				// Full ICP (incl. company) at promote time inside tryAddKind → EvaluateBuyer.
+				if !passesPollerGates(vf, icp, job.TargetURL) {
+					skippedGate++
+					if p.Log != nil {
+						p.Log.Info("job_change skip after profile (ICP/company)",
+							"name", vf.PersonName, "title", shortTitle(vf.PersonTitle),
+							"company", vf.CompanyName)
+					}
+					continue
+				}
 				tryAddKind(vf, signalstore.KindJobChange)
 				continue
 			}
 			if roleOld {
 				// e.g. CRO at Cresta since 2023 — not 90d, but still a great lead.
+				if !passesPollerGates(vf, icp, job.TargetURL) {
+					skippedGate++
+					continue
+				}
 				keepAsICPMatch(vf, "title + company match your ICP")
 				continue
 			}
-			// Profile fetch failed / no date: keep as ICP match if gates already passed.
-			// (Search shortlist + ICP title/company — do not claim 90d.)
-			if signalstore.LooksLikeLinkedInJobChangeInsight(f.TextSnippet) {
+			// Profile fetch failed / no date: only promote with join language, not free-pass.
+			if signalstore.LooksLikeLinkedInJobChangeInsight(f.TextSnippet) && passesPollerGates(f, icp, job.TargetURL) {
 				tryAddKind(f, signalstore.KindJobChange)
-			} else {
-				keepAsICPMatch(f, "ICP title/company fit from geo search shortlist")
+			} else if p.Log != nil {
+				p.Log.Info("job_change no profile date — skip (need role start in window or join language)",
+					"name", f.PersonName, "title", shortTitle(f.PersonTitle))
 			}
 		}
 	}
@@ -773,17 +818,17 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 	return nil, lastErr
 }
 
-// jobChangeMaxDays is the strategic window (default 90). Override with
-// VOYAGER_JOB_CHANGE_MAX_DAYS (e.g. 180 for six months).
+// jobChangeMaxDays is the strategic window (default 150). Override with
+// VOYAGER_JOB_CHANGE_MAX_DAYS (e.g. 90 for tighter, 180 for six months).
 func jobChangeMaxDays() int {
 	// Local int parse — avoid importing os at top if already there
 	v := strings.TrimSpace(os.Getenv("VOYAGER_JOB_CHANGE_MAX_DAYS"))
 	if v == "" {
-		return 90
+		return 150
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 14 {
-		return 90
+		return 150
 	}
 	if n > 365 {
 		return 365
@@ -797,7 +842,9 @@ func jobChangeMaxDays() int {
 //
 // Working path (live-verified): memberIdentity + FullProfile decoration returns
 // dateRange for the current role. Legacy /positions and /profileView return 410.
-// dash profilePositionGroups by URN often returns 404 — try last, not first.
+//
+// IMPORTANT: each GetJSON paces 45–90s. Cap attempts to 2 so one person cannot
+// look "stuck" for 5–10 minutes while we try dead endpoints.
 func (p VoyagerPoller) fetchCurrentRole(ctx context.Context, client *voyager.HTTPClient, publicID, profileURN string) (voyager.CurrentRole, error) {
 	publicID = voyager.SanitizePublicID(publicID)
 	profileURN = strings.TrimSpace(profileURN)
@@ -806,41 +853,69 @@ func (p VoyagerPoller) fetchCurrentRole(ctx context.Context, client *voyager.HTT
 	}
 
 	var lastErr error
+	attempts := 0
+	const maxProfileGETs = 2 // hard cap per person (safe pace × N = wall clock)
+
 	tryPath := func(path, source string) (voyager.CurrentRole, bool) {
 		if path == "" {
 			return voyager.CurrentRole{}, false
 		}
-		status, _, body, err := client.GetJSON(ctx, path)
-		// Soft re-bootstrap once if LinkedIn cleared the session mid-batch.
-		if err != nil && strings.Contains(err.Error(), "redirect status=302") {
-			status, _, body, err = client.GetJSON(ctx, path)
+		if attempts >= maxProfileGETs {
+			return voyager.CurrentRole{}, false
 		}
+		attempts++
+		if p.Log != nil {
+			p.Log.Info("job_change profile GET",
+				"attempt", attempts,
+				"max", maxProfileGETs,
+				"source", source,
+				"vanity", publicID,
+			)
+		}
+		status, _, body, err := client.GetJSON(ctx, path)
+		// Do NOT auto-retry 302 here — each retry burns another 45–90s gap and
+		// looks like a hang. Session refresh happens on next EnsureSession.
 		if err != nil {
 			lastErr = err
+			if p.Log != nil {
+				p.Log.Info("job_change profile GET done",
+					"source", source, "vanity", publicID, "err", err.Error())
+			}
 			return voyager.CurrentRole{}, false
 		}
 		if status != 200 || len(body) == 0 {
 			lastErr = fmt.Errorf("status %d", status)
+			if p.Log != nil {
+				p.Log.Info("job_change profile GET done",
+					"source", source, "vanity", publicID, "status", status)
+			}
 			return voyager.CurrentRole{}, false
 		}
 		role, perr := voyager.ParseCurrentRoleFromProfileJSON(body)
 		if perr != nil {
 			lastErr = perr
-			// Still mine URN for a later attempt.
 			if profileURN == "" {
 				if urn := voyager.ExtractFsdProfileURNFromBody(body); urn != "" {
 					profileURN = urn
 				}
+			}
+			if p.Log != nil {
+				p.Log.Info("job_change profile GET done",
+					"source", source, "vanity", publicID, "status", status, "parse_err", perr.Error())
 			}
 			return voyager.CurrentRole{}, false
 		}
 		if role.Source == "" {
 			role.Source = source
 		}
+		if p.Log != nil {
+			p.Log.Info("job_change profile GET done",
+				"source", source, "vanity", publicID, "status", status,
+				"has_start", role.HasStart, "title", role.Title, "company", role.Company)
+		}
 		if role.HasStart {
 			return role, true
 		}
-		// Undated role — keep looking for a better payload.
 		lastErr = fmt.Errorf("role without start date (%s at %s)", role.Title, role.Company)
 		if profileURN == "" {
 			if urn := voyager.ExtractFsdProfileURNFromBody(body); urn != "" {
@@ -850,22 +925,19 @@ func (p VoyagerPoller) fetchCurrentRole(ctx context.Context, client *voyager.HTT
 		return role, false
 	}
 
-	// 1) memberIdentity by vanity — primary working route.
-	//    https://www.linkedin.com/in/alexcramer/ → memberIdentity=alexcramer
+	// 1) Full decoration first (best chance of dateRange).
+	// 2) Lite fallback only — skip legacy positionGroups vanity (often 410/slow).
 	if publicID != "" {
-		for _, path := range []string{
-			voyager.ProfileMemberIdentityPath(publicID),
-			voyager.ProfileMemberIdentityLitePath(publicID),
-			voyager.ProfilePositionGroupsPathVanity(publicID),
-		} {
-			if role, ok := tryPath(path, "memberIdentity"); ok {
-				return role, nil
-			}
+		if role, ok := tryPath(voyager.ProfileMemberIdentityPath(publicID), "memberIdentity_full"); ok {
+			return role, nil
+		}
+		if role, ok := tryPath(voyager.ProfileMemberIdentityLitePath(publicID), "memberIdentity_lite"); ok {
+			return role, nil
 		}
 	}
 
-	// 2) Optional URN position groups (often 404 — last resort only).
-	if profileURN != "" {
+	// 3) URN path only if we still have budget and a URN from parse/card.
+	if profileURN != "" && attempts < maxProfileGETs {
 		if role, ok := tryPath(voyager.ProfilePositionGroupsPathURN(profileURN), "positionGroupsURN"); ok {
 			return role, nil
 		}
@@ -1261,11 +1333,15 @@ func personFromEntityResult(m map[string]any, job signalstore.WatcherJob, kind s
 	}
 	// fsd_profile URN from card (preferred for experience API over vanity alone).
 	profileURN := voyager.ExtractFsdProfileURNFromMap(m)
+	// Employer often only appears as "VP Sales at Acme" in the subtitle — extract it
+	// so company ICP gates work after shortlist (search cards rarely set companyName).
+	company := signalstore.ResolveEmployer(title, "")
 	return Finding{
 		SignalKind:        kind,
 		PersonLinkedInURL: nav,
 		PersonName:        name,
 		PersonTitle:       title,
+		CompanyName:       company,
 		PersonLocation:    personLoc,
 		ProfileURN:        profileURN,
 		PhotoURL:          extractProfilePhotoURL(m),
@@ -1369,10 +1445,15 @@ func jobICP(job signalstore.WatcherJob) signalstore.ICPCriteria {
 var defaultICPLocations = []string{"United States", "United Kingdom", "Canada", "Australia"}
 
 // peopleGeoIDs returns LinkedIn geo IDs for the job (campaign countries or defaults).
+// Cap at 4 IDs — long geoUrn lists often return empty results on free accounts.
 func peopleGeoIDs(job signalstore.WatcherJob) []string {
 	geoIDs := signalstore.GeoIDsForLocations(job.ICPLocations)
 	if len(geoIDs) == 0 {
 		geoIDs = signalstore.GeoIDsForLocations(defaultICPLocations)
+	}
+	const maxGeo = 4
+	if len(geoIDs) > maxGeo {
+		geoIDs = geoIDs[:maxGeo]
 	}
 	return geoIDs
 }
@@ -1404,6 +1485,34 @@ func passesPollerGates(f Finding, icp signalstore.ICPCriteria, competitorTarget 
 		return false
 	}
 	return true
+}
+
+// jobChangeShortlistOK is a LIGHT gate before spending profile GETs.
+// Returns "" if OK to verify; else a short skip reason.
+// Company/industry fit is deferred until after experience enrich.
+func jobChangeShortlistOK(f Finding, icp signalstore.ICPCriteria, competitorTarget string) string {
+	if strings.TrimSpace(f.PersonLinkedInURL) == "" || !strings.Contains(strings.ToLower(f.PersonLinkedInURL), "/in/") {
+		return "missing /in/ profile URL"
+	}
+	if strings.TrimSpace(f.PersonName) == "" {
+		return "empty name"
+	}
+	if strings.TrimSpace(f.PersonTitle) == "" {
+		return "empty title"
+	}
+	if signalstore.IsLikelyNonBuyerTitle(f.PersonTitle) {
+		return "non-buyer title noise"
+	}
+	if signalstore.IsCompetitorStaffAny(f.PersonTitle, f.CompanyName, f.PersonName, competitorTarget) {
+		return "competitor/peer staff"
+	}
+	if !signalstore.MatchICP(f.PersonTitle, f.CompanyName, f.CompanyDomain, icp) {
+		return "title does not match ICP buyer roles"
+	}
+	if ok, why := signalstore.LocationICPFit(f.PersonLocation, f.PersonTitle, f.CompanyName, icp.Locations); !ok {
+		return why
+	}
+	return ""
 }
 
 // isHTTPProof is true when s is a usable proof link (not a search keyword).

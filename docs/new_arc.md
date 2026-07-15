@@ -121,9 +121,9 @@ Work items registered at **launch** (and when ICP/competitors/keywords change):
 
 Display / claim order (highest first):
 
-1. **Priority 1 — `job_change` (strategic window, default ≤90 days)**  
+1. **Priority 1 — `job_change` (strategic window, default ≤150 days)**  
    ICP buyers who **recently joined** / current role start within
-   `VOYAGER_JOB_CHANGE_MAX_DAYS` (default 90). Watcher **claims these jobs first**.
+   `VOYAGER_JOB_CHANGE_MAX_DAYS` (default 150). Watcher **claims these jobs first**.
    Proof: profile experience date and/or “excited to join” posts.
 2. **Priority 2 — `hiring`**  
    Real **hiring posts** by ICP buyers (openable post proof).
