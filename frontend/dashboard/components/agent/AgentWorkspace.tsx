@@ -948,23 +948,9 @@ function AgentSettings({ agent }: { agent: Agent }) {
   };
 
   return (
-    <form className="mx-auto max-w-2xl space-y-8" onSubmit={onSave}>
-      {/* Agent name */}
-      <SettingSection title="Agent Name">
-        <div className="px-5 py-4">
-          <input
-            type="text"
-            value={agentName}
-            onChange={(e) => setAgentName(e.target.value)}
-            className="min-h-11 w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 text-[14px] font-medium text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
-            placeholder="e.g. Senders"
-          />
-        </div>
-      </SettingSection>
-
-      {/* Senders */}
+    <div className="mx-auto max-w-2xl space-y-8">
+      {/* Senders live outside agent prefs form so Enter/Save cannot clobber LinkedIn. */}
       <SettingSection title="Senders">
-        {/* LinkedIn — change email + li_at; same workspace cookie as discovery */}
         <LinkedInSenderSettings
           compact
           initial={{
@@ -973,7 +959,6 @@ function AgentSettings({ agent }: { agent: Agent }) {
             cookieHint: liConnected ? "•••• saved" : "",
           }}
         />
-        {/* Google */}
         <div className="flex flex-wrap items-center gap-3 px-5 py-4">
           <span
             className={cn(
@@ -1000,6 +985,20 @@ function AgentSettings({ agent }: { agent: Agent }) {
           >
             {gConnected ? "Connected" : "Disconnected"}
           </span>
+        </div>
+      </SettingSection>
+
+      <form className="space-y-8" onSubmit={onSave}>
+      {/* Agent name */}
+      <SettingSection title="Agent Name">
+        <div className="px-5 py-4">
+          <input
+            type="text"
+            value={agentName}
+            onChange={(e) => setAgentName(e.target.value)}
+            className="min-h-11 w-full rounded-xl border border-ink/10 bg-cream/60 px-3.5 text-[14px] font-medium text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+            placeholder="e.g. Senders"
+          />
         </div>
       </SettingSection>
 
@@ -1204,16 +1203,17 @@ function AgentSettings({ agent }: { agent: Agent }) {
             </>
           ) : (
             <>
-              Save changes
+              Save outreach settings
               <ArrowRight className="size-4" />
             </>
           )}
         </button>
         <p className="flex items-center gap-1.5 text-[12px] text-mist">
           <CircleAlert className="size-3.5" />
-          Outreach settings apply to new messages; ICP applies on the next discovery run.
+          LinkedIn account saves separately above. Outreach settings apply to new messages.
         </p>
       </div>
-    </form>
+      </form>
+    </div>
   );
 }

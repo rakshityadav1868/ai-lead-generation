@@ -109,6 +109,10 @@ func main() {
 	mux.HandleFunc("POST /v1/discovery/run", srv.handleDiscoveryRun)
 	mux.HandleFunc("POST /v1/agent/launch", srv.handleAgentLaunch)
 	mux.HandleFunc("POST /v1/linkedin/invite", srv.handleLinkedInInviteRun)
+	// Local agent: LinkedIn Voyager runs on the USER machine; server never sees li_at.
+	mux.HandleFunc("GET /v1/local-agent/campaign", srv.handleLocalAgentCampaign)
+	mux.HandleFunc("GET /v1/local-agent/jobs", srv.handleLocalAgentClaimJobs)
+	mux.HandleFunc("POST /v1/local-agent/findings", srv.handleLocalAgentFindings)
 	mux.HandleFunc("GET /v1/jobs/{id}", srv.handleGetJob)
 	mux.HandleFunc("POST /v1/jobs/{id}/cancel", srv.handleCancelJob)
 	mux.HandleFunc("POST /v1/jobs/cancel-user", srv.handleCancelUserJobs)
@@ -165,7 +169,7 @@ func withCORS(next http.Handler) http.Handler {
 		if origin != "" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Local-Agent-Token")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

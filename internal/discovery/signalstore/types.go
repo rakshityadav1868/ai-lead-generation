@@ -81,21 +81,21 @@ type WatcherJob struct {
 }
 
 // Priority returns a sort key (lower = higher priority). Unknown kinds sort last.
-// Strategic job-change (<90d) is the highest-value intent for ICP buyers.
+// Strategic job-change (≤150d) is the highest-value intent for ICP buyers.
 func Priority(kind string) int {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case KindJobChange:
-		return 0 // #1 strategic window <90d
+		return 0 // #1 strategic window ≤150d (profile-verified)
 	case KindHiring:
-		return 1 // #2 company hiring ICP roles → related buyers
+		return 1 // #2 hiring POST proof
 	case KindCompetitorEngagement:
-		return 2 // #3 competitor post comments / engagement
+		return 2 // #3 comment on competitor post
 	case KindPainPost:
-		return 3
+		return 3 // #4 real pain post
 	case KindFunding:
-		return 4
+		return 4 // #5 funding language post
 	case KindICPMatch:
-		return 5 // strong ICP fit without recent-change proof
+		return 5 // strong ICP without recent-change proof
 	default:
 		return 99
 	}

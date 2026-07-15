@@ -197,7 +197,7 @@ func (s *Store) PauseWatcherJobsExcept(ctx context.Context, campaignID string) (
 }
 
 // EnsureBatchWatcherJobs makes sure a campaign has enough jobs across all five
-// signal kinds for a 12–14h / 50-lead batch (competitors + pain keywords +
+// signal kinds for a ~1h / 35-lead batch window (competitors + pain keywords +
 // hiring + job_change + funding). Idempotent per target_url / keyword.
 // industries come from campaigns.industries (ICP) when available.
 // titles should be campaign decision_maker_roles from onboarding ICP.

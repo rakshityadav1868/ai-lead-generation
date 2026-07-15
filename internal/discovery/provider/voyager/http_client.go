@@ -27,8 +27,17 @@ type HTTPClient struct {
 	account *Account
 	base    string
 
-	mu          sync.Mutex
-	bootstraped bool
+	mu             sync.Mutex
+	bootstraped    bool
+	consecutive302 int // soft-disable after repeated session rejects
+}
+
+// Account returns the bound paced account (for search-budget checks).
+func (c *HTTPClient) Account() *Account {
+	if c == nil {
+		return nil
+	}
+	return c.account
 }
 
 // NewHTTPClient builds a client for account. Custom transport is for tests.
@@ -247,13 +256,25 @@ func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, loca
 		c.account.RecordSuccess(time.Now())
 	}
 	if resp.StatusCode == 302 || resp.StatusCode == 303 || resp.StatusCode == 307 {
-		// Likely expired session — clear CSRF so next call re-bootstraps.
+		// Likely expired session — clear CSRF; after 2× 302 soft-disable (don't burn day).
 		c.mu.Lock()
 		c.bootstraped = false
+		c.consecutive302++
+		n302 := c.consecutive302
 		c.mu.Unlock()
 		c.account.SetCSRF("", time.Time{})
+		if n302 >= 2 && c.account != nil {
+			c.account.SoftDisable(time.Now(), 2*time.Hour)
+			slog.Warn("voyager soft-disabled account after repeated 302",
+				"account", accountID(c), "consecutive_302", n302,
+				"note", "refresh li_at in Settings; avoids burning daily budget")
+		}
 		return resp.StatusCode, loc, body, fmt.Errorf("voyager: redirect status=%d (session expired or endpoint rejected; refresh li_at) loc=%s", resp.StatusCode, loc)
 	}
+	// Reset 302 streak on non-redirect responses.
+	c.mu.Lock()
+	c.consecutive302 = 0
+	c.mu.Unlock()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
 		return resp.StatusCode, loc, body, fmt.Errorf("voyager: forbidden status=%d (cookie/csrf rejected or endpoint wrong) loc=%s body=%q", resp.StatusCode, loc, truncateBody(body, 120))
 	}

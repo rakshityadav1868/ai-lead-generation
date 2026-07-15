@@ -80,9 +80,8 @@ export default async function SettingsPage() {
             Connected accounts
           </h2>
           <p className="mb-3 text-[12px] text-mist">
-            Workspace LinkedIn session powers discovery and outreach. You can change
-            email + cookie anytime — restart{" "}
-            <code className="text-ink-soft">voyagerwatcher</code> after updating.
+            Workspace LinkedIn session powers discovery and outreach. Change email +
+            cookie anytime — discovery hot-reloads the cookie within ~2 minutes.
           </p>
           <Card className="divide-y divide-ink/6">
             <div className="flex items-center gap-3 px-5 py-4">

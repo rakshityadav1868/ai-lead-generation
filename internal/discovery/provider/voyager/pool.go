@@ -126,23 +126,23 @@ func (p *Pool) RefreshCampaignCookie(campaignID, accountID, liAt string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if existing, ok := p.byCampaign[campaignID]; ok && existing != nil {
+		old := existing.LiAt
 		changed := existing.SetLiAt(liAt)
 		if changed {
-			// Keep cookie index coherent.
-			delete(p.byCookie, existing.LiAt) // wrong — already overwritten
+			if old != "" && old != liAt {
+				delete(p.byCookie, old)
+			}
+			p.byCookie[liAt] = existing
 		}
-		// Re-index by new cookie value.
-		p.byCookie[liAt] = existing
 		return changed
 	}
-	// Not bound yet — add + bind.
-	a := NewAccount(accountID, liAt, p.limits)
-	if _, ok := p.byCookie[liAt]; ok {
-		a = p.byCookie[liAt]
-	} else {
-		p.accounts = append(p.accounts, a)
-		p.byCookie[liAt] = a
+	if existing, ok := p.byCookie[liAt]; ok {
+		p.byCampaign[campaignID] = existing
+		return false
 	}
+	a := NewAccount(accountID, liAt, p.limits)
+	p.accounts = append(p.accounts, a)
+	p.byCookie[liAt] = a
 	p.byCampaign[campaignID] = a
 	return true
 }

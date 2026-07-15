@@ -551,8 +551,32 @@ export async function savePlan(
   return {};
 }
 
+/** Normalize pasted li_at (quotes, li_at= prefix, accidental newlines/spaces). */
+function normalizeLinkedInCookie(raw: string): string {
+  let v = (raw ?? "").trim();
+  if (
+    (v.startsWith('"') && v.endsWith('"')) ||
+    (v.startsWith("'") && v.endsWith("'"))
+  ) {
+    v = v.slice(1, -1).trim();
+  }
+  if (/^li_at\s*=/i.test(v)) {
+    v = v.replace(/^li_at\s*=/i, "").trim();
+  }
+  // Bad multi-line paste from DevTools — keep token only.
+  v = v.replace(/\s+/g, "");
+  return v;
+}
+
+function maskCookieHint(liAt: string): string {
+  const v = (liAt ?? "").trim();
+  if (!v) return "";
+  if (v.length > 12) return `${v.slice(0, 6)}…${v.slice(-4)}`;
+  return "•••• saved";
+}
+
 function validateLinkedInCookie(liAt: string): string | null {
-  const v = liAt.trim();
+  const v = normalizeLinkedInCookie(liAt);
   if (!v) return "Paste your LinkedIn li_at cookie.";
   if (v.length < 40) return "That li_at value looks too short — paste the full cookie.";
   // Real LinkedIn li_at cookies are long base64-ish tokens (often start with AQED…).
@@ -571,7 +595,7 @@ export async function connectLinkedInAccount(input: {
   if (!ctx?.campaignId) return { error: "No campaign yet." };
 
   const sql = getSql();
-  const liAt = (input.liAt ?? "").trim();
+  const liAt = normalizeLinkedInCookie(input.liAt ?? "");
   const email = (input.email ?? "").trim();
 
   // Allow continue with previously saved cookie when the form leaves li_at blank.
@@ -620,9 +644,7 @@ export async function getLinkedInSenderStatus(): Promise<LinkedInSenderStatus> {
     const liAt = (row?.linkedin_li_at ?? "").trim();
     const email = (row?.linkedin_email ?? "").trim();
     if (!liAt) return { connected: false, email, cookieHint: "" };
-    const hint =
-      liAt.length > 12 ? `${liAt.slice(0, 6)}…${liAt.slice(-4)}` : "•••• saved";
-    return { connected: true, email, cookieHint: hint };
+    return { connected: true, email, cookieHint: maskCookieHint(liAt) };
   } catch {
     return empty;
   }
@@ -634,16 +656,24 @@ export async function getLinkedInSenderStatus(): Promise<LinkedInSenderStatus> {
  *
  * - Email can be changed alone (label) when a cookie is already saved.
  * - New li_at is required only when connecting the first time or replacing the session.
+ * - Returns the row actually written (source of truth) so the UI cannot fall back
+ *   to a stale parent prop after save.
  */
 export async function updateLinkedInAccount(input: {
   email: string;
   liAt?: string;
-}): Promise<{ ok: boolean; error?: string; email?: string; connected?: boolean }> {
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  email?: string;
+  connected?: boolean;
+  cookieHint?: string;
+}> {
   const ctx = await getOnboardingContext();
   if (!ctx?.dbUserId) return { ok: false, error: "Not signed in." };
 
   const email = (input.email ?? "").trim().toLowerCase();
-  const liAt = (input.liAt ?? "").trim();
+  const liAt = normalizeLinkedInCookie(input.liAt ?? "");
 
   if (!email || !email.includes("@")) {
     return { ok: false, error: "Enter the LinkedIn account email (label for this sender)." };
@@ -653,24 +683,35 @@ export async function updateLinkedInAccount(input: {
   const [existing] = await sql<{ linkedin_li_at: string | null }[]>`
     select linkedin_li_at from onboarding_states
     where user_id = ${ctx.dbUserId}::uuid`;
-  const haveCookie = !!(existing?.linkedin_li_at ?? "").trim();
+  if (!existing) {
+    return { ok: false, error: "Onboarding row missing — refresh and try again." };
+  }
+  const haveCookie = !!(existing.linkedin_li_at ?? "").trim();
+
+  let saved:
+    | { linkedin_li_at: string | null; linkedin_email: string | null }
+    | undefined;
 
   if (liAt) {
     const bad = validateLinkedInCookie(liAt);
     if (bad) return { ok: false, error: bad };
-    await sql`
+    const rows = await sql<{ linkedin_li_at: string | null; linkedin_email: string | null }[]>`
       update onboarding_states set
         linkedin_li_at = ${liAt},
         linkedin_email = ${email},
         updated_at = now()
-      where user_id = ${ctx.dbUserId}::uuid`;
+      where user_id = ${ctx.dbUserId}::uuid
+      returning linkedin_li_at, linkedin_email`;
+    saved = rows[0];
   } else if (haveCookie) {
     // Email-only update — keep existing session cookie.
-    await sql`
+    const rows = await sql<{ linkedin_li_at: string | null; linkedin_email: string | null }[]>`
       update onboarding_states set
         linkedin_email = ${email},
         updated_at = now()
-      where user_id = ${ctx.dbUserId}::uuid`;
+      where user_id = ${ctx.dbUserId}::uuid
+      returning linkedin_li_at, linkedin_email`;
+    saved = rows[0];
   } else {
     return {
       ok: false,
@@ -678,12 +719,40 @@ export async function updateLinkedInAccount(input: {
     };
   }
 
+  if (!saved) {
+    return { ok: false, error: "Save failed — no row updated. Refresh and try again." };
+  }
+
+  const savedLi = (saved.linkedin_li_at ?? "").trim();
+  const savedEmail = (saved.linkedin_email ?? "").trim();
+  if (savedEmail.toLowerCase() !== email) {
+    return {
+      ok: false,
+      error: "Email did not persist — please try again.",
+    };
+  }
+  if (liAt && savedLi !== liAt) {
+    return {
+      ok: false,
+      error: "Cookie did not persist — please paste li_at again.",
+    };
+  }
+
   revalidatePath("/settings");
   revalidatePath("/agents");
   revalidatePath("/dashboard");
   revalidatePath("/agents", "layout");
+  if (ctx.campaignId) {
+    // Agent detail pages cache agent.settings.linkedinAccount from onboarding.
+    revalidatePath("/agents", "page");
+  }
 
-  return { ok: true, email, connected: true };
+  return {
+    ok: true,
+    email: savedEmail,
+    connected: savedLi.length > 0,
+    cookieHint: maskCookieHint(savedLi) || (savedLi ? "•••• saved" : ""),
+  };
 }
 
 /** Disconnect LinkedIn session (stops user-cookie discovery until reconnected). */
@@ -691,12 +760,16 @@ export async function disconnectLinkedInAccount(): Promise<{ ok: boolean; error?
   const ctx = await getOnboardingContext();
   if (!ctx?.dbUserId) return { ok: false, error: "Not signed in." };
   const sql = getSql();
-  await sql`
+  const rows = await sql`
     update onboarding_states set
       linkedin_li_at = null,
       linkedin_email = null,
       updated_at = now()
-    where user_id = ${ctx.dbUserId}::uuid`;
+    where user_id = ${ctx.dbUserId}::uuid
+    returning user_id`;
+  if (rows.length === 0) {
+    return { ok: false, error: "Nothing to disconnect." };
+  }
   revalidatePath("/settings");
   revalidatePath("/agents");
   revalidatePath("/dashboard");

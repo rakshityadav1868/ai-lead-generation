@@ -2,7 +2,7 @@
 
 // Change / reconnect the workspace LinkedIn account (email + optional li_at).
 // Used on Settings and Agent → Settings. Updates onboarding_states so
-// voyagerwatcher + outreach use this session after restart/refresh.
+// voyagerwatcher + outreach use this session (cookie hot-reloads ~2 min).
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -33,32 +33,45 @@ export function LinkedInSenderSettings({
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [pending, startTransition] = useTransition();
-  // After a successful save, ignore stale `initial` props until they catch up
-  // (router.refresh can re-send the old agent.settings email for one render).
+  // After a successful save, ignore stale parent `initial` until server catches up.
   const localOverrideRef = useRef(false);
+  // While the editor is open, never clobber in-progress typing from parent props.
+  const editingRef = useRef(false);
 
   const applyStatus = (s: LinkedInSenderStatus) => {
     setStatus(s);
-    setEmail(s.email || "");
+    // Only sync the form email when not mid-edit (opening panel sets it explicitly).
+    if (!editingRef.current) {
+      setEmail(s.email || "");
+    }
   };
 
   useEffect(() => {
+    // Never overwrite the open editor with a parent re-render (Agent form, refresh, etc.).
+    if (editingRef.current || open) return;
+
     if (localOverrideRef.current) {
-      // Parent still has old email — don't clobber what we just saved.
-      if (initial && initial.email === status.email) {
+      // Parent still has old email — keep what we saved until RSC props match.
+      if (
+        initial &&
+        initial.email === status.email &&
+        initial.connected === status.connected
+      ) {
         localOverrideRef.current = false;
       }
       return;
     }
+
     if (initial) {
       applyStatus(initial);
       return;
     }
+
     let cancelled = false;
     (async () => {
       try {
         const s = await getLinkedInSenderStatus();
-        if (!cancelled) applyStatus(s);
+        if (!cancelled && !editingRef.current) applyStatus(s);
       } catch {
         /* ignore */
       }
@@ -66,48 +79,43 @@ export function LinkedInSenderSettings({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-sync when server initial changes
-  }, [initial?.email, initial?.connected, initial?.cookieHint]);
-
-  const refreshFromServer = async () => {
-    try {
-      const s = await getLinkedInSenderStatus();
-      applyStatus(s);
-      localOverrideRef.current = true;
-    } catch {
-      /* keep local */
-    }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync only when server snapshot changes
+  }, [initial?.email, initial?.connected, initial?.cookieHint, open]);
 
   const save = () => {
     setError("");
     setOkMsg("");
+    const nextEmail = email.trim();
+    const nextCookie = liAt.trim();
     startTransition(async () => {
       const res = await updateLinkedInAccount({
-        email: email.trim(),
-        liAt: liAt.trim() || undefined,
+        email: nextEmail,
+        liAt: nextCookie || undefined,
       });
       if (!res.ok) {
         setError(res.error || "Could not update LinkedIn account.");
         return;
       }
-      setLiAt("");
-      const nextEmail = res.email || email.trim();
+      // Server RETURNING is source of truth — do not re-apply stale parent props.
+      const saved: LinkedInSenderStatus = {
+        connected: !!res.connected,
+        email: (res.email || nextEmail).trim(),
+        cookieHint:
+          res.cookieHint ||
+          (nextCookie ? "•••• updated" : status.cookieHint || "•••• saved"),
+      };
       localOverrideRef.current = true;
-      setStatus({
-        connected: true,
-        email: nextEmail,
-        cookieHint: liAt.trim() ? "•••• updated" : status.cookieHint || "•••• saved",
-      });
-      setEmail(nextEmail);
+      editingRef.current = false;
+      setStatus(saved);
+      setEmail(saved.email);
+      setLiAt("");
       setOkMsg(
-        liAt.trim()
-          ? "LinkedIn account updated. Restart voyagerwatcher so discovery uses the new cookie."
+        nextCookie
+          ? "LinkedIn account updated. Discovery picks up the new cookie within ~2 minutes (hot-reload) — no restart required."
           : "Email label updated.",
       );
       setOpen(false);
-      // Pull canonical row from DB (source of truth), then refresh RSC tree.
-      await refreshFromServer();
+      // Refresh RSC tree so agent.settings.linkedinAccount catches up.
       router.refresh();
     });
   };
@@ -125,6 +133,7 @@ export function LinkedInSenderSettings({
         return;
       }
       localOverrideRef.current = true;
+      editingRef.current = false;
       setStatus({ connected: false, email: "", cookieHint: "" });
       setEmail("");
       setLiAt("");
@@ -134,7 +143,8 @@ export function LinkedInSenderSettings({
     });
   };
 
-  const displayEmail = status.email || (status.connected ? "Connected (no email label)" : "Not connected");
+  const displayEmail =
+    status.email || (status.connected ? "Connected (no email label)" : "Not connected");
 
   return (
     <div className={cn(!compact && "space-y-0")}>
@@ -167,11 +177,18 @@ export function LinkedInSenderSettings({
         <button
           type="button"
           onClick={() => {
-            setOpen((v) => !v);
+            setOpen((v) => {
+              const next = !v;
+              editingRef.current = next;
+              if (next) {
+                // Prefill form with current label when opening.
+                setEmail(status.email || "");
+                setLiAt("");
+              }
+              return next;
+            });
             setError("");
             setOkMsg("");
-            // Prefill form with current label when opening.
-            setEmail(status.email || "");
           }}
           className="inline-flex min-h-9 items-center gap-1 rounded-full border border-ink/10 bg-white px-3 text-[12px] font-medium text-ink outline-none hover:border-ink/25 focus-visible:ring-2 focus-visible:ring-leaf-500"
         >
@@ -181,12 +198,22 @@ export function LinkedInSenderSettings({
       </div>
 
       {open && (
-        <div className="space-y-3 border-t border-ink/6 bg-paper/40 px-5 py-4">
+        <div
+          className="space-y-3 border-t border-ink/6 bg-paper/40 px-5 py-4"
+          // Isolate from parent <form> (Agent Settings) so Enter does not submit agent prefs.
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
+        >
           <p className="text-[12px] leading-relaxed text-ink-soft">
-            Update the <strong className="font-medium text-ink">email label</strong> anytime.
-            Paste a new <code className="text-ink">li_at</code> only when switching accounts or
-            refreshing the session. After a cookie change, restart{" "}
-            <code className="text-ink-soft">voyagerwatcher</code>.
+            Preferred model: keep <code className="text-ink">li_at</code> on{" "}
+            <strong className="font-medium text-ink">your machine</strong> and run{" "}
+            <code className="text-ink">go run ./cmd/localagent</code> — our server never needs your
+            cookie (see <code className="text-ink">docs/local-agent-arc.md</code>). Email below is
+            only a label. Optional paste here is legacy; avoid if you use the local agent.
           </p>
           <div>
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-mist">
@@ -194,7 +221,10 @@ export function LinkedInSenderSettings({
             </label>
             <input
               type="email"
+              name="linkedin-sender-email"
               autoComplete="off"
+              data-1p-ignore
+              data-lpignore="true"
               placeholder="you@company.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -207,7 +237,10 @@ export function LinkedInSenderSettings({
             </label>
             <input
               type="password"
-              autoComplete="off"
+              name="linkedin-sender-li-at"
+              autoComplete="new-password"
+              data-1p-ignore
+              data-lpignore="true"
               placeholder={status.connected ? "Leave blank to keep current cookie" : "AQED…"}
               value={liAt}
               onChange={(e) => setLiAt(e.target.value)}
