@@ -326,18 +326,29 @@ export async function saveICP(
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return { error: "No campaign yet." };
 
+  // Size = market labels only (SMB / Mid / Enterprise). Drop legacy numeric fields.
+  const cleaned: ICPDraft = {
+    ...icp,
+    company_sizes: (icp.company_sizes ?? []).filter(Boolean),
+  };
+  delete (cleaned as { employee_min?: number }).employee_min;
+  delete (cleaned as { employee_max?: number }).employee_max;
+  if (!cleaned.company_sizes.length) {
+    return { error: "Add at least one company size (SMB, Mid Market, or Enterprise)." };
+  }
+
   const sql = getSql();
   await sql`
     update campaigns set
-      icp = ${JSON.stringify(icp)},
-      industries = ${icp.industries},
-      countries = ${icp.regions},
-      company_sizes = ${icp.company_sizes},
-      decision_maker_roles = ${icp.job_titles},
-      buying_signals = ${icp.buying_signals},
+      icp = ${JSON.stringify(cleaned)},
+      industries = ${cleaned.industries},
+      countries = ${cleaned.regions},
+      company_sizes = ${cleaned.company_sizes},
+      decision_maker_roles = ${cleaned.job_titles},
+      buying_signals = ${cleaned.buying_signals},
       exclusions = ${JSON.stringify({
-        companies: icp.competitors,
-        keywords: icp.exclusions,
+        companies: cleaned.competitors,
+        keywords: cleaned.exclusions,
       })}
     where id = ${ctx.campaignId}`;
 

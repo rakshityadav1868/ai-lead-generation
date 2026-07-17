@@ -244,17 +244,22 @@ Return JSON with exactly these fields:
   "buyer_personas": [{"title": "...", "department": "...", "seniority": "...", "why": "..."} for 2-3 personas],
   "job_titles": [6-10 exact job titles to target],
   "industries": [3-6 target industries],
-  "company_sizes": [subset of "Startup", "SMB", "Mid Market", "Enterprise"],
+  "company_sizes": [subset of "Startup", "SMB", "Mid Market", "Enterprise" only — NO employee_min/max numbers],
   "company_types": [e.g. "B2B SaaS", "Agency", "Marketplace"],
   "regions": [2-5 countries or regions],
   "exclusions": [company kinds or attributes to exclude],
   "competitors": [known competitors to exclude],
   "keywords": [8-15 search keywords],
   "buying_signals": [5-8 observable buying signals, short phrases]
+}
+Size ladder used by discovery: SMB+Mid→1-500, Mid only→250-500, SMB only→1-250, Enterprise→500+.
 }`, profileBrief(profile), answers)
 
 			if err := s.completeJSON(ctx, system, user, &icp); err != nil {
 				return nil, err
+			}
+			if len(icp.CompanySizes) == 0 {
+				icp.CompanySizes = []string{"SMB", "Mid Market"}
 			}
 
 			s.stage(jobID, "save", "Saving ICP…", 85)

@@ -141,6 +141,48 @@ func RangesOverlap(a, b IntRange) bool {
 	return a.Min <= bMax && b.Min <= aMax
 }
 
+// EmployeeRangesFromMarketLabels maps ICP company size labels to RuleSet bands
+// (same product ladder as campaign.ProductSizeBand).
+// Fail reasons should use campaign.SizeFailReason — never internal denylists.
+func EmployeeRangesFromMarketLabels(labels []string) []IntRange {
+	var hasStartup, hasSMB, hasMid, hasEnt bool
+	for _, s := range labels {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "startup":
+			hasStartup = true
+		case "smb", "small", "small business":
+			hasSMB = true
+		case "mid market", "mid-market", "midmarket", "mid":
+			hasMid = true
+		case "enterprise":
+			hasEnt = true
+		}
+	}
+	if !hasStartup && !hasSMB && !hasMid && !hasEnt {
+		return nil
+	}
+	if hasMid && !hasSMB && !hasStartup && !hasEnt {
+		return []IntRange{{Min: 250, Max: 500}}
+	}
+	if hasEnt && !hasSMB && !hasStartup && !hasMid {
+		return []IntRange{{Min: 500, Max: 0}}
+	}
+	if hasEnt {
+		lo := 1
+		if hasMid && !hasSMB && !hasStartup {
+			lo = 250
+		}
+		return []IntRange{{Min: lo, Max: 0}}
+	}
+	if (hasSMB || hasStartup) && !hasMid {
+		if hasStartup && !hasSMB {
+			return []IntRange{{Min: 1, Max: 50}}
+		}
+		return []IntRange{{Min: 1, Max: 250}}
+	}
+	return []IntRange{{Min: 1, Max: 500}}
+}
+
 // MatchesEmployeeRanges reports whether the parsed employee text overlaps any
 // allowed range. known is false when the text is unparseable — the caller must
 // treat unknown as "not evidence", never as a pass or a fail.
