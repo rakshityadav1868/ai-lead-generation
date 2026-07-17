@@ -66,6 +66,13 @@ debug/
 !next.config.json
 !next-env.d.ts
 
+# Dashboard static assets (login hero, etc.) — must ship with deploy
+!frontend/dashboard/public/**
+!frontend/dashboard/public/**/*.png
+!frontend/dashboard/public/**/*.jpg
+!frontend/dashboard/public/**/*.jpeg
+!frontend/dashboard/public/**/*.webp
+
 # Marketing site is real source, not a dump
 !website/*.html
 
