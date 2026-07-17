@@ -152,8 +152,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 	}
 
 	// signals jsonb: UI reads kind/label/url/why - url is always the clickable proof.
-	// Profile photo: same for job_change and Matches your ICP - never leave blank
-	// when we have a LinkedIn /in/{slug} (unavatar resolves public headshots).
+	// Profile photo: Clay field if present, else free unavatar from LinkedIn slug.
 	photo := strings.TrimSpace(sig.PhotoURL)
 	if photo == "" {
 		photo = photoURLFromLinkedInProfile(li)
@@ -215,7 +214,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 			signals           = excluded.signals
 		returning id`,
 		sig.CampaignID, companyID, personKey, name, sig.PersonTitle, sig.PersonTitle,
-		li, photo, WarmLeadConfidence(sig.SignalKind), []string{why}, reason,
+		li, photo, ScoreWarmLead(sig.SignalKind, sig.PersonTitle, sig.CompanyName, snip, proofURL), []string{why}, reason,
 		sources, string(sigJSON),
 	).Scan(&personID)
 	if err != nil {
@@ -384,7 +383,17 @@ func whyFound(kind, snippet, title string) string {
 		}
 		return base
 	}
-	if k == signalstore.KindHiring || k == signalstore.KindICPMatch {
+	if k == signalstore.KindHiring {
+		base := "Hiring for ICP title"
+		if snip := strings.TrimSpace(snippet); snip != "" && !strings.EqualFold(snip, strings.TrimSpace(title)) {
+			return base + " - " + truncateRunes(snip, 100)
+		}
+		if t := strings.TrimSpace(title); t != "" {
+			return base + " · " + truncateRunes(t, 70)
+		}
+		return base
+	}
+	if k == signalstore.KindICPMatch {
 		base := "Matches your ICP"
 		if t := strings.TrimSpace(title); t != "" {
 			return base + " · ICP title: " + truncateRunes(t, 70)
@@ -411,25 +420,162 @@ func whyFound(kind, snippet, title string) string {
 	return base
 }
 
-// WarmLeadConfidence scores contacts by signal kind (UI fire score uses this).
-// Job-change under 150d is highest intent for ICP buyers.
+// WarmLeadConfidence is a thin kind-only base score (legacy callers / tests).
+// Prefer ScoreWarmLead for real UI fire scores.
 func WarmLeadConfidence(kind string) int {
-	switch strings.ToLower(strings.TrimSpace(kind)) {
+	return ScoreWarmLead(kind, "", "", "", "")
+}
+
+// ScoreWarmLead computes a 0–100 fit score used as Contacts fire score.
+// Varies by signal quality + title seniority + proof + ICP-ish title language
+// so not every lead is 3🔥.
+//
+// Rough bands for the UI:
+//
+//	3 fires  ≥ 80  hot (strong job-change / hiring + senior ICP title)
+//	2 fires  55–79 warm (solid fit, weaker trigger or mid-level title)
+//	1 fire   < 55  cool (ICP-only / weak title)
+func ScoreWarmLead(kind, title, company, snippet, proofURL string) int {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	title = strings.TrimSpace(title)
+	company = strings.TrimSpace(company)
+	snippet = strings.TrimSpace(snippet)
+	proofURL = strings.TrimSpace(proofURL)
+	lowTitle := strings.ToLower(title)
+	lowSnip := strings.ToLower(snippet)
+	lowProof := strings.ToLower(proofURL)
+
+	// Base by buying-signal strength (intentionally spread across fire bands).
+	score := 50
+	switch kind {
 	case signalstore.KindJobChange:
-		return 95
+		score = 68 // recent seat change = real intent baseline
 	case signalstore.KindHiring:
-		return 88
-	case signalstore.KindCompetitorEngagement:
-		return 82
-	case signalstore.KindPainPost:
-		return 80
-	case signalstore.KindFunding:
-		return 84
+		score = 58 // company hiring for ICP role
 	case signalstore.KindICPMatch:
-		return 86 // strong fit, not a timed trigger
+		score = 42 // fit only, no timed trigger
+	case signalstore.KindFunding:
+		score = 55
+	case signalstore.KindCompetitorEngagement, signalstore.KindPainPost:
+		score = 52
 	default:
-		return 85
+		score = 40
 	}
+
+	// Seniority / decision-maker weight (ICP buyers). Big gap junior → exec.
+	switch {
+	case containsAnyFold(lowTitle, "chief revenue", "chief sales") ||
+		strings.Contains(lowTitle, " cro") || strings.HasPrefix(lowTitle, "cro ") ||
+		strings.Contains(lowTitle, "(cro)") || strings.HasSuffix(lowTitle, " cro") ||
+		lowTitle == "cro" || strings.Contains(lowTitle, " cso") || lowTitle == "cso":
+		score += 20
+	case containsAnyFold(lowTitle, "vp ", "vice president", "svp", "evp"):
+		score += 16
+	case containsAnyFold(lowTitle, "head of sales", "head of revenue", "head of growth"):
+		score += 14
+	case containsAnyFold(lowTitle, "director"):
+		score += 12
+	case containsAnyFold(lowTitle, "sales manager", "revenue manager", "regional sales"):
+		score += 6
+	case containsAnyFold(lowTitle, "account executive", "enterprise sales", "strategic sales"):
+		score += 4
+	case containsAnyFold(lowTitle, "sdr", "bdr", "sales development", "sales operations", "sales ops"):
+		score -= 2 // junior / enablement — useful but not 3🔥 alone
+	case containsAnyFold(lowTitle, "business development"):
+		score += 2
+	case containsAnyFold(lowTitle, "sales", "revenue", "commercial"):
+		score += 3
+	default:
+		if title != "" {
+			score += 0
+		} else {
+			score -= 10
+		}
+	}
+
+	// ICP-ish function words (don't double-count junior sales).
+	if containsAnyFold(lowTitle, "sales", "revenue", "gtm", "go-to-market", "commercial", "partnerships") &&
+		!containsAnyFold(lowTitle, "sdr", "bdr", "sales development", "sales operations", "sales ops") {
+		score += 3
+	}
+
+	// Signal-specific quality.
+	switch kind {
+	case signalstore.KindJobChange:
+		if containsAnyFold(lowSnip, "role since", "job change", "within", "current role") {
+			score += 5
+		}
+		if containsAnyFold(lowTitle, "interim", "acting", "temp") {
+			score -= 5
+		}
+		// Junior job-change stays warm (2🔥), not hot.
+		if containsAnyFold(lowTitle, "sdr", "bdr", "sales development", "specialist", "coordinator", "associate") {
+			if score > 76 {
+				score = 76
+			}
+		}
+	case signalstore.KindHiring:
+		// Real job/post proof is much stronger than a bare profile.
+		if isJobOrPostProof(lowProof) {
+			score += 16
+		} else if strings.HasPrefix(lowProof, "http") {
+			score += 3 // profile-only
+		}
+		if containsAnyFold(lowSnip, "hiring:", "open \"", "open role", "hiring for") {
+			score += 3
+		}
+	case signalstore.KindICPMatch:
+		// Cap ICP-only so it never hits 3 fires (no timed buying trigger).
+		if score > 70 {
+			score = 70
+		}
+	}
+
+	// Company present = slightly better (real employer).
+	if company != "" && !signalstore.IsFakeEmployer(company) {
+		score += 2
+	} else {
+		score -= 5
+	}
+
+	// Soft spread so identical bands aren't completely flat (stable, name-based).
+	// ±2 points max.
+	if title != "" {
+		h := 0
+		for _, r := range lowTitle {
+			h = (h*31 + int(r)) % 5
+		}
+		score += h - 2
+	}
+
+	if score > 98 {
+		score = 98
+	}
+	if score < 28 {
+		score = 28
+	}
+	return score
+}
+
+func isJobOrPostProof(u string) bool {
+	if u == "" || !strings.HasPrefix(u, "http") {
+		return false
+	}
+	return strings.Contains(u, "/jobs/") ||
+		strings.Contains(u, "job") ||
+		strings.Contains(u, "/feed/update/") ||
+		strings.Contains(u, "activity:") ||
+		strings.Contains(u, "/posts/") ||
+		strings.Contains(u, "careers")
+}
+
+func containsAnyFold(s string, parts ...string) bool {
+	for _, p := range parts {
+		if p != "" && strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func extractEmployerFromTitle(title string) string {
@@ -450,9 +596,8 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// photoURLFromLinkedInProfile builds the same public avatar URL used for
-// job_change leads so Matches your ICP rows always get a photo when LinkedIn
-// is known. UI falls back to initials if the image 404s.
+// photoURLFromLinkedInProfile builds a public avatar URL from LinkedIn /in/{slug}.
+// UI cascades: this URL → ui-avatars monogram → initials (unavatar often 429s).
 func photoURLFromLinkedInProfile(linkedinURL string) string {
 	u := strings.TrimSpace(linkedinURL)
 	if u == "" {
@@ -476,5 +621,6 @@ func photoURLFromLinkedInProfile(linkedinURL string) string {
 	if rest == "" || strings.Contains(rest, " ") {
 		return ""
 	}
-	return "https://unavatar.io/linkedin/" + rest + "?fallback=false"
+	// No fallback=false — that forces 404 when the resolver is blocked.
+	return "https://unavatar.io/linkedin/" + rest
 }

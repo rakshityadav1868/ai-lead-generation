@@ -7,14 +7,18 @@ import { Avatar } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 // ── Fire score ──────────────────────────────────────────────────────────────
-// Maps confidence (0-100) to 1-3 fires.
-// 1 fire  = confidence < 55   (cool lead)
-// 2 fires = confidence 55-79  (warm lead)
-// 3 fires = confidence >= 80  (hot lead)
+// Maps real fit confidence (0-100) to 1-3 fires.
+// 1 fire  = confidence < 55   (cool — weak ICP / fill)
+// 2 fires = confidence 55-79  (warm — solid fit)
+// 3 fires = confidence >= 80  (hot — strong signal + senior ICP title)
 function FireScore({ confidence }: { confidence: number }) {
   const filled = confidence >= 80 ? 3 : confidence >= 55 ? 2 : 1;
   return (
-    <span className="inline-flex items-center gap-0.5" aria-label={`Priority: ${filled} of 3`}>
+    <span
+      className="inline-flex items-center gap-0.5"
+      aria-label={`Priority: ${filled} of 3 · score ${Math.round(confidence)}`}
+      title={`Fit score ${Math.round(confidence)} / 100`}
+    >
       {[1, 2, 3].map((i) => (
         <span
           key={i}
@@ -264,6 +268,8 @@ function ContactRow({ contact: c, isNew }: { contact: Contact; isNew?: boolean }
             initials={c.initials}
             tint={c.tint}
             photoUrl={c.photoUrl}
+            name={c.name}
+            linkedinUrl={c.linkedinUrl}
             className="size-9 shrink-0"
           />
           <div className="min-w-0">

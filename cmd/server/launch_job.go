@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/outbound"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
@@ -49,7 +50,9 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 
-			// ── Clay-only discovery (all signal kinds Clay can return) ──────
+			// ── Discovery: job_change + hiring + Matches ICP (append only) ──
+			// Launch is always run index 0 → job_change majority (~23+7+5 ≥ 35).
+			// Existing Contacts are never wiped; LinkedIn URL duplicates are skipped.
 			clayIngested := 0
 			clayNote := ""
 			var clayExport *clay.ExportRequest
@@ -61,14 +64,13 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 				s.logger.Warn("clay export skip", "error", cfgErr)
 			} else {
 				opt := clay.OptionsFromEnv()
-				// Target ~40–50 unique people per launch / discovery run.
+				// Target ≥35 unique people (soft max 50 per Clay free people path).
 				if opt.MaxLeads < 40 {
 					opt.MaxLeads = 50
 				}
 				if opt.MaxLeads > 50 {
-					opt.MaxLeads = 50 // free people-search soft cap per run
+					opt.MaxLeads = 50
 				}
-				// Prefer full geo + title facets for fill rate (US/UK/CA, etc.).
 				if opt.MaxRegions < 3 {
 					opt.MaxRegions = 3
 				}
@@ -78,7 +80,6 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 				if opt.MaxIndustries < 4 {
 					opt.MaxIndustries = 4
 				}
-				// Product mode: multi-signal discovery (not job_change-only / not Watcher).
 				opt.JobChangeOnly = false
 				exp, err := clay.ExportOptimized(cfg, opt)
 				if err != nil {
@@ -87,12 +88,28 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 				} else {
 					clayExport = exp
 					s.stage(jobID, "clay_leads",
-						fmt.Sprintf("Searching for ≥%d matching people…", exp.MaxLeads),
+						fmt.Sprintf("Searching for ≥%d people (job change + hiring + ICP)…", exp.MaxLeads),
 						30)
 
 					leads, findNote := s.fetchClayLeads(ctx, exp)
 					if findNote != "" {
 						clayNote = findNote
+					}
+					// Skip people already in Contacts (append-only discovery).
+					known, _ := s.store.ListWarmLeadLinkedInURLs(ctx, req.CampaignID)
+					if len(known) > 0 && len(leads) > 0 {
+						var fresh []clay.PersonLead
+						for _, l := range leads {
+							u := strings.ToLower(strings.TrimSpace(l.LinkedInURL))
+							if u == "" {
+								continue
+							}
+							if _, dup := known[u]; dup {
+								continue
+							}
+							fresh = append(fresh, l)
+						}
+						leads = fresh
 					}
 					if len(leads) > 0 {
 						n, errs := s.store.IngestClayLeads(ctx, req.CampaignID, leads)
@@ -101,9 +118,16 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 							clayNote = strings.TrimSpace(clayNote + " ; ingest: " + errs[0].Error())
 						}
 						s.stageLabel(jobID,
-							fmt.Sprintf("%d contacts ready", clayIngested), 42)
+							fmt.Sprintf("%d new contacts (existing kept)", clayIngested), 42)
 					} else if clayNote == "" {
 						clayNote = clay.ConfigHint()
+					}
+					// Record launch as discovery batch 0 (job_change majority) for rotation.
+					if targets := outbound.SlotTargetsForPhase(outbound.PhaseJobChangeMajority); true {
+						if batchID, berr := s.store.CreateDiscoveryBatch(ctx, req.CampaignID, targets); berr == nil {
+							_ = s.store.FinishDiscoveryBatch(ctx, batchID, outbound.BatchStatus(clayIngested),
+								map[string]int{"launch": clayIngested}, clayIngested, clayNote)
+						}
 					}
 					_ = s.store.RefreshAgentStats(ctx, req.CampaignID, req.AgentName)
 				}

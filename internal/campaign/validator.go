@@ -181,7 +181,7 @@ func validateCompanySize(size CompanySize) error {
 
 func validateBuyingSignal(sig BuyingSignal) error {
 	switch sig {
-	case SignalJobChange, SignalRecentlyRaisedFunding, SignalHiring, SignalProductLaunch, SignalGrowingEngTeam,
+	case SignalJobChange, SignalRecentlyRaisedFunding, SignalHiring, SignalICPMatch, SignalProductLaunch, SignalGrowingEngTeam,
 		SignalGrowingSalesTeam, SignalHiringSDRs, SignalHiringCS, SignalAIAdoption,
 		SignalLookingForAutomation, SignalActiveOnLinkedIn, SignalNewExecutiveHired,
 		SignalRecentExpansion, SignalTechnologyMigration, SignalCompetitorEngagement:

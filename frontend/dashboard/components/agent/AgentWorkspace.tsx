@@ -549,6 +549,8 @@ function Queue({
                 initials={person.initials}
                 tint={person.tint}
                 photoUrl={person.photoUrl}
+                name={person.name}
+                linkedinUrl={person.linkedinUrl}
               />
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-semibold text-ink">{d.subject}</p>
@@ -563,16 +565,8 @@ function Queue({
               )}
             </div>
 
-            <div className="grid gap-0 md:grid-cols-2 md:divide-x md:divide-ink/6">
+            <div className="grid gap-0">
               <div className="p-5">
-                <h4 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-mist uppercase">
-                  <Mail className="size-3.5" /> Email
-                </h4>
-                <p className="mt-2.5 text-[13px] leading-relaxed whitespace-pre-line text-ink-soft">
-                  {d.email}
-                </p>
-              </div>
-              <div className="border-t border-ink/6 p-5 md:border-t-0">
                 <h4 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-mist uppercase">
                   <Linkedin className="size-3.5" /> LinkedIn
                 </h4>
@@ -679,9 +673,6 @@ function AgentSettings({ agent }: { agent: Agent }) {
 
   const [agentName, setAgentName] = useState(agent.name);
   const [excludeFirstDegree, setExcludeFirstDegree] = useState(s.excludeFirstDegree ?? true);
-  const [emailFallback, setEmailFallback] = useState(s.emailFallbackEnabled ?? false);
-  const [fallbackDays, setFallbackDays] = useState(s.emailFallbackDays ?? 7);
-  const [reviewMode, setReviewMode] = useState(s.reviewMode ?? false);
   const [language, setLanguage] = useState(s.campaignLanguage ?? "English");
   const [goal, setGoal] = useState<"warm_conversations" | "book_demos">(
     s.campaignGoal ?? "warm_conversations",
@@ -699,9 +690,6 @@ function AgentSettings({ agent }: { agent: Agent }) {
       const saved = JSON.parse(raw) as Partial<Agent["settings"]> & { agentName?: string };
       if (saved.agentName) setAgentName(saved.agentName);
       if (typeof saved.excludeFirstDegree === "boolean") setExcludeFirstDegree(saved.excludeFirstDegree);
-      if (typeof saved.emailFallbackEnabled === "boolean") setEmailFallback(saved.emailFallbackEnabled);
-      if (typeof saved.emailFallbackDays === "number") setFallbackDays(saved.emailFallbackDays);
-      if (typeof saved.reviewMode === "boolean") setReviewMode(saved.reviewMode);
       if (saved.campaignLanguage) setLanguage(saved.campaignLanguage);
       if (saved.campaignGoal === "warm_conversations" || saved.campaignGoal === "book_demos") {
         setGoal(saved.campaignGoal);
@@ -727,9 +715,6 @@ function AgentSettings({ agent }: { agent: Agent }) {
     const payload = {
       agentName,
       excludeFirstDegree,
-      emailFallbackEnabled: emailFallback,
-      emailFallbackDays: fallbackDays,
-      reviewMode,
       campaignLanguage: language,
       campaignGoal: goal,
       messageTone: tone,
@@ -771,12 +756,12 @@ function AgentSettings({ agent }: { agent: Agent }) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-semibold text-ink">Google sender</p>
-            <p className="truncate text-[12px] text-ink-soft">{gEmail}</p>
+            <p className="truncate text-[12px] text-ink-soft">
+              {gConnected ? gEmail : "Not connected"}
+            </p>
             {gConnected ? (
               <p className="mt-0.5 text-[11px] text-mist">0/2 today · Ramping up</p>
-            ) : (
-              <p className="mt-0.5 text-[11px] text-mist">Connect Google to send email fallback</p>
-            )}
+            ) : null}
           </div>
           <span
             className={cn(
@@ -784,7 +769,7 @@ function AgentSettings({ agent }: { agent: Agent }) {
               gConnected ? "bg-leaf-50 text-leaf-800" : "bg-ink/5 text-mist",
             )}
           >
-            {gConnected ? "Connected" : "Disconnected"}
+            {gConnected ? "Connected" : "Coming soon"}
           </span>
         </div>
       </SettingSection>
@@ -820,52 +805,6 @@ function AgentSettings({ agent }: { agent: Agent }) {
             checked={excludeFirstDegree}
             onChange={setExcludeFirstDegree}
           />
-        </div>
-        <div className="flex flex-wrap items-start gap-4 px-5 py-4">
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-ink">
-              Email fallback after unanswered invitation
-            </p>
-            <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
-              If a contact hasn&apos;t accepted your LinkedIn invitation after a set
-              number of days, skip LinkedIn messages and reach out by email instead.
-            </p>
-            {emailFallback && (
-              <label className="mt-3 flex items-center gap-2 text-[12px] text-ink-soft">
-                After
-                <input
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={fallbackDays}
-                  onChange={(e) => setFallbackDays(Number(e.target.value) || 7)}
-                  className="h-9 w-16 rounded-lg border border-ink/10 bg-white px-2 text-center text-[13px] text-ink outline-none focus-visible:border-leaf-500"
-                />
-                days
-              </label>
-            )}
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <Toggle id="email-fallback" checked={emailFallback} onChange={setEmailFallback} />
-            <span className="text-[11px] font-medium text-mist">
-              {emailFallback ? "Enabled" : "Disabled"}
-            </span>
-          </div>
-        </div>
-      </SettingSection>
-
-      {/* Review mode */}
-      <SettingSection title="Review Mode">
-        <div className="flex items-start gap-4 px-5 py-4">
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-ink">Enable Review Mode</p>
-            <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
-              When enabled, you can manually approve or reject each contact before
-              they are added to the campaign. If not enabled, the AI will automatically
-              prioritize and send the best leads to outreach.
-            </p>
-          </div>
-          <Toggle id="review-mode" checked={reviewMode} onChange={setReviewMode} />
         </div>
       </SettingSection>
 

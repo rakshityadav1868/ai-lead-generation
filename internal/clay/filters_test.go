@@ -55,12 +55,12 @@ func TestLinkedInPublicID_AndPhotoURL(t *testing.T) {
 	if id != "jane-doe-123" {
 		t.Fatalf("slug=%q", id)
 	}
-	// Same resolver for job_change and Matches your ICP (hiring).
+	// Free unavatar when Clay has no photo field.
 	photo := clay.PhotoURLFromLinkedInForTest("https://www.linkedin.com/in/jane-doe-123/", nil)
 	if !strings.Contains(photo, "unavatar.io/linkedin/jane-doe-123") {
 		t.Fatalf("photo=%q", photo)
 	}
-	// Nested Clay photo field must win over unavatar.
+	// Nested Clay photo field wins over unavatar.
 	withPhoto := clay.PhotoURLFromLinkedInForTest("https://www.linkedin.com/in/jane-doe-123/", map[string]any{
 		"profile": map[string]any{"photo_url": "https://media.licdn.com/dms/image/example.jpg"},
 	})

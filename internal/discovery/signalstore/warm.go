@@ -14,15 +14,15 @@ func SignalLabel(kind string) string {
 		// Not used in product mix (kept for legacy rows).
 		return "Pain post - problem we can solve"
 	case KindHiring:
-		// Free Clay people search has no job-post proof - show as ICP match, not "hiring".
-		return "Matches your ICP"
+		// Company is hiring for an ICP-matched open role (job/post proof when present).
+		return "Hiring for ICP title"
 	case KindJobChange:
 		return "Strategic window: job change under 150 days"
 	case KindFunding:
 		// Not used in product mix (kept for legacy rows).
 		return "Funding / news signal"
 	case KindICPMatch:
-		// Strong title + company ICP fit (e.g. CRO at Cresta) - not a 90d claim.
+		// Strong title + company ICP fit - not a job-change or hiring claim.
 		return "Matches your ICP"
 	default:
 		return "Intent signal"

@@ -1,5 +1,7 @@
 package store
 
+// Photo helpers for LinkedIn avatars (no user LinkedIn cookie required).
+
 import (
 	"context"
 	"encoding/json"
@@ -231,4 +233,88 @@ func linkedInFromKey(key string) string {
 		return key
 	}
 	return ""
+}
+
+// PersonPhotoNeed is a row that should get a real LinkedIn headshot.
+type PersonPhotoNeed struct {
+	ID          string
+	Name        string
+	LinkedInURL string
+	PhotoURL    string
+}
+
+// ListPeopleNeedingPhotos returns people with LinkedIn URLs but no real CDN photo.
+func (s *Store) ListPeopleNeedingPhotos(ctx context.Context, campaignID string, limit int) ([]PersonPhotoNeed, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx, `
+		select id, coalesce(name,''), coalesce(linkedin_url,''), coalesce(photo_url,'')
+		from people
+		where campaign_id = $1
+		  and linkedin_url ilike '%/in/%'
+		  and (
+		    photo_url is null or btrim(photo_url) = ''
+		    or photo_url ilike '%unavatar.io%'
+		    or photo_url ilike '%ui-avatars.com%'
+		  )
+		order by created_at desc
+		limit $2`, campaignID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list people needing photos: %w", err)
+	}
+	defer rows.Close()
+	var out []PersonPhotoNeed
+	for rows.Next() {
+		var p PersonPhotoNeed
+		if err := rows.Scan(&p.ID, &p.Name, &p.LinkedInURL, &p.PhotoURL); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// UpdatePersonPhotoURL sets people.photo_url (real media.licdn.com preferred).
+func (s *Store) UpdatePersonPhotoURL(ctx context.Context, personID, photoURL string) error {
+	photoURL = strings.TrimSpace(photoURL)
+	if personID == "" || photoURL == "" {
+		return fmt.Errorf("store: person id and photo url required")
+	}
+	_, err := s.pool.Exec(ctx, `
+		update people set photo_url = $2 where id = $1`, personID, photoURL)
+	if err != nil {
+		return fmt.Errorf("store: update photo: %w", err)
+	}
+	return nil
+}
+
+// FindPersonIDByLinkedIn returns the person id for a campaign + LinkedIn URL
+// (used when Clay webhooks push photos without person_id).
+func (s *Store) FindPersonIDByLinkedIn(ctx context.Context, campaignID, linkedinURL string) (string, error) {
+	campaignID = strings.TrimSpace(campaignID)
+	linkedinURL = strings.TrimSpace(linkedinURL)
+	if campaignID == "" || linkedinURL == "" {
+		return "", fmt.Errorf("store: campaign_id and linkedin_url required")
+	}
+	// Normalize trailing slash variants.
+	variants := []string{linkedinURL, strings.TrimRight(linkedinURL, "/")}
+	if !strings.HasSuffix(linkedinURL, "/") {
+		variants = append(variants, linkedinURL+"/")
+	}
+	var id string
+	err := s.pool.QueryRow(ctx, `
+		select id from people
+		where campaign_id = $1
+		  and (
+		    linkedin_url = $2
+		    or linkedin_url = $3
+		    or lower(linkedin_url) = lower($2)
+		    or lower(rtrim(linkedin_url, '/')) = lower(rtrim($2, '/'))
+		  )
+		limit 1`, campaignID, variants[0], variants[1]).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	return id, nil
 }

@@ -65,6 +65,8 @@ const (
 	SignalJobChange             BuyingSignal = "job_change"
 	SignalRecentlyRaisedFunding BuyingSignal = "recent_funding"
 	SignalHiring                BuyingSignal = "hiring"
+	// SignalICPMatch is people who fit ICP without a job-change/hiring event.
+	SignalICPMatch BuyingSignal = "icp_match"
 	SignalProductLaunch         BuyingSignal = "product_launch"
 	SignalGrowingEngTeam        BuyingSignal = "growing_eng_team"
 	SignalGrowingSalesTeam      BuyingSignal = "growing_sales_team"

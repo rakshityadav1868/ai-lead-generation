@@ -11,10 +11,11 @@ import (
 )
 
 // Signal priorities for Clay-sourced leads (must match product / signalstore).
-// Product discovery is two signals only: job_change + matches ICP (hiring label).
+// Product discovery: job_change + hiring (open role) + icp_match (filler).
 const (
 	PriorityJobChange = 0
-	PriorityHiring    = 1 // "Matches your ICP" in the product UI
+	PriorityHiring    = 1 // company hiring for ICP title (job/post proof)
+	PriorityICPMatch  = 2 // Matches your ICP (people fit, no event proof)
 )
 
 // ExportRequest is the Clay-shaped payload derived from a validated campaign ICP.
@@ -87,10 +88,11 @@ func Export(cfg *campaign.CampaignConfig) (*ExportRequest, error) {
 		EmployeeMax:      cfg.IdealCustomer.EmployeeMax,
 		CompetitorURLs:   append([]string{}, cfg.CompetitorURLs...),
 		ExcludeCompanies: excl,
-		// Product discovery: two signals only (Clay-only, no LinkedIn crawl).
+		// Product discovery: three signals (Clay-only discovery, no LinkedIn crawl).
 		PriorityOrder: []string{
 			signalstore.KindJobChange,
-			signalstore.KindHiring, // shown as "Matches your ICP"
+			signalstore.KindHiring,   // company hiring for ICP title + proof
+			signalstore.KindICPMatch, // Matches your ICP filler
 		},
 	}
 
@@ -103,10 +105,18 @@ func Export(cfg *campaign.CampaignConfig) (*ExportRequest, error) {
 		Description: fmt.Sprintf("People with ICP titles who changed jobs within %d days", days),
 	})
 
-	// 2) Matches your ICP (stored as hiring; free Clay people search without date window)
+	// 2) Hiring: companies posting open roles matching ICP titles (proof = job URL)
 	req.Queries = append(req.Queries, SignalQuery{
 		SignalKind:  signalstore.KindHiring,
 		Priority:    PriorityHiring,
+		Titles:      append([]string{}, cfg.DecisionMakerRoles...),
+		Description: "Companies hiring for ICP titles; decision-makers at those companies",
+	})
+
+	// 3) Matches your ICP (people fit without job-change window or hiring proof)
+	req.Queries = append(req.Queries, SignalQuery{
+		SignalKind:  signalstore.KindICPMatch,
+		Priority:    PriorityICPMatch,
 		Titles:      append([]string{}, cfg.DecisionMakerRoles...),
 		Description: "People who match ICP titles / firmographics (Matches your ICP)",
 	})

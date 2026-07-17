@@ -431,11 +431,9 @@ export async function saveICP(
       })}
     where id = ${ctx.campaignId}`;
 
-  // Clear stale discovery preview so launch starts clean (before new jobs).
+  // Clear only onboarding job rows — never wipe existing Contacts / companies.
+  // Discovery appends new people and skips LinkedIn URL duplicates.
   await sql`delete from onboarding_jobs where campaign_id = ${ctx.campaignId}`;
-  await sql`delete from qualifications where campaign_id = ${ctx.campaignId}`;
-  await sql`delete from people where campaign_id = ${ctx.campaignId}`;
-  await sql`delete from companies where campaign_id = ${ctx.campaignId}`;
 
   // Auto-build search plan from ICP (no separate Plan review step).
   const roles = normalized.job_titles.map((title) => ({ title, priority: "high" }));
@@ -667,11 +665,8 @@ export async function savePlan(
     return { error: `Could not save the plan: ${err.message}` };
   }
 
-  // Plan approved - delete old jobs and leads to trigger a fresh preview run
+  // Plan approved - do not wipe Contacts. Discovery appends + dedupes by LinkedIn.
   await sql`delete from onboarding_jobs where campaign_id = ${ctx.campaignId}`;
-  await sql`delete from qualifications where campaign_id = ${ctx.campaignId}`;
-  await sql`delete from people where campaign_id = ${ctx.campaignId}`;
-  await sql`delete from companies where campaign_id = ${ctx.campaignId}`;
 
   // Skip LinkedIn cookie step - go straight to launch.
   await setOnboardingStep(ctx.dbUserId, "launch");

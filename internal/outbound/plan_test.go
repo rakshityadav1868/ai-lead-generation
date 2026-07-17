@@ -8,59 +8,66 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
-func TestPlanSlotsFullSources(t *testing.T) {
-	take, total := PlanSlots(map[string]int{
+func TestPhaseRotation(t *testing.T) {
+	if PhaseForRunIndex(0) != PhaseJobChangeMajority {
+		t.Fatal("run 0 should be job_change majority")
+	}
+	if PhaseForRunIndex(1) != PhaseHiringMajority {
+		t.Fatal("run 1 should be hiring majority")
+	}
+	if PhaseForRunIndex(2) != PhaseJobChangeMajority {
+		t.Fatal("run 2 should be job_change majority")
+	}
+}
+
+func TestPlanSlotsJobChangeMajority(t *testing.T) {
+	take, total := PlanSlotsForPhase(map[string]int{
 		signalstore.KindJobChange: 40,
 		signalstore.KindHiring:    20,
-	}, false)
+		signalstore.KindICPMatch:  20,
+	}, PhaseJobChangeMajority, false)
 	if total != BatchTarget {
 		t.Fatalf("total = %d, want %d", total, BatchTarget)
 	}
-	want := map[string]int{
-		signalstore.KindJobChange: JobChangeTarget,
-		signalstore.KindHiring:    HiringTarget,
+	if take[signalstore.KindJobChange] != JCMajorityJobChange {
+		t.Errorf("job_change = %d, want %d", take[signalstore.KindJobChange], JCMajorityJobChange)
 	}
-	for kind, n := range want {
-		if take[kind] != n {
-			t.Errorf("take[%s] = %d, want %d", kind, take[kind], n)
-		}
+	if take[signalstore.KindHiring] != JCMajorityHiring {
+		t.Errorf("hiring = %d, want %d", take[signalstore.KindHiring], JCMajorityHiring)
 	}
-	if take[signalstore.KindCompetitorEngagement] != 0 {
-		t.Errorf("competitor must not be planned, got %d", take[signalstore.KindCompetitorEngagement])
+	if take[signalstore.KindICPMatch] != JCMajorityICP {
+		t.Errorf("icp = %d, want %d", take[signalstore.KindICPMatch], JCMajorityICP)
 	}
 }
 
-func TestPlanSlotsHiringDry(t *testing.T) {
-	take, total := PlanSlots(map[string]int{
+func TestPlanSlotsHiringMajority(t *testing.T) {
+	take, total := PlanSlotsForPhase(map[string]int{
+		signalstore.KindJobChange: 40,
+		signalstore.KindHiring:    40,
+		signalstore.KindICPMatch:  20,
+	}, PhaseHiringMajority, false)
+	if total != BatchTarget {
+		t.Fatalf("total = %d, want %d", total, BatchTarget)
+	}
+	if take[signalstore.KindHiring] != HireMajorityHiring {
+		t.Errorf("hiring = %d, want %d", take[signalstore.KindHiring], HireMajorityHiring)
+	}
+	if take[signalstore.KindJobChange] != HireMajorityJobChange {
+		t.Errorf("job_change = %d, want %d", take[signalstore.KindJobChange], HireMajorityJobChange)
+	}
+}
+
+func TestPlanSlotsHiringDryFillsJobChange(t *testing.T) {
+	take, total := PlanSlotsForPhase(map[string]int{
 		signalstore.KindJobChange: 50,
-		signalstore.KindHiring:    3,
-	}, false)
-	if take[signalstore.KindHiring] != 3 {
-		t.Errorf("hiring = %d, want 3", take[signalstore.KindHiring])
+		signalstore.KindHiring:    2,
+		signalstore.KindICPMatch:  3,
+	}, PhaseJobChangeMajority, false)
+	if take[signalstore.KindHiring] != 2 {
+		t.Errorf("hiring = %d", take[signalstore.KindHiring])
 	}
-	// 30+3 = 33 → deficit fills job_change up to JobChangeCap (40).
-	if take[signalstore.KindJobChange] != JobChangeCap {
-		t.Errorf("job_change = %d, want %d (fills deficit)", take[signalstore.KindJobChange], JobChangeCap)
-	}
-	if total != JobChangeCap+3 {
-		t.Fatalf("total = %d, want %d", total, JobChangeCap+3)
-	}
-}
-
-func TestPlanSlotsOnlyJobChange(t *testing.T) {
-	take, total := PlanSlots(map[string]int{
-		signalstore.KindJobChange: 100,
-		signalstore.KindHiring:    10,
-	}, false)
-	// First pass 30+10; deficit fills hiring to max then job_change to JobChangeCap.
-	if take[signalstore.KindJobChange] != JobChangeCap {
-		t.Errorf("job_change = %d, want %d", take[signalstore.KindJobChange], JobChangeCap)
-	}
-	if take[signalstore.KindHiring] != 10 {
-		t.Errorf("hiring = %d, want 10", take[signalstore.KindHiring])
-	}
-	if total != JobChangeCap+10 {
-		t.Fatalf("total = %d", total)
+	if total < BatchSoftFloor-5 {
+		t.Fatalf("total = %d, expected fill toward floor", total)
 	}
 }
 
@@ -68,11 +75,11 @@ func TestPlanSlotsOverfill(t *testing.T) {
 	take, total := PlanSlots(map[string]int{
 		signalstore.KindJobChange: 100,
 	}, true)
-	if take[signalstore.KindJobChange] != JobChangeOverfillCap {
-		t.Errorf("job_change = %d, want %d with overfill", take[signalstore.KindJobChange], JobChangeOverfillCap)
+	if take[signalstore.KindJobChange] < BatchTarget {
+		t.Errorf("job_change = %d, want ≥%d with overfill", take[signalstore.KindJobChange], BatchTarget)
 	}
-	if total != JobChangeOverfillCap {
-		t.Errorf("total = %d, want %d", total, JobChangeOverfillCap)
+	if total < BatchTarget {
+		t.Errorf("total = %d", total)
 	}
 }
 

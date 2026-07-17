@@ -38,8 +38,10 @@ func NormalizeSignalKind(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case signalstore.KindJobChange, "job change", "recent_job_change", "new_role":
 		return signalstore.KindJobChange
-	case signalstore.KindHiring, "actively_hiring", "hiring_signal":
+	case signalstore.KindHiring, "actively_hiring", "hiring_signal", "hiring_post":
 		return signalstore.KindHiring
+	case signalstore.KindICPMatch, "matches_icp", "icp", "matches your icp":
+		return signalstore.KindICPMatch
 	case signalstore.KindCompetitorEngagement, "competitor", "competitor_reaction", "engagement":
 		return signalstore.KindCompetitorEngagement
 	case signalstore.KindFunding:
@@ -133,23 +135,23 @@ func SortPersonLeads(in []PersonLead) []PersonLead {
 	return out
 }
 
-// WarmLeadConfidence mirrors store.WarmLeadConfidence for Clay leads
-// (job_change > hiring / Matches your ICP).
+// WarmLeadConfidence is a kind-only baseline (tests / ranking). Real Contacts
+// fire scores use store.ScoreWarmLead with title + proof.
 func WarmLeadConfidence(kind string) int {
 	switch NormalizeSignalKind(kind) {
 	case signalstore.KindJobChange:
-		return 95
+		return 68
 	case signalstore.KindHiring:
-		return 88
+		return 58
 	case signalstore.KindICPMatch:
-		return 86
+		return 42
 	case signalstore.KindCompetitorEngagement:
-		return 82 // legacy rows only - not in product mix
+		return 52
 	case signalstore.KindPainPost:
-		return 80
+		return 52
 	case signalstore.KindFunding:
-		return 84
+		return 55
 	default:
-		return 85
+		return 45
 	}
 }

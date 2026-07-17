@@ -10,6 +10,7 @@ import (
 
 // IngestClayLead promotes a Clay-shaped person lead into the same warm-lead /
 // contacts path as Voyager signals (people + person_contacts linkedin/email).
+// Photos: Clay field if present, else free unavatar.io/linkedin/{slug}.
 func (s *Store) IngestClayLead(ctx context.Context, campaignID string, lead clay.PersonLead) (personID string, isNew bool, err error) {
 	campaignID = strings.TrimSpace(campaignID)
 	if campaignID == "" {
@@ -17,6 +18,10 @@ func (s *Store) IngestClayLead(ctx context.Context, campaignID string, lead clay
 	}
 	if strings.TrimSpace(lead.Name) == "" {
 		return "", false, fmt.Errorf("store: clay lead name is required")
+	}
+	// Ensure photo_url is set before warm-lead write (unavatar when missing).
+	if strings.TrimSpace(lead.PhotoURL) == "" && strings.TrimSpace(lead.LinkedInURL) != "" {
+		lead.PhotoURL = clay.PhotoURLFromLinkedInForTest(lead.LinkedInURL, nil)
 	}
 	sig := clay.ToSignal(campaignID, lead)
 	// Best-effort Agent feed row (same table as LinkedIn watcher).

@@ -2,27 +2,37 @@
 // mixed-signal batch quota split, the invite ranking score, the rolling-window
 // budgets, and the humanized post-accept message delay. Everything here is
 // deterministic (or takes an explicit rand source) so the safety-critical
-// numbers - 50 leads per batch, 10 invites per window, 11 per rolling 24h -
-// are unit-testable without a database or a browser.
+// numbers - 35+ leads per batch, 10 invites per window - are unit-testable.
 package outbound
 
 import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
-// Batch shape: ~40–50 leads per 14h run across TWO signal kinds only:
-// job_change (≤150d) and hiring (Matches your ICP). Competitor post reaction
-// is not a product discovery signal. Discovery is Clay people-search only.
+// Batch shape: at least ~35 new unique leads per 14h / launch run.
+// Three product signals: job_change, hiring (company hiring for ICP title + proof),
+// and icp_match (Matches your ICP filler).
+//
+// Runs rotate majority so a 30-day plan does not exhaust only job-change ≤150d:
+//   even runs → job_change majority (~20–25 JC + ~6–7 hiring + ICP fill)
+//   odd runs  → hiring majority (~18–22 hiring + ~8–12 JC + ICP fill)
 const (
-	BatchTarget    = 50
-	BatchSoftFloor = 40 // aim for ~40+ unique contacts per run
+	BatchTarget    = 35
+	BatchSoftFloor = 35
 
-	JobChangeTarget = 30 // strategic window ≤150d
-	HiringTarget    = 20 // Matches your ICP
-	HiringMax       = 30
+	// JobChangeMajority (even run index): majority recent job changes.
+	JCMajorityJobChange = 23
+	JCMajorityHiring    = 7
+	JCMajorityICP       = 5 // 23+7+5 = 35
 
-	JobChangeCap         = 40
-	JobChangeOverfillCap = 50 // only with explicit overfill opt-in
+	// HiringMajority (odd run index): majority company-hiring-for-ICP-title.
+	HireMajorityHiring    = 20
+	HireMajorityJobChange = 10
+	HireMajorityICP       = 5 // 20+10+5 = 35
+
+	JobChangeCap = 28
+	HiringCap    = 25
+	ICPCap       = 12
 )
 
 // Send pacing: up to 10 connection requests and 10 first messages per account
@@ -33,19 +43,58 @@ const (
 	MessageRolling24hCap = 10
 )
 
-// SlotTargets returns the per-signal targets for one Clay mixed batch (2 kinds).
+// RunPhase is which mix to use for this discovery/launch batch.
+type RunPhase int
+
+const (
+	// PhaseJobChangeMajority: ~20–25 job change, ~6–7 hiring, rest ICP.
+	PhaseJobChangeMajority RunPhase = 0
+	// PhaseHiringMajority: hiring is the bulk of the run; job change still present.
+	PhaseHiringMajority RunPhase = 1
+)
+
+// PhaseForRunIndex picks the mix from how many batches this campaign has already run.
+// runIndex 0,2,4… → job_change majority; 1,3,5… → hiring majority.
+func PhaseForRunIndex(runIndex int) RunPhase {
+	if runIndex < 0 {
+		runIndex = 0
+	}
+	if runIndex%2 == 0 {
+		return PhaseJobChangeMajority
+	}
+	return PhaseHiringMajority
+}
+
+// SlotTargets returns the default (job-change majority) mix.
 func SlotTargets() map[string]int {
+	return SlotTargetsForPhase(PhaseJobChangeMajority)
+}
+
+// SlotTargetsForPhase returns per-signal targets for one discovery/launch run.
+func SlotTargetsForPhase(phase RunPhase) map[string]int {
+	if phase == PhaseHiringMajority {
+		return map[string]int{
+			signalstore.KindJobChange: HireMajorityJobChange, // still some strategic window
+			signalstore.KindHiring:    HireMajorityHiring,
+			signalstore.KindICPMatch:  HireMajorityICP,
+		}
+	}
 	return map[string]int{
-		signalstore.KindJobChange: JobChangeTarget,
-		signalstore.KindHiring:    HiringTarget,
+		signalstore.KindJobChange: JCMajorityJobChange,
+		signalstore.KindHiring:    JCMajorityHiring,
+		signalstore.KindICPMatch:  JCMajorityICP,
 	}
 }
 
-// PlanSlots computes how many leads to take from each Clay signal given how
-// many candidates each kind actually returned. Deficit fills hiring →
-// job_change last (capped).
+// PlanSlots computes how many leads to take from each signal given availability.
+// Deficit fills in product order so total aims at BatchTarget (≥35).
 func PlanSlots(available map[string]int, allowOverfill bool) (take map[string]int, total int) {
-	targets := SlotTargets()
+	return PlanSlotsForPhase(available, PhaseJobChangeMajority, allowOverfill)
+}
+
+// PlanSlotsForPhase is PlanSlots with an explicit rotation phase.
+func PlanSlotsForPhase(available map[string]int, phase RunPhase, allowOverfill bool) (take map[string]int, total int) {
+	targets := SlotTargetsForPhase(phase)
 	take = make(map[string]int, len(targets))
 	for kind, want := range targets {
 		take[kind] = min(available[kind], want)
@@ -53,26 +102,41 @@ func PlanSlots(available map[string]int, allowOverfill bool) (take map[string]in
 	}
 
 	deficit := BatchTarget - total
-	jobChangeCap := JobChangeCap
+	// Caps for overfill when one source is dry (keeps mix healthy for 30d plans).
+	caps := map[string]int{
+		signalstore.KindJobChange: JobChangeCap,
+		signalstore.KindHiring:    HiringCap,
+		signalstore.KindICPMatch:  ICPCap,
+	}
 	if allowOverfill {
-		jobChangeCap = JobChangeOverfillCap
+		caps[signalstore.KindJobChange] = BatchTarget
+		caps[signalstore.KindHiring] = BatchTarget
 	}
-	fillOrder := []struct {
-		kind string
-		cap  int
-	}{
-		{signalstore.KindHiring, HiringMax},
-		{signalstore.KindJobChange, jobChangeCap},
+
+	// Prefer filling the minority of this phase first, then the majority, then ICP.
+	var fillOrder []string
+	if phase == PhaseHiringMajority {
+		fillOrder = []string{
+			signalstore.KindJobChange,
+			signalstore.KindICPMatch,
+			signalstore.KindHiring,
+		}
+	} else {
+		fillOrder = []string{
+			signalstore.KindHiring,
+			signalstore.KindICPMatch,
+			signalstore.KindJobChange,
+		}
 	}
-	for _, f := range fillOrder {
+	for _, kind := range fillOrder {
 		if deficit <= 0 {
 			break
 		}
-		surplus := available[f.kind] - take[f.kind]
-		room := f.cap - take[f.kind]
+		surplus := available[kind] - take[kind]
+		room := caps[kind] - take[kind]
 		extra := min(deficit, min(surplus, room))
 		if extra > 0 {
-			take[f.kind] += extra
+			take[kind] += extra
 			total += extra
 			deficit -= extra
 		}

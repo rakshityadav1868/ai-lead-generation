@@ -76,10 +76,9 @@ func maxResultsPerSearch() int {
 	return n
 }
 
-// SearchPeople runs free Clay Public API people searches for the two product
-// signals: job_change + hiring (Matches your ICP). No LinkedIn / Voyager.
-// Free plan: multiple title-batch searches per kind (≤50 each, $0 people-search path).
-// Target fill: ~40–50 unique people; deficit from one kind is reallocated to the other.
+// SearchPeople runs Clay Public API searches for product signals:
+// job_change, hiring (open roles → people + proof URL), icp_match.
+// Target fill: ≥35 unique people; deficit reallocated across kinds.
 func (c *PublicClient) SearchPeople(ctx context.Context, exp *ExportRequest, limit int) ([]PersonLead, error) {
 	if c == nil || c.APIKey == "" {
 		return nil, fmt.Errorf("clay: public API key empty")
@@ -102,7 +101,15 @@ func (c *PublicClient) SearchPeople(ctx context.Context, exp *ExportRequest, lim
 		if want <= 0 {
 			continue
 		}
-		got, err := c.searchPeopleForKind(ctx, exp, kind, want, seenLI, false)
+		var got []PersonLead
+		var err error
+		switch kind {
+		case signalstore.KindHiring:
+			got, err = c.SearchHiringLeads(ctx, exp, want, seenLI)
+		default:
+			// job_change uses date window; icp_match does not.
+			got, err = c.searchPeopleForKind(ctx, exp, kind, want, seenLI, false)
+		}
 		if err != nil {
 			if len(all) == 0 && softErr == nil {
 				softErr = err
@@ -112,17 +119,25 @@ func (c *PublicClient) SearchPeople(ctx context.Context, exp *ExportRequest, lim
 		all = append(all, got...)
 	}
 
-	// Deficit fill: if one signal under-delivered, spend remaining quota on the
-	// other (and a broader filter pass) so runs approach ~40–50, not ~20.
+	// Deficit fill toward min ~35–50 unique leads.
 	remaining := limit - len(all)
 	if remaining > 0 {
-		fillOrder := []string{signalstore.KindJobChange, signalstore.KindHiring}
+		fillOrder := []string{
+			signalstore.KindJobChange,
+			signalstore.KindHiring,
+			signalstore.KindICPMatch,
+		}
 		for _, kind := range fillOrder {
 			if remaining <= 0 {
 				break
 			}
-			// Prefer kinds we already searched; still try both for yield.
-			got, err := c.searchPeopleForKind(ctx, exp, kind, remaining, seenLI, true)
+			var got []PersonLead
+			var err error
+			if kind == signalstore.KindHiring {
+				got, err = c.SearchHiringLeads(ctx, exp, remaining, seenLI)
+			} else {
+				got, err = c.searchPeopleForKind(ctx, exp, kind, remaining, seenLI, true)
+			}
 			if err != nil {
 				if softErr == nil {
 					softErr = err
@@ -156,10 +171,10 @@ func signalKindsToSearch(exp *ExportRequest) []string {
 			return out
 		}
 	}
-	// Only the two product signals (never competitor / funding / pain on free Clay path).
 	return []string{
 		signalstore.KindJobChange,
 		signalstore.KindHiring,
+		signalstore.KindICPMatch,
 	}
 }
 
@@ -168,9 +183,11 @@ func allocatePerKindLimits(kinds []string, total int) map[string]int {
 	if len(kinds) == 0 || total <= 0 {
 		return out
 	}
+	// Default weights ≈ launch job_change-majority mix (23+7+5).
 	weight := map[string]int{
-		signalstore.KindJobChange: 30,
-		signalstore.KindHiring:    20, // Matches your ICP
+		signalstore.KindJobChange: 23,
+		signalstore.KindHiring:    7,
+		signalstore.KindICPMatch:  5,
 	}
 	sumW := 0
 	for _, k := range kinds {
@@ -225,10 +242,9 @@ func (c *PublicClient) searchPeopleForKind(
 	if len(batches) == 0 {
 		batches = [][]string{{"sales"}, {"VP Sales"}, {"Director of Sales"}}
 	}
-	// Rotate start batch by signal kind so Matches ICP doesn't clone job_change.
-	// On broaden pass, start at 0 so primary titles are always covered.
+	// Rotate start batch so icp_match doesn't clone job_change lists.
 	start := 0
-	if !broaden && NormalizeSignalKind(signalKind) == signalstore.KindHiring && len(batches) > 1 {
+	if !broaden && NormalizeSignalKind(signalKind) == signalstore.KindICPMatch && len(batches) > 1 {
 		start = 1
 	}
 	// Walk all title batches until we fill `limit` (each batch = free search_id, ≤50).
@@ -283,8 +299,8 @@ func (c *PublicClient) searchPeopleForKind(
 }
 
 // peopleFiltersForSignal: job_change keeps the free role-start window; other
-// kinds use the same free people search without that window so they aren't
-// identical job-change lists.
+// kinds use the same people search without that window so they aren't
+// identical job-change lists. Hiring uses SearchHiringLeads (jobs → people).
 func peopleFiltersForSignal(exp *ExportRequest, signalKind string) map[string]any {
 	f := peopleFiltersFromExport(exp)
 	if NormalizeSignalKind(signalKind) != signalstore.KindJobChange {
@@ -758,20 +774,21 @@ func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind stri
 func claySnippet(kind, title, company, start string, window int) string {
 	switch kind {
 	case signalstore.KindHiring:
-		// No job-post proof on free Clay people search - honest label.
-		return fmt.Sprintf("Clay · matches ICP · %s at %s", title, company)
+		return fmt.Sprintf("Hiring for ICP role · %s at %s", title, company)
+	case signalstore.KindICPMatch:
+		return fmt.Sprintf("Matches your ICP · %s at %s", title, company)
 	default:
 		if start != "" {
-			return fmt.Sprintf("Clay · current role since %s (≤%dd) · %s at %s", start, window, title, company)
+			return fmt.Sprintf("Current role since %s (≤%dd) · %s at %s", start, window, title, company)
 		}
-		return fmt.Sprintf("Clay · job change within %dd · %s at %s", window, title, company)
+		return fmt.Sprintf("Job change within %dd · %s at %s", window, title, company)
 	}
 }
 
 // photoURLFromLinkedIn picks a profile image for the Contacts avatar.
-// Same path for job_change and Matches your ICP (hiring).
+// Same path for job_change, hiring, and Matches your ICP.
 // 1) Clay record fields if present (flat + nested photo/image/avatar/…)
-// 2) unavatar.io LinkedIn resolver for the public profile slug
+// 2) unavatar.io LinkedIn resolver for the public profile slug (free, no setup)
 func photoURLFromLinkedIn(linkedinURL string, raw map[string]any) string {
 	if v := firstHTTPPhoto(raw); v != "" {
 		return v
@@ -788,9 +805,8 @@ func photoURLFromLinkedIn(linkedinURL string, raw map[string]any) string {
 	if slug == "" {
 		return ""
 	}
-	// Public avatar resolver - same for every product signal kind.
-	// UI falls back to initials if the image 404s.
-	return "https://unavatar.io/linkedin/" + slug + "?fallback=false"
+	// Free public avatar resolver. UI cascades to ui-avatars monogram if 429.
+	return "https://unavatar.io/linkedin/" + slug
 }
 
 func firstHTTPPhoto(m map[string]any) string {
@@ -802,6 +818,7 @@ func firstHTTPPhoto(m map[string]any) string {
 		"avatar", "avatar_url", "image", "image_url", "picture", "picture_url",
 		"profilePicture", "profilePictureUrl", "profile_pic", "headshot",
 		"photoUrl", "imageUrl", "pictureUrl", "avatarUrl",
+		"profile_image_url", "profileImageUrl", "Profile Image URL",
 	} {
 		if v := strings.TrimSpace(strField(m, k)); v != "" && strings.HasPrefix(strings.ToLower(v), "http") {
 			return v

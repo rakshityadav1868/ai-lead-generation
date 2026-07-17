@@ -96,10 +96,11 @@ func ExportOptimized(cfg *campaign.CampaignConfig, opt ExportOptions) (*ExportRe
 	}
 	slim.DecisionMakerRoles = capStrings(cfg.DecisionMakerRoles, opt.MaxTitles)
 	slim.CompetitorURLs = capStrings(cfg.CompetitorURLs, opt.MaxCompetitors)
-	// Two product signals only (Clay discovery - no competitor / funding / pain).
+	// Three product signals (job change + hiring + Matches your ICP).
 	slim.BuyingSignals = []campaign.BuyingSignal{
 		campaign.SignalJobChange,
 		campaign.SignalHiring,
+		campaign.SignalICPMatch,
 	}
 
 	req, err := Export(&slim)

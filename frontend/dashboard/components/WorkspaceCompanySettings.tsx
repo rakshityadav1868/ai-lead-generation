@@ -141,8 +141,8 @@ export function WorkspaceCompanySettings({ initial }: { initial: CompanyWorkspac
           </p>
           <p className="mt-0.5 text-[12px] leading-relaxed text-leaf-800/80">
             These values are inherited by every member&apos;s AI messages - unless they
-            create their own customization. Agent-level Senders / Review Mode live under
-            each Agent → Settings.
+            create their own customization. Agent-level Senders live under each
+            Agent → Settings.
           </p>
         </div>
       </div>

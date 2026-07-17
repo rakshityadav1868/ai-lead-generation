@@ -151,7 +151,7 @@ export type AgentOpsStatus = {
   campaignId: string;
   agentRunning: boolean;
   leadsSourcingEnabled: boolean;
-  /** ISO next discovery batch (~50 leads). */
+  /** ISO next discovery batch (≥35 new leads). */
   nextRunAt: string | null;
   lastRunAt: string | null;
   intervalHours: number;
@@ -170,7 +170,7 @@ export type AgentOpsStatus = {
 };
 
 const DISCOVERY_INTERVAL_HOURS = 14;
-const BATCH_TARGET = 50;
+const BATCH_TARGET = 35;
 const INVITE_CAP = 10;
 const MESSAGE_CAP = 10;
 

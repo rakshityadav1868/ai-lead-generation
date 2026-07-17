@@ -49,8 +49,9 @@ func TestExport_PriorityAndWindow(t *testing.T) {
 	wantOrder := []string{
 		signalstore.KindJobChange,
 		signalstore.KindHiring,
+		signalstore.KindICPMatch,
 	}
-	if len(exp.PriorityOrder) != 2 {
+	if len(exp.PriorityOrder) != 3 {
 		t.Fatalf("priority_order len: %v", exp.PriorityOrder)
 	}
 	for i, k := range wantOrder {
@@ -65,14 +66,16 @@ func TestExport_PriorityAndWindow(t *testing.T) {
 	if exp.Queries[0].WindowDays != 150 {
 		t.Fatalf("window days: %d", exp.Queries[0].WindowDays)
 	}
-	// Exactly two product queries - no competitor.
-	if len(exp.Queries) != 2 {
-		t.Fatalf("queries len: %d want 2 - %+v", len(exp.Queries), exp.Queries)
+	// Three product queries: job_change, hiring, icp_match.
+	if len(exp.Queries) != 3 {
+		t.Fatalf("queries len: %d want 3 - %+v", len(exp.Queries), exp.Queries)
 	}
 	if exp.Queries[1].SignalKind != signalstore.KindHiring {
-		t.Fatalf("second query should be hiring (Matches your ICP): %+v", exp.Queries[1])
+		t.Fatalf("second query should be hiring: %+v", exp.Queries[1])
 	}
-	// Priorities non-decreasing by product order in PriorityOrder.
+	if exp.Queries[2].SignalKind != signalstore.KindICPMatch {
+		t.Fatalf("third query should be icp_match: %+v", exp.Queries[2])
+	}
 	seen := map[string]int{}
 	for _, q := range exp.Queries {
 		if prev, ok := seen[q.SignalKind]; ok && q.Priority != prev {
@@ -83,7 +86,7 @@ func TestExport_PriorityAndWindow(t *testing.T) {
 			t.Fatalf("competitor must not be in product export queries")
 		}
 	}
-	if seen[signalstore.KindJobChange] != 0 || seen[signalstore.KindHiring] != 1 {
+	if seen[signalstore.KindJobChange] != 0 || seen[signalstore.KindHiring] != 1 || seen[signalstore.KindICPMatch] != 2 {
 		t.Fatalf("priorities: %+v", seen)
 	}
 }

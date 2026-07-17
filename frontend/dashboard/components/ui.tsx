@@ -1,3 +1,6 @@
+"use client";
+
+import { useMemo, useState } from "react";
 import { BadgeCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { ContactStatus } from "@/lib/data";
@@ -27,63 +30,134 @@ const tintClasses = {
   violet: "bg-violet-100 text-violet-600",
 } as const;
 
+/** Build avatar URL candidates: real CDN → LinkedIn resolver → stable monogram. */
+export function avatarCandidates(opts: {
+  photoUrl?: string;
+  linkedinUrl?: string;
+  name?: string;
+}): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (u?: string) => {
+    const s = (u || "").trim();
+    if (!s || !/^https?:\/\//i.test(s) || seen.has(s)) return;
+    seen.add(s);
+    out.push(s);
+  };
+
+  const photo = (opts.photoUrl || "").trim();
+  // Prefer real LinkedIn CDN first (media.licdn.com from server Microlink resolve).
+  if (photo && /licdn\.com|media\.licdn|googleusercontent|profile-displayphoto/i.test(photo)) {
+    add(photo);
+  } else if (photo && !/unavatar\.io|ui-avatars\.com/i.test(photo)) {
+    add(photo);
+  }
+
+  // Backend resolver (no user LinkedIn cookie) → redirects to media.licdn.com when public OG exists.
+  const li = (opts.linkedinUrl || "").trim();
+  if (li && /linkedin\.com\/in\//i.test(li)) {
+    const api =
+      (typeof window !== "undefined"
+        ? (process.env.NEXT_PUBLIC_GO_API_URL || "http://localhost:8090")
+        : process.env.NEXT_PUBLIC_GO_API_URL ||
+          process.env.GO_API_URL ||
+          "http://localhost:8090") || "http://localhost:8090";
+    if (!photo || /unavatar\.io|ui-avatars\.com|static\.licdn\.com/i.test(photo)) {
+      add(
+        `${String(api).replace(/\/$/, "")}/v1/avatar?linkedin=${encodeURIComponent(li)}&redirect=1`,
+      );
+    }
+  }
+
+  if (photo && /unavatar\.io/i.test(photo)) {
+    add(photo.replace(/\?fallback=false/i, "").replace(/&fallback=false/i, ""));
+  }
+
+  const m = li.match(/linkedin\.com\/in\/([^/?#]+)/i);
+  if (m?.[1]) {
+    let slug = m[1].replace(/\/+$/, "");
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      /* keep raw */
+    }
+    if (slug) {
+      add(`https://unavatar.io/linkedin/${encodeURIComponent(slug)}`);
+    }
+  }
+
+  const name = (opts.name || "").trim() || "Lead";
+  // Last resort monogram (always works).
+  add(
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=1B7A4E&color=fff&size=128&bold=true&format=png`,
+  );
+  return out;
+}
+
 export function Avatar({
   initials,
   tint,
   className,
   photoUrl,
+  name,
+  linkedinUrl,
 }: {
   initials: string;
   tint: keyof typeof tintClasses;
   className?: string;
-  /** When set, show real profile photo; initials are fallback if image fails. */
+  /** Preferred profile photo URL when available. */
   photoUrl?: string;
+  /** Full name — monogram image fallback when photos 404 / rate-limit. */
+  name?: string;
+  /** LinkedIn profile URL — try public avatar resolvers. */
+  linkedinUrl?: string;
 }) {
-  const src = (photoUrl || "").trim();
-  if (src) {
+  const candidates = useMemo(
+    () => avatarCandidates({ photoUrl, linkedinUrl, name: name || initials }),
+    [photoUrl, linkedinUrl, name, initials],
+  );
+  const [idx, setIdx] = useState(0);
+  const [showInitials, setShowInitials] = useState(candidates.length === 0);
+  const src = !showInitials ? candidates[idx] || "" : "";
+
+  if (!src || showInitials) {
     return (
       <span
         aria-hidden
         className={cn(
-          "relative flex size-9 shrink-0 overflow-hidden rounded-full bg-paper",
+          "flex size-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold",
+          tintClasses[tint],
           className,
         )}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element -- LinkedIn CDN; avoid next/image domain allowlist */}
-        <img
-          src={src}
-          alt=""
-          referrerPolicy="no-referrer"
-          className="size-full object-cover"
-          onError={(e) => {
-            // Hide broken photo; show initials underneath via sibling.
-            const el = e.currentTarget;
-            el.style.display = "none";
-            const fallback = el.nextElementSibling as HTMLElement | null;
-            if (fallback) fallback.style.display = "flex";
-          }}
-        />
-        <span
-          className={cn(
-            "absolute inset-0 hidden items-center justify-center text-[12px] font-semibold",
-            tintClasses[tint],
-          )}
-        >
-          {initials}
-        </span>
+        {initials}
       </span>
     );
   }
+
   return (
     <span
       aria-hidden
       className={cn(
-        "flex size-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold",
-        tintClasses[tint],
+        "relative flex size-9 shrink-0 overflow-hidden rounded-full bg-paper",
         className,
       )}
     >
-      {initials}
+      {/* eslint-disable-next-line @next/next/no-img-element -- remote avatar hosts vary */}
+      <img
+        key={src}
+        src={src}
+        alt=""
+        referrerPolicy="no-referrer"
+        className="size-full object-cover"
+        onError={() => {
+          if (idx + 1 < candidates.length) {
+            setIdx((i) => i + 1);
+            return;
+          }
+          setShowInitials(true);
+        }}
+      />
     </span>
   );
 }

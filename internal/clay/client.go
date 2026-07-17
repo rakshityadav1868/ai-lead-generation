@@ -69,6 +69,7 @@ func (c *EnvClient) FindLeads(ctx context.Context, req *ExportRequest) ([]Person
 	}
 
 	// 1) Clay Public API - real GTM people search
+	// Photos: unavatar from LinkedIn slug at map time (photoURLFromLinkedIn).
 	if c.APIKey != "" {
 		pc := NewPublicClient(c.APIKey)
 		if c.HTTP != nil {

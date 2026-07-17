@@ -231,14 +231,17 @@ function extractWhy(
     }
     return "Strategic window: job change under 150 days";
   }
-  if (kinds.includes("hiring") || kinds.includes("icp_match")) {
+  if (kinds.includes("hiring")) {
     for (const s of list) {
       const w = scrubProviderBrand((s?.why ?? s?.Why ?? s?.text ?? s?.Text ?? "").trim());
-      // Never show old "hiring post" copy - people search has no job-post proof.
+      if (w && /hiring/i.test(w)) return w.length > 140 ? "Hiring for ICP title" : w;
+    }
+    return "Hiring for ICP title";
+  }
+  if (kinds.includes("icp_match")) {
+    for (const s of list) {
+      const w = scrubProviderBrand((s?.why ?? s?.Why ?? s?.text ?? s?.Text ?? "").trim());
       if (w && /matches your icp|matches icp/i.test(w)) return "Matches your ICP";
-      if (w && /hiring post|actively hiring|open roles|hiring ·/i.test(w)) {
-        return "Matches your ICP";
-      }
       if (w) return w.includes("ICP") || w.includes("icp") ? "Matches your ICP" : w;
     }
     return "Matches your ICP";
@@ -273,9 +276,10 @@ function productSignalKinds(signals: unknown): string[] {
 
 function hasProductSignal(signals: unknown, reasonDiscovered?: string | null): boolean {
   if (productSignalKinds(signals).length > 0) return true;
-  // Job-change / Matches ICP why text without kind on older rows
+  // Job-change / hiring / Matches ICP why text without kind on older rows
   const r = (reasonDiscovered || "").toLowerCase();
   if (/job change under|strategic window/i.test(r)) return true;
+  if (/hiring for icp|hiring: open/i.test(r)) return true;
   if (/matches your icp|matches icp/i.test(r)) return true;
   return false;
 }
@@ -287,11 +291,13 @@ function signalLabel(signals: unknown): string {
   const find = (kind: string) =>
     list.find((s) => (s?.kind ?? s?.Kind) === kind);
 
-  // Only the two product signals (never provider names / competitor / website junk).
   if (find("job_change")) {
     return "Strategic window: job change under 150 days";
   }
-  if (find("hiring") || find("icp_match")) {
+  if (find("hiring")) {
+    return "Hiring for ICP title";
+  }
+  if (find("icp_match")) {
     return "Matches your ICP";
   }
   return "Matches your ICP";
@@ -301,14 +307,113 @@ function signalLabel(signals: unknown): string {
  * SOURCE column - product channels only (never a provider brand name).
  * Allowed values:
  *   - Job change <150d
+ *   - Hiring
  *   - Matches ICP
  */
 function sourceChannel(signals: unknown): string {
   const kinds = productSignalKinds(signals);
   if (kinds.includes("job_change")) return "Job change <150d";
-  if (kinds.includes("hiring") || kinds.includes("icp_match")) return "Matches ICP";
-  // Should not reach Contacts after hasProductSignal filter.
+  if (kinds.includes("hiring")) return "Hiring";
+  if (kinds.includes("icp_match")) return "Matches ICP";
   return "Matches ICP";
+}
+
+/**
+ * Real fit score (0–100) for Contacts fire icons.
+ * 3🔥 ≥80 · 2🔥 55–79 · 1🔥 <55
+ * Weights signal type, title seniority / ICP-ish language, and hiring proof.
+ */
+function scoreContactFire(input: {
+  stored?: number | null;
+  signalKinds: string[];
+  title: string;
+  company: string;
+  why: string;
+  proofUrl: string;
+  source: string;
+}): number {
+  const kinds = input.signalKinds;
+  const title = (input.title || "").toLowerCase();
+  const why = (input.why || "").toLowerCase();
+  const proof = (input.proofUrl || "").toLowerCase();
+  const company = (input.company || "").trim();
+
+  let score = 42;
+  if (kinds.includes("job_change") || /job change/i.test(input.source)) {
+    score = 68;
+  } else if (kinds.includes("hiring") || /^hiring$/i.test(input.source)) {
+    score = 58;
+  } else if (kinds.includes("icp_match") || /matches icp/i.test(input.source)) {
+    score = 42;
+  }
+
+  // Seniority / ICP buyer weight — big gap junior → exec
+  if (/chief revenue|\bcro\b|chief sales|\bcso\b/.test(title)) score += 20;
+  else if (/\bvp\b|vice president|\bsvp\b|\bevp\b/.test(title)) score += 16;
+  else if (/head of sales|head of revenue|head of growth/.test(title)) score += 14;
+  else if (/director/.test(title)) score += 12;
+  else if (/sales manager|revenue manager|regional sales/.test(title)) score += 6;
+  else if (/account executive|enterprise sales|strategic sales/.test(title)) score += 4;
+  else if (/\bsdr\b|\bbdr\b|sales development|sales operations|sales ops/.test(title)) score -= 2;
+  else if (/business development/.test(title)) score += 2;
+  else if (/sales|revenue|commercial/.test(title)) score += 3;
+  else if (!title || title === "decision maker") score -= 10;
+
+  if (
+    /sales|revenue|gtm|go-to-market|commercial|partnerships/.test(title) &&
+    !/\bsdr\b|\bbdr\b|sales development|sales operations|sales ops/.test(title)
+  ) {
+    score += 3;
+  }
+
+  if (kinds.includes("job_change") || /job change|strategic window/.test(why)) {
+    if (/role since|within|current role|job change/.test(why)) score += 5;
+    if (/interim|acting|temp/.test(title)) score -= 5;
+    if (/\bsdr\b|\bbdr\b|sales development|specialist|coordinator|associate/.test(title) && score > 76) {
+      score = 76;
+    }
+  }
+
+  if (kinds.includes("hiring") || /hiring/.test(why) || /hiring/i.test(input.source)) {
+    if (
+      /\/jobs\//.test(proof) ||
+      /job/.test(proof) ||
+      /\/feed\/update\//.test(proof) ||
+      /activity:/.test(proof) ||
+      /\/posts\//.test(proof) ||
+      /careers/.test(proof)
+    ) {
+      score += 16;
+    } else if (/^https?:\/\//.test(proof)) {
+      score += 3;
+    }
+    if (/hiring:|open "|open role|hiring for/.test(why)) score += 3;
+  }
+
+  // ICP-only never hits 3🔥 (no timed buying trigger).
+  if (kinds.includes("icp_match") && !kinds.includes("job_change") && !kinds.includes("hiring")) {
+    if (score > 70) score = 70;
+  }
+
+  if (company && !/^warm|unknown|n\/?a$/i.test(company)) score += 2;
+  else score -= 5;
+
+  // Tiny stable spread from title chars so mid-band isn't identical.
+  if (title) {
+    let h = 0;
+    for (let i = 0; i < title.length; i++) h = (h * 31 + title.charCodeAt(i)) % 5;
+    score += h - 2;
+  }
+
+  // If DB already has a non-flat stored score, blend slightly toward it.
+  const stored = input.stored ?? 0;
+  if (stored > 0 && stored < 100 && stored !== 85 && stored !== 86 && stored !== 88 && stored !== 95) {
+    score = Math.round(score * 0.85 + stored * 0.15);
+  }
+
+  if (score > 98) score = 98;
+  if (score < 28) score = 28;
+  return score;
 }
 
 // ── Row → UI mapping ─────────────────────────────────────────────────────────
@@ -402,9 +507,6 @@ function buildGtmData(
         googleAccount: "",
         googleConnected: false,
         excludeFirstDegree: true,
-        emailFallbackEnabled: false,
-        emailFallbackDays: 7,
-        reviewMode: false,
         campaignLanguage: "English",
         campaignGoal: "warm_conversations",
         messageTone: "professional",
@@ -632,28 +734,36 @@ function buildGtmData(
       status = "Draft Ready";
     }
 
-    // Profile photo - same path for job_change and Matches your ICP:
-    // column → signals[].photo → unavatar from LinkedIn /in/{slug}.
+    // Profile photo: DB column → signals[].photo → LinkedIn slug via unavatar.
+    // Avatar component cascades to ui-avatars when unavatar is rate-limited (429).
     let photoUrl = (p.photo_url ?? "").trim();
     if (photoUrl && !/^https?:\/\//i.test(photoUrl)) {
       photoUrl = "";
+    }
+    // Strip hard-404 unavatar flag from older rows.
+    if (photoUrl) {
+      photoUrl = photoUrl
+        .replace(/\?fallback=false/i, "")
+        .replace(/&fallback=false/i, "");
     }
     if (!photoUrl && Array.isArray(p.signals)) {
       for (const s of p.signals as { photo?: string }[]) {
         const ph = (s?.photo ?? "").trim();
         if (ph.startsWith("http")) {
-          photoUrl = ph;
+          photoUrl = ph.replace(/\?fallback=false/i, "").replace(/&fallback=false/i, "");
           break;
         }
       }
     }
-    // Always resolve from LinkedIn when still empty (hiring/ICP rows used to
-    // miss photos when photo_url was blank but linkedin_url was present).
     if (!photoUrl && linkedinUrl) {
       const slug = linkedInSlugFromUrl(linkedinUrl);
       if (slug) {
-        photoUrl = `https://unavatar.io/linkedin/${encodeURIComponent(slug)}?fallback=false`;
+        photoUrl = `https://unavatar.io/linkedin/${encodeURIComponent(slug)}`;
       }
+    }
+    // Guaranteed image URL so new rows always have something to show.
+    if (!photoUrl && nameTrim) {
+      photoUrl = `https://ui-avatars.com/api/?name=${encodeURIComponent(nameTrim)}&background=1B7A4E&color=fff&size=128&bold=true&format=png`;
     }
 
     // Only show product intent rows (job_change / matches ICP).
@@ -662,6 +772,18 @@ function buildGtmData(
       return;
     }
 
+    const role = p.title || p.role || "Decision Maker";
+    // Live fire score from signal + title + proof (not flat 85/95 for everyone).
+    const confidence = scoreContactFire({
+      stored: p.confidence,
+      signalKinds: productSignalKinds(p.signals),
+      title: role,
+      company: companyName,
+      why,
+      proofUrl,
+      source: sourceLabel,
+    });
+
     contacts.push({
       id: p.id,
       name: p.name,
@@ -669,11 +791,11 @@ function buildGtmData(
       tint: tints[index % tints.length],
       photoUrl,
       company: companyName,
-      role: p.title || p.role || "Decision Maker",
+      role,
       email,
       linkedin,
       linkedinUrl,
-      confidence: p.confidence ?? 85,
+      confidence,
       why,
       signal,
       status,
@@ -906,9 +1028,6 @@ export async function getTracerootAgent(): Promise<Agent> {
       googleAccount: "",
       googleConnected: false,
       excludeFirstDegree: true,
-      emailFallbackEnabled: false,
-      emailFallbackDays: 7,
-      reviewMode: false,
       campaignLanguage: "English",
       campaignGoal: "warm_conversations",
       messageTone: "professional",

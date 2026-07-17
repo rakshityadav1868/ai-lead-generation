@@ -158,10 +158,6 @@ export function AgentOpsModules({
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold text-ink">Lead discovery · every 14 hours</p>
-              <p className="mt-0.5 text-[12px] leading-snug text-mist">
-                Up to <strong className="font-medium text-ink">{ops?.batchTarget ?? 50} leads</strong> per
-                run - job change ≤150d + Matches your ICP. No LinkedIn for discovery.
-              </p>
             </div>
           </div>
 

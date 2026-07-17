@@ -122,6 +122,19 @@ func (s *Store) MarkInviteWindow(ctx context.Context, agentID string, next time.
 
 // ── Discovery batch ledger ──────────────────────────────────────────────────
 
+// CountDiscoveryBatches returns how many discovery batches this campaign has
+// started (used to rotate job_change-majority vs hiring-majority runs).
+func (s *Store) CountDiscoveryBatches(ctx context.Context, campaignID string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		select count(*)::int from discovery_batches where campaign_id = $1`,
+		campaignID).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("store: count discovery batches: %w", err)
+	}
+	return n, nil
+}
+
 // CreateDiscoveryBatch opens the ledger row for one 14h mixed run.
 func (s *Store) CreateDiscoveryBatch(ctx context.Context, campaignID string, targets map[string]int) (string, error) {
 	var id string

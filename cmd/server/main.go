@@ -110,6 +110,10 @@ func main() {
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	// Profile photos: free unavatar.io from LinkedIn slug (+ optional webhook push).
+	mux.HandleFunc("GET /v1/avatar", srv.handleAvatarResolve)
+	mux.HandleFunc("POST /v1/avatar/backfill", srv.handleAvatarBackfill)
+	mux.HandleFunc("POST /v1/clay/photos", srv.handleClayPhotosIngest)
 	mux.HandleFunc("POST /v1/business/analyze", srv.handleBusinessAnalyze)
 	mux.HandleFunc("POST /v1/campaign/suggest", srv.handleCampaignSuggest)
 	mux.HandleFunc("POST /v1/campaign/strategy", srv.handleCampaignStrategy)
@@ -133,7 +137,7 @@ func main() {
 	mux.HandleFunc("GET /v1/agent/outbound-flags", srv.handleOutboundFlags)
 	mux.HandleFunc("POST /v1/agent/outbound-flags", srv.handleOutboundFlags)
 	mux.HandleFunc("GET /v1/linkedin/meter", srv.handleOutboundMeter)
-	// Clay: additive lead source (export ICP, ingest person leads, optional live find).
+	// Clay: people search + ingest + optional photo push from Clay tables.
 	mux.HandleFunc("POST /v1/clay/export", srv.handleClayExport)
 	mux.HandleFunc("POST /v1/clay/ingest", srv.handleClayIngest)
 	mux.HandleFunc("POST /v1/clay/run", srv.handleClayRun)

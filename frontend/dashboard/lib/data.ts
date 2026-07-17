@@ -48,11 +48,6 @@ export interface Agent {
     googleConnected: boolean;
     /** Exclude 1st-degree LinkedIn connections from outreach. */
     excludeFirstDegree: boolean;
-    /** If invite unanswered after N days, fall back to email. */
-    emailFallbackEnabled: boolean;
-    emailFallbackDays: number;
-    /** Manual approve contacts before campaign. */
-    reviewMode: boolean;
     campaignLanguage: string;
     /** warm_conversations | book_demos */
     campaignGoal: "warm_conversations" | "book_demos";
