@@ -47,6 +47,10 @@ func (c *CampaignConfig) Validate() error {
 		}
 	}
 
+	// Size = market labels only (SMB / Mid Market / Enterprise) — required.
+	if len(c.IdealCustomer.CompanySizes) == 0 {
+		return errors.New("ideal customer: at least one company size is required (SMB, Mid Market, or Enterprise)")
+	}
 	for _, size := range c.IdealCustomer.CompanySizes {
 		if err := validateCompanySize(size); err != nil {
 			return fmt.Errorf("ideal customer: %w", err)

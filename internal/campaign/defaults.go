@@ -4,6 +4,10 @@ package campaign
 func DefaultConfig() CampaignConfig {
 	return CampaignConfig{
 		Goal: GoalFindNewCustomers,
+		IdealCustomer: IdealCustomer{
+			// Size = market labels only (SMB / Mid / Enterprise).
+			CompanySizes: []CompanySize{CompanySizeSMB, CompanySizeMidMarket},
+		},
 		BuyingSignals: []BuyingSignal{
 			SignalRecentlyRaisedFunding,
 			SignalHiring,

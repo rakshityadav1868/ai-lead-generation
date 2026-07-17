@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/apollo"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/github"
@@ -91,8 +92,10 @@ func cacheTTL() time.Duration {
 // filters, so adding a provider never touches the planner.
 func ICPFromPlan(plan *planner.LeadSearchPlan) provider.ICP {
 	icp := provider.ICP{
-		Industries:   plan.TargetIndustries,
-		CompanySizes: plan.TargetCompanySizes,
+		Industries: plan.TargetIndustries,
+		// Size at SEARCH time: market labels → provider employee bands
+		// (SMB+Mid→≤500, Mid only→201-500, Enterprise→500+).
+		CompanySizes: mapCompanySizesForProviders(plan.TargetCompanySizes),
 		Locations:    plan.SearchRegions,
 		MaxCompanies: plan.MaxCompanies,
 		MaxPeople:    plan.MaxContacts,
@@ -120,6 +123,37 @@ func ICPFromPlan(plan *planner.LeadSearchPlan) provider.ICP {
 		icp.Keywords = append(icp.Keywords, kw)
 	}
 	return icp
+}
+
+// mapCompanySizesForProviders turns ICP market labels (SMB / Mid / Enterprise)
+// into provider employee-range filters used at people/company search time.
+// Already-numeric ranges ("11-50", "201,500") are passed through.
+func mapCompanySizesForProviders(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	var labels []campaign.CompanySize
+	var passthrough []string
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		low := strings.ToLower(s)
+		switch low {
+		case "startup", "smb", "small", "small business",
+			"mid market", "mid-market", "midmarket", "mid",
+			"enterprise":
+			labels = append(labels, campaign.CompanySize(s))
+		default:
+			// Normalize "201-500" → "201,500" for Apollo-style APIs.
+			passthrough = append(passthrough, strings.ReplaceAll(s, "-", ","))
+		}
+	}
+	if len(labels) > 0 {
+		return campaign.DiscoverySizeRanges(labels)
+	}
+	return passthrough
 }
 
 // Run executes the full provider layer for a plan and returns a ready bridge.
