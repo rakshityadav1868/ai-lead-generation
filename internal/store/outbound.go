@@ -82,6 +82,45 @@ type InviteWindowAgent struct {
 	DryRun     bool
 }
 
+// EnableAutoOutreachForUser turns the full outbound loop on for every agent this
+// user owns: auto-invite, auto-message-on-accept, real sends (dry-run off), and
+// the invite window marked due now. It is the "connect LinkedIn → start
+// automatically" hook. Returns the RUNNING agents that were switched on so the
+// caller can fire their first invite window immediately (paused agents get the
+// flags too, but only resume sending once running). Idempotent: reconnecting
+// just re-asserts the same on state.
+func (s *Store) EnableAutoOutreachForUser(ctx context.Context, userID string) ([]InviteWindowAgent, error) {
+	rows, err := s.pool.Query(ctx, `
+		update agents a
+		set linkedin_auto_invite_enabled = true,
+		    linkedin_auto_message_on_accept_enabled = true,
+		    linkedin_dry_run = false,
+		    next_invite_window_at = now(),
+		    updated_at = now()
+		from campaigns c
+		where c.id = a.campaign_id
+		  and c.user_id = $1
+		returning a.id::text, a.campaign_id::text, c.user_id::text, a.status`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("store: enable auto outreach for user: %w", err)
+	}
+	defer rows.Close()
+	var running []InviteWindowAgent
+	for rows.Next() {
+		var a InviteWindowAgent
+		var status string
+		if err := rows.Scan(&a.AgentID, &a.CampaignID, &a.UserID, &status); err != nil {
+			return nil, err
+		}
+		// Real sends: dry-run was just switched off for every agent.
+		a.DryRun = false
+		if status == "running" {
+			running = append(running, a)
+		}
+	}
+	return running, rows.Err()
+}
+
 // AgentsDueForInviteWindow returns running agents with auto-invite enabled
 // whose 24h invite window has come due.
 func (s *Store) AgentsDueForInviteWindow(ctx context.Context) ([]InviteWindowAgent, error) {
@@ -211,18 +250,33 @@ type InviteCandidate struct {
 	LinkedInURL string
 	Confidence  int
 	CreatedAt   time.Time
+	// QualScore is the company's best qualification overall_score (ICP fit).
+	// Confidence measures how sure we are the person exists; only this says
+	// whether they are worth inviting.
+	QualScore int
 }
 
 // ListInviteCandidates returns the campaign's warm contacts that carry a
 // personal LinkedIn profile and have never been invited - by this campaign OR
 // by any other campaign of the same owner (one human is never invited twice
 // from one account, regardless of which campaign found them).
+//
+// Candidates MUST clear the same qualification gate as the manual invite path
+// (ContactsForInvite): the company is QUALIFIED/HOT_LEAD and not marked
+// not_a_fit. Without this join the automatic path invited any scraped person
+// row with a /in/ URL - off-ICP invites crater the accept rate, which is what
+// gets an account restricted.
 func (s *Store) ListInviteCandidates(ctx context.Context, campaignID string, limit int) ([]InviteCandidate, error) {
 	rows, err := s.pool.Query(ctx, `
 		select p.id::text, coalesce(p.name, ''), coalesce(p.title, ''), p.linkedin_url,
-		       coalesce(p.confidence, 50), p.created_at
+		       coalesce(p.confidence, 50), p.created_at,
+		       coalesce(max(q.overall_score), 0) as qual_score
 		from people p
+		join companies c      on c.id = p.company_id
+		join qualifications q on q.company_id = c.id
 		where p.campaign_id = $1
+		  and upper(q.decision) in ('QUALIFIED', 'HOT_LEAD')
+		  and c.status <> 'not_a_fit'
 		  and coalesce(p.linkedin_url, '') like '%/in/%'
 		  and p.status not in ('contacted', 'replied', 'meeting_booked')
 		  and not exists (
@@ -232,7 +286,8 @@ func (s *Store) ListInviteCandidates(ctx context.Context, campaignID string, lim
 		    where lower(li.linkedin_url) = lower(p.linkedin_url)
 		      and lc.user_id = (select user_id from campaigns where id = $1)
 		  )
-		order by coalesce(p.confidence, 50) desc, p.created_at desc
+		group by p.id, p.name, p.title, p.linkedin_url, p.confidence, p.created_at
+		order by qual_score desc, coalesce(p.confidence, 50) desc, p.created_at desc
 		limit $2`, campaignID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list invite candidates: %w", err)
@@ -241,7 +296,7 @@ func (s *Store) ListInviteCandidates(ctx context.Context, campaignID string, lim
 	var out []InviteCandidate
 	for rows.Next() {
 		var c InviteCandidate
-		if err := rows.Scan(&c.PersonID, &c.Name, &c.Title, &c.LinkedInURL, &c.Confidence, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.PersonID, &c.Name, &c.Title, &c.LinkedInURL, &c.Confidence, &c.CreatedAt, &c.QualScore); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -766,4 +821,39 @@ func (s *Store) GetOutboundMeter(ctx context.Context, campaignID string) (Outbou
 		return m, fmt.Errorf("store: meter queue depth: %w", err)
 	}
 	return m, nil
+}
+
+// ExpireStaleInvites soft-removes leads whose connection invitation was never
+// accepted within the expiry window. A still-open invite (queued or sent, never
+// accepted) whose age past coalesce(sent_at, created_at) exceeds `after` is
+// flipped to 'expired', and its person is flagged status='removed' so the lead
+// drops out of both Contacts and the Queue. This is a SOFT delete: the ledger
+// rows stay for audit and the unique(campaign_id, person_id) invite row keeps
+// discovery from re-surfacing the same person. Returns the number of leads
+// removed. Runs on the scheduler sweep, so it is safe to call with nothing due.
+func (s *Store) ExpireStaleInvites(ctx context.Context, after time.Duration) (int, error) {
+	rows, err := s.pool.Query(ctx, `
+		with stale as (
+			update linkedin_invites li
+			set status = 'expired', updated_at = now()
+			where li.status in ('queued', 'sent')
+			  and li.accepted_at is null
+			  and coalesce(li.sent_at, li.created_at) < now() - make_interval(secs => $1)
+			returning li.person_id
+		)
+		update people p
+		set status = 'removed', updated_at = now()
+		from stale
+		where p.id = stale.person_id
+		  and stale.person_id is not null
+		returning p.id`, after.Seconds())
+	if err != nil {
+		return 0, fmt.Errorf("store: expire stale invites: %w", err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		n++
+	}
+	return n, rows.Err()
 }

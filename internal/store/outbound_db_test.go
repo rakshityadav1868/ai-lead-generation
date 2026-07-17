@@ -81,6 +81,13 @@ func seedOutbound(t *testing.T, st *Store, ctx context.Context, people int) (use
 		returning id::text`, campaignID).Scan(&companyID); err != nil {
 		t.Fatalf("seed company: %v", err)
 	}
+	// ListInviteCandidates gates on the company being QUALIFIED/HOT_LEAD, so a
+	// seeded company without a qualification row yields no candidates at all.
+	if _, err := st.pool.Exec(ctx, `
+		insert into qualifications (campaign_id, company_id, decision, overall_score)
+		values ($1, $2, 'QUALIFIED', 80)`, campaignID, companyID); err != nil {
+		t.Fatalf("seed qualification: %v", err)
+	}
 	for i := 0; i < people; i++ {
 		var pid string
 		if err := st.pool.QueryRow(ctx, `
@@ -115,7 +122,7 @@ func TestOutboundLoopInvariants(t *testing.T) {
 	for i, c := range cands[:10] {
 		noms = append(noms, QueuedInvite{
 			PersonID: c.PersonID, LinkedInURL: c.LinkedInURL,
-			Score: outbound.Score(c.Confidence, c.CreatedAt, now), Rank: i + 1,
+			Score: outbound.Score(c.QualScore, c.Confidence, c.CreatedAt, now), Rank: i + 1,
 		})
 	}
 	if err := st.QueueInvites(ctx, campaignID, userID, noms); err != nil {
@@ -271,4 +278,51 @@ func findDue(due []DueMessage, inviteID string) *DueMessage {
 		}
 	}
 	return nil
+}
+
+// TestInviteCandidatesRespectQualificationGate pins the bug that restricted a
+// live account: the automatic path (ListInviteCandidates) skipped the
+// qualification join the manual path enforces, so any scraped person row with a
+// /in/ URL was queued for an invite - including people at companies that were
+// never a fit. Off-ICP invites destroy the accept rate, which is the signal
+// LinkedIn acts on.
+func TestInviteCandidatesRespectQualificationGate(t *testing.T) {
+	st, ctx := openTestStore(t)
+	_, campaignID, _ := seedOutbound(t, st, ctx, 2)
+
+	// A second company that is explicitly NOT a fit, with its own person.
+	var badCompanyID string
+	if err := st.pool.QueryRow(ctx, `
+		insert into companies (campaign_id, graph_node_id, source_key, name, status)
+		values ($1, 'offricp_co', 'offricp_co', 'Off ICP Hotel', 'not_a_fit')
+		returning id::text`, campaignID).Scan(&badCompanyID); err != nil {
+		t.Fatalf("seed off-ICP company: %v", err)
+	}
+	if _, err := st.pool.Exec(ctx, `
+		insert into qualifications (campaign_id, company_id, decision, overall_score)
+		values ($1, $2, 'DISQUALIFIED', 10)`, campaignID, badCompanyID); err != nil {
+		t.Fatalf("seed off-ICP qualification: %v", err)
+	}
+	// Max confidence: under the old scoring this person sorted to the very top.
+	var badPersonID string
+	if err := st.pool.QueryRow(ctx, `
+		insert into people (campaign_id, company_id, person_key, name, title, linkedin_url, confidence, status)
+		values ($1, $2, 'offricp_p', 'Catering Coordinator', 'Sales and Catering Coordinator',
+		        'https://www.linkedin.com/in/off-icp-person', 100, 'discovered')
+		returning id::text`, campaignID, badCompanyID).Scan(&badPersonID); err != nil {
+		t.Fatalf("seed off-ICP person: %v", err)
+	}
+
+	cands, err := st.ListInviteCandidates(ctx, campaignID, 50)
+	if err != nil {
+		t.Fatalf("candidates: %v", err)
+	}
+	for _, c := range cands {
+		if c.PersonID == badPersonID {
+			t.Fatalf("disqualified person %q (%s) reached the invite queue", c.Name, c.Title)
+		}
+	}
+	if len(cands) != 2 {
+		t.Fatalf("candidates = %d, want 2 (only the qualified company's people)", len(cands))
+	}
 }

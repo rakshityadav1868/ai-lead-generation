@@ -7,6 +7,7 @@ import {
   useEffect,
   type FormEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -26,6 +27,18 @@ import {
   Search,
 } from "lucide-react";
 import { getAgentContacts, setLeadsSourcing } from "@/lib/api/agents";
+import {
+  getInviteQueue,
+  getOutreachApprovals,
+  approveOutreachMessage,
+  editOutreachMessage,
+} from "@/lib/api/outreachQueue";
+import {
+  tintFor,
+  initialsFor,
+  type QueueItem,
+  type OutreachItem,
+} from "@/lib/api/outreachQueue.types";
 import { LinkedInSenderSettings } from "@/components/LinkedInSenderSettings";
 import { AgentOpsModules } from "@/components/agent/AgentOpsModules";
 import {
@@ -51,6 +64,7 @@ const TABS = [
   "Overview",
   "Contacts",
   "Queue",
+  "Outreach",
   "Activity",
   "Settings",
 ] as const;
@@ -71,6 +85,9 @@ export function AgentWorkspace({
 }) {
   // Default to Contacts - primary surface for unique ICP warm leads (not raw signal spam).
   const [tab, setTab] = useState<Tab>("Contacts");
+  // Set when the ops module's "Connect LinkedIn" sends the user to Settings, so
+  // the Senders card opens expanded instead of making them hunt for it.
+  const [focusSenders, setFocusSenders] = useState(false);
   const reduceMotion = useReducedMotion();
   const running = agent.status === "Running";
   const listening = running && agent.leadsSourcingEnabled !== false;
@@ -157,7 +174,13 @@ export function AgentWorkspace({
       </div>
 
       {/* Live ops: next 14h discovery batch + LinkedIn auto-outreach (real DB state) */}
-      <AgentOpsModules agentId={agent.id} />
+      <AgentOpsModules
+        agentId={agent.id}
+        onConnectLinkedIn={() => {
+          setTab("Settings");
+          setFocusSenders(true);
+        }}
+      />
 
       {/* Tabs */}
       <div
@@ -168,13 +191,16 @@ export function AgentWorkspace({
         {TABS.map((t) => {
           const active = t === tab;
           const count =
-            t === "Queue" && agentDrafts.length > 0 ? agentDrafts.length : null;
+            t === "Outreach" && agentDrafts.length > 0 ? agentDrafts.length : null;
           return (
             <button
               key={t}
               role="tab"
               aria-selected={active}
-              onClick={() => setTab(t)}
+              onClick={() => {
+                setTab(t);
+                setFocusSenders(false);
+              }}
               className={cn(
                 "relative flex min-h-11 shrink-0 items-center gap-1.5 rounded-t-lg px-3.5 text-[14px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-leaf-500",
                 active ? "text-ink" : "text-mist hover:text-ink",
@@ -213,13 +239,16 @@ export function AgentWorkspace({
               latestNewId={latestNewId}
             />
           )}
-          {tab === "Queue" && <Queue agentId={agent.id} initialDrafts={agentDrafts} initialContacts={agentContacts} />}
+          {tab === "Queue" && <Queue agentId={agent.id} />}
+          {tab === "Outreach" && <Outreach agentId={agent.id} />}
           {tab === "Activity" && (
             <Card className="max-w-2xl p-6">
               <ActivityFeed items={agentActivities} />
             </Card>
           )}
-          {tab === "Settings" && <AgentSettings agent={agent} />}
+          {tab === "Settings" && (
+            <AgentSettings agent={agent} focusSenders={focusSenders} />
+          )}
         </motion.div>
       </AnimatePresence>
     </div>
@@ -508,114 +537,403 @@ function Overview({ agent, drafts: draftCount }: { agent: Agent; drafts: number 
   );
 }
 
-/* ---------- Queue ---------- */
+/* ---------- Queue (connection-invitation lifecycle) ---------- */
 
-function Queue({
-  agentId,
-  initialDrafts,
-  initialContacts,
-}: {
-  agentId: string;
-  initialDrafts?: Draft[];
-  initialContacts?: Contact[];
-}) {
-  const [decided, setDecided] = useState<Record<string, "approved" | "regenerating">>({});
-  const listDrafts = initialDrafts || drafts;
-  const listContacts = initialContacts || contacts;
+// Small 1-3 fire indicator, mirroring the Contacts table's fit score.
+function MiniFire({ confidence }: { confidence: number }) {
+  const filled = confidence >= 80 ? 3 : confidence >= 55 ? 2 : 1;
+  return (
+    <span
+      className="inline-flex items-center gap-0.5"
+      title={`Fit score ${Math.round(confidence)} / 100`}
+    >
+      {[1, 2, 3].map((i) => (
+        <span
+          key={i}
+          className={cn("text-[13px] leading-none select-none", i <= filled ? "opacity-100" : "opacity-20")}
+        >
+          🔥
+        </span>
+      ))}
+    </span>
+  );
+}
 
-  const getContactById = (id: string) => {
-    return listContacts.find((c) => c.id === id);
-  };
+function Queue({ agentId }: { agentId: string }) {
+  const [items, setItems] = useState<QueueItem[] | null>(null);
 
-  const list = listDrafts.filter((d) => getContactById(d.contactId)?.agentId === agentId);
+  useEffect(() => {
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const next = await getInviteQueue(agentId);
+        if (!cancelled) setItems(next);
+      } catch {
+        /* ignore transient poll errors */
+      }
+    };
+    void tick();
+    const id = setInterval(tick, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [agentId]);
 
-  if (list.length === 0)
-    return (
-      <Card className="flex min-h-40 items-center justify-center border-dashed p-6">
-        <p className="text-[13px] text-mist">No drafts waiting for approval.</p>
-      </Card>
-    );
+  const toSend = items?.filter((i) => i.step === "to_send").length ?? 0;
+  const pending = items?.filter((i) => i.step === "pending").length ?? 0;
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-ink/8 bg-cream/40 px-5 py-4">
+        <h2 className="text-[14px] font-semibold text-ink">Connection queue</h2>
+        <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-mist">
+          Every 24h the top <strong className="font-medium text-ink">10</strong> leads get a
+          connection request (max <strong className="font-medium text-ink">10 invites / 24h</strong>).
+          A request moves from <em>to be sent</em> → <em>invitation pending</em>; once accepted, the
+          first message opens for approval in <strong className="font-medium text-ink">Outreach</strong>.
+          Invites unaccepted after <strong className="font-medium text-ink">5 days</strong> are removed
+          automatically.
+        </p>
+        {items && (
+          <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-medium">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-amber-800">
+              {toSend} to send
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#0A66C2]/10 px-2.5 py-1 text-[#0A66C2]">
+              {pending} pending
+            </span>
+          </div>
+        )}
+      </div>
+
+      {items === null ? (
+        <Card className="flex min-h-32 items-center justify-center border-dashed p-6">
+          <p className="text-[13px] text-mist">Loading the queue…</p>
+        </Card>
+      ) : items.length === 0 ? (
+        <Card className="flex min-h-32 items-center justify-center border-dashed p-6">
+          <p className="text-[13px] text-mist">
+            No invitations in flight. Top leads appear here at the next 24h window.
+          </p>
+        </Card>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-ink/8 bg-white">
+          <table className="w-full min-w-[680px] border-collapse text-[13px]">
+            <thead>
+              <tr className="border-b border-ink/8">
+                {["CONTACT", "SIGNAL", "SCORE", "STATUS", "NEXT STEP"].map((h) => (
+                  <th
+                    key={h}
+                    className="px-4 py-3 text-left text-[11px] font-semibold tracking-[0.08em] text-mist first:pl-5 last:pr-5"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ink/6">
+              {items.map((q) => (
+                <tr key={q.inviteId} className="hover:bg-paper/60">
+                  <td className="px-4 py-3 pl-5">
+                    <div className="flex items-center gap-3 min-w-[180px] max-w-[240px]">
+                      <Avatar
+                        initials={initialsFor(q.name)}
+                        tint={tintFor(q.personId || q.inviteId)}
+                        photoUrl={q.photoUrl}
+                        name={q.name}
+                        linkedinUrl={q.linkedinUrl}
+                        className="size-9 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-ink leading-tight">{q.name}</p>
+                        <p className="truncate text-[12px] text-ink-soft leading-tight mt-0.5">{q.role}</p>
+                        <p className="truncate text-[11px] text-mist leading-tight mt-0.5">{q.company}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 max-w-[240px]">
+                    <p className="text-[12px] text-ink-soft leading-snug line-clamp-2">
+                      {q.signal || "—"}
+                    </p>
+                  </td>
+                  <td className="px-4 py-3">
+                    <MiniFire confidence={q.confidence} />
+                  </td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap",
+                        q.step === "pending"
+                          ? "bg-[#0A66C2]/10 text-[#0A66C2]"
+                          : "bg-amber-50 text-amber-800",
+                      )}
+                    >
+                      {q.step === "pending" ? (
+                        <Linkedin className="size-3" fill="currentColor" strokeWidth={0} />
+                      ) : (
+                        <ArrowRight className="size-3" />
+                      )}
+                      {q.stepLabel}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="text-[12px] text-mist">{q.nextStep}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Outreach (post-accept message approval) ---------- */
+
+function Outreach({ agentId }: { agentId: string }) {
+  const [items, setItems] = useState<OutreachItem[] | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const next = await getOutreachApprovals(agentId);
+        if (!cancelled) setItems(next);
+      } catch {
+        /* ignore */
+      }
+    };
+    void tick();
+    const id = setInterval(tick, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [agentId, refreshKey]);
+
+  const reload = () => setRefreshKey((k) => k + 1);
 
   return (
     <div className="max-w-3xl space-y-4">
-      {list.map((d) => {
-        const person = getContactById(d.contactId);
-        if (!person) return null;
-        const state = decided[d.id];
+      <div className="rounded-2xl border border-ink/8 bg-cream/40 px-5 py-4">
+        <h2 className="text-[14px] font-semibold text-ink">Outreach — first messages</h2>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-mist">
+          A draft opens here as soon as the invitation is sent — approve it right away. Once they
+          accept, an approved message is delivered automatically after a{" "}
+          <strong className="font-medium text-ink">5–10 min</strong> human-like wait (max{" "}
+          <strong className="font-medium text-ink">10 messages / 24h</strong>). Edit the copy first
+          if you want.
+        </p>
+      </div>
+
+      {items === null ? (
+        <Card className="flex min-h-32 items-center justify-center border-dashed p-6">
+          <p className="text-[13px] text-mist">Loading…</p>
+        </Card>
+      ) : items.length === 0 ? (
+        <Card className="flex min-h-32 items-center justify-center border-dashed p-6">
+          <p className="text-[13px] text-mist">
+            No accepted connections yet. Messages appear here as invitations get accepted.
+          </p>
+        </Card>
+      ) : (
+        items.map((it) => <OutreachCard key={it.inviteId} item={it} onChanged={reload} />)
+      )}
+    </div>
+  );
+}
+
+function OutreachCard({ item, onChanged }: { item: OutreachItem; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(item.message);
+  const [pending, startTransition] = useTransition();
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!editing) setDraft(item.message);
+  }, [item.message, editing]);
+
+  const approve = () => {
+    if (!item.messageId) return;
+    setErr("");
+    startTransition(async () => {
+      const res = await approveOutreachMessage(item.messageId!);
+      if (!res.ok) {
+        setErr(res.error || "Could not approve.");
+        return;
+      }
+      onChanged();
+    });
+  };
+
+  const saveEdit = () => {
+    if (!item.messageId) return;
+    setErr("");
+    startTransition(async () => {
+      const res = await editOutreachMessage(item.messageId!, draft);
+      if (!res.ok) {
+        setErr(res.error || "Could not save.");
+        return;
+      }
+      setEditing(false);
+      onChanged();
+    });
+  };
+
+  const statusBadge = () => {
+    switch (item.status) {
+      case "sent":
         return (
-          <Card key={d.id} className="overflow-hidden">
-            <div className="flex items-center gap-3 border-b border-ink/6 px-5 py-4">
-              <Avatar
-                initials={person.initials}
-                tint={person.tint}
-                photoUrl={person.photoUrl}
-                name={person.name}
-                linkedinUrl={person.linkedinUrl}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[14px] font-semibold text-ink">{d.subject}</p>
-                <p className="text-[12px] text-mist">
-                  To {person.name} · {person.role}, {person.company}
-                </p>
-              </div>
-              {state === "approved" && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-leaf-600 px-2.5 py-0.5 text-[11px] font-medium text-white">
-                  <Check className="size-3" /> Approved
-                </span>
-              )}
-            </div>
+          <span className="inline-flex items-center gap-1 rounded-full bg-leaf-600 px-2.5 py-0.5 text-[11px] font-medium text-white">
+            <Check className="size-3" /> Sent
+          </span>
+        );
+      case "approved":
+        return item.connectionAccepted ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-leaf-50 px-2.5 py-0.5 text-[11px] font-medium text-leaf-700">
+            <RefreshCw className="size-3 animate-spin" /> Sending…
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full bg-leaf-50 px-2.5 py-0.5 text-[11px] font-medium text-leaf-700">
+            <Check className="size-3" /> Approved · waiting to accept
+          </span>
+        );
+      case "failed":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+            <CircleAlert className="size-3" /> Send failed
+          </span>
+        );
+      case "generating":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-ink/5 px-2.5 py-0.5 text-[11px] font-medium text-mist">
+            Draft generating…
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+            Needs approval
+          </span>
+        );
+    }
+  };
 
-            <div className="grid gap-0">
-              <div className="p-5">
-                <h4 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-mist uppercase">
-                  <Linkedin className="size-3.5" /> LinkedIn
-                </h4>
-                <p className="mt-2.5 text-[13px] leading-relaxed text-ink-soft">
-                  {d.linkedinMessage}
-                </p>
-                <div className="mt-5 rounded-xl bg-violet-50 p-3.5">
-                  <p className="text-[11px] font-semibold tracking-[0.08em] text-violet-600 uppercase">
-                    Why this message
-                  </p>
-                  <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
-                    {d.why}
-                  </p>
-                </div>
-              </div>
-            </div>
+  const canAct = item.status === "pending_approval" && !!item.messageId;
 
-            <div className="flex flex-wrap items-center gap-2 border-t border-ink/6 bg-cream/60 px-5 py-3.5">
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex items-center gap-3 border-b border-ink/6 px-5 py-4">
+        <Avatar
+          initials={initialsFor(item.name)}
+          tint={tintFor(item.personId || item.inviteId)}
+          photoUrl={item.photoUrl}
+          name={item.name}
+          linkedinUrl={item.linkedinUrl}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold text-ink">{item.name}</p>
+          <p className="text-[12px] text-mist">
+            {item.role}
+            {item.company ? ` · ${item.company}` : ""}
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-1.5">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap",
+              item.connectionAccepted
+                ? "bg-leaf-50 text-leaf-700"
+                : "bg-[#0A66C2]/10 text-[#0A66C2]",
+            )}
+          >
+            <Linkedin className="size-3" fill="currentColor" strokeWidth={0} />
+            {item.connectionAccepted ? "Connected" : "Invitation pending"}
+          </span>
+          {statusBadge()}
+        </div>
+      </div>
+
+      <div className="p-5">
+        <h4 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] text-mist uppercase">
+          <Linkedin className="size-3.5" /> First message
+        </h4>
+        {editing ? (
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={5}
+            className="mt-2.5 w-full rounded-xl border border-ink/10 bg-white p-3 text-[13px] leading-relaxed text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+          />
+        ) : (
+          <p className="mt-2.5 text-[13px] leading-relaxed whitespace-pre-line text-ink-soft">
+            {item.message || "The message is being generated — check back shortly."}
+          </p>
+        )}
+        {item.sendError && item.status === "failed" ? (
+          <p className="mt-2 text-[12px] text-amber-800">Last error: {item.sendError}</p>
+        ) : null}
+        {err ? (
+          <p className="mt-2 text-[12px] font-medium text-amber-800" role="alert">
+            {err}
+          </p>
+        ) : null}
+      </div>
+
+      {canAct && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-ink/6 bg-cream/60 px-5 py-3.5">
+          {editing ? (
+            <>
               <button
                 type="button"
-                disabled={state === "approved"}
-                onClick={() => setDecided((m) => ({ ...m, [d.id]: "approved" }))}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-leaf-600 px-4 text-[13px] font-medium text-white transition-colors outline-none hover:bg-leaf-700 focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-offset-2 disabled:opacity-50"
+                disabled={pending}
+                onClick={saveEdit}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[13px] font-medium text-white transition-colors outline-none hover:bg-ink/80 focus-visible:ring-2 focus-visible:ring-leaf-500 disabled:opacity-50"
               >
                 <Check className="size-3.5" strokeWidth={2.4} />
-                Approve
+                Save
               </button>
               <button
                 type="button"
+                disabled={pending}
+                onClick={() => {
+                  setEditing(false);
+                  setDraft(item.message);
+                }}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-ink/10 bg-white px-4 text-[13px] font-medium text-ink transition-colors outline-none hover:border-ink/25 focus-visible:ring-2 focus-visible:ring-leaf-500"
+              >
+                <X className="size-3.5" />
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={approve}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-leaf-600 px-4 text-[13px] font-medium text-white transition-colors outline-none hover:bg-leaf-700 focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-offset-2 disabled:opacity-50"
+              >
+                <Check className="size-3.5" strokeWidth={2.4} />
+                {item.connectionAccepted ? "Approve & send" : "Approve"}
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setEditing(true)}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-ink/10 bg-white px-4 text-[13px] font-medium text-ink transition-colors outline-none hover:border-ink/25 focus-visible:ring-2 focus-visible:ring-leaf-500"
               >
                 <PenLine className="size-3.5" />
                 Edit
               </button>
-              <button
-                type="button"
-                onClick={() => setDecided((m) => ({ ...m, [d.id]: "regenerating" }))}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-ink/10 bg-white px-4 text-[13px] font-medium text-ink transition-colors outline-none hover:border-ink/25 focus-visible:ring-2 focus-visible:ring-leaf-500"
-              >
-                <RefreshCw
-                  className={cn("size-3.5", state === "regenerating" && "animate-spin")}
-                />
-                Regenerate
-              </button>
-            </div>
-          </Card>
-        );
-      })}
-    </div>
+            </>
+          )}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -655,21 +973,35 @@ function Toggle({
 function SettingSection({
   title,
   children,
+  sectionRef,
 }: {
   title: string;
   children: ReactNode;
+  sectionRef?: Ref<HTMLElement>;
 }) {
   return (
-    <section className="space-y-3">
+    <section ref={sectionRef} className="scroll-mt-6 space-y-3">
       <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
       <Card className="divide-y divide-ink/6">{children}</Card>
     </section>
   );
 }
 
-function AgentSettings({ agent }: { agent: Agent }) {
+function AgentSettings({
+  agent,
+  focusSenders = false,
+}: {
+  agent: Agent;
+  focusSenders?: boolean;
+}) {
   const s = agent.settings;
   const storageKey = `agent-settings-${agent.id}`;
+  const sendersRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!focusSenders) return;
+    sendersRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [focusSenders]);
 
   const [agentName, setAgentName] = useState(agent.name);
   const [excludeFirstDegree, setExcludeFirstDegree] = useState(s.excludeFirstDegree ?? true);
@@ -730,15 +1062,15 @@ function AgentSettings({ agent }: { agent: Agent }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-8">
-      {/* Senders: Connect LinkedIn here (not onboarding). Unipile is platform-only. */}
-      <SettingSection title="Senders">
+      {/* Senders: Connect LinkedIn here (not onboarding). Email + li_at session cookie. */}
+      <SettingSection title="Senders" sectionRef={sendersRef}>
         <p className="border-b border-ink/6 px-5 py-3 text-[12px] leading-relaxed text-ink-soft">
-          Connect your LinkedIn account to automate invites and messages. You only sign into
-          LinkedIn - no Unipile account, no cookies to copy. Safe caps: 10 invites/day, 11
-          messages/day, human-like pacing.
+          Connect your LinkedIn account with its email and li_at session cookie to automate
+          invites and messages. Safe caps: 10 invites/day, 11 messages/day, human-like pacing.
         </p>
         <LinkedInSenderSettings
           compact
+          defaultOpen={focusSenders && !liConnected}
           initial={{
             connected: liConnected,
             email: s.linkedinAccount || "",

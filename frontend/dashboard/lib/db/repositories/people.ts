@@ -39,6 +39,8 @@ export const PeopleRepository = {
       from people p
       join companies c on c.id = p.company_id
       where (${campaignId ?? null}::uuid is null or p.campaign_id = ${campaignId ?? null}::uuid)
+        -- Soft-removed leads (invite expired unaccepted) drop out of Contacts.
+        and coalesce(p.status, '') <> 'removed'
         -- Contacts must have a real LinkedIn profile URL (no website-only rows).
         and p.linkedin_url is not null
         and btrim(p.linkedin_url) <> ''

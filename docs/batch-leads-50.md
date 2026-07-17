@@ -1,51 +1,39 @@
-# Warm leads batch (user-cookie, safe pace)
+# Batch sizing and signal mix
 
-## Goal
+**Last updated: 2026-07-17**
 
-One batch window (~**1 hour**): aim for **35** quality ICP warm leads, then **stop**.  
-Next batch no sooner than **14 hours** later.
+## Target
 
-Signal priority (claim + quality):
+Each discovery run aims for about **35–50 unique people** with personal LinkedIn URLs, depending on Clay plan limits (free often caps **50 results per search_id**).
 
-1. **job_change** - current role start ≤ **150 days** (profile-verified)  
-2. **hiring** - real hiring **post** proof  
-3. **competitor_engagement** - comment on competitor post  
-4. **pain_post** - real problem post  
-5. **funding** - raise language post  
+Env:
 
-## Production model
+- `CLAY_MAX_LEADS` (default ~50)  
+- `CLAY_MAX_PER_SEARCH` (default 50)  
 
-- **Only user cookie** (`onboarding_states.linkedin_li_at`)
-- `VOYAGER_USE_ENV_COOKIES=0`
-- Gaps **20-35s**, search **≤10/day / ≤240/month**, total GETs **≤120/day**
-- Cookie change in Settings → hot-reload (~2 min), avoid restart thrash
+## Why not “only job_change”
 
-## How to run
+Job-change inventory for a tight ICP exhausts over a 30-day always-on plan. Product uses a **rotating mix**:
 
-```bash
-# One safe window then exit (recommended)
-go run ./cmd/voyagerwatcher -batch
+1. **job_change** — role started within ≤150 days  
+2. **hiring** — company hiring ICP titles; proof URL preferred  
+3. **icp_match** — Matches your ICP (title fit without job-change window)  
 
-# Force re-run before 14h (dev only)
-VOYAGER_FORCE_BATCH=1 go run ./cmd/voyagerwatcher -batch
-```
+Weights favor job_change on some runs and hiring on others (see `outbound` plan / public_api allocation). Deficit reallocation fills toward the batch target.
 
-Cron every 14h:
+## Cadence
 
-```cron
-0 */14 * * * cd /path/to/ai-lead-generation && /usr/local/go/bin/go run ./cmd/voyagerwatcher -batch >> /var/log/voyager-batch.log 2>&1
-```
+- Scheduler: about every **14 hours** when leads sourcing is enabled and agent is running  
+- Contacts: **append-only**; already-seen LinkedIn URLs are not double-counted as “new”
 
-## Env (see `.env`)
+## Outbound top-N
 
-| Knob | Value |
-|------|--------|
-| `VOYAGER_BATCH_TARGET_LEADS` | **35** |
-| `VOYAGER_BATCH_MAX_HOURS` | **1** |
-| `VOYAGER_BATCH_INTERVAL_HOURS` | **14** |
-| `VOYAGER_JOB_CHANGE_MAX_DAYS` | **150** |
-| `VOYAGER_MIN_GAP_SEC` / `MAX` | **20** / **35** |
+Separately from discovery, outbound nominates roughly **top 10** warm contacts into `linkedin_invites` for the invite window (not the same as “50 discovery leads”).
 
-## Capacity (1 cookie, ~1h, 25s avg gap)
+## Ops
 
-≈ 100-140 GETs/hour theoretical; with search caps and verifies, **35 quality leads** is ambitious but better than 50. Under-target is exit code 2 (cron can alert).
+If batches are small:
+
+1. Widen ICP titles / regions  
+2. Check Clay credits and `/me` auth  
+3. Inspect soft errors in launch / mixed job result `clay_note`  

@@ -284,7 +284,7 @@ func (s *server) nominateAndDraft(ctx context.Context, campaignID, userID string
 	}
 	ranked := make([]scored, 0, len(cands))
 	for _, c := range cands {
-		ranked = append(ranked, scored{c, outbound.Score(c.Confidence, c.CreatedAt, now)})
+		ranked = append(ranked, scored{c, outbound.Score(c.QualScore, c.Confidence, c.CreatedAt, now)})
 	}
 	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
 	if len(ranked) > outbound.InviteWindowSize {

@@ -1,363 +1,84 @@
-# Discovery Engine
+# Discovery (Clay-only)
 
-# Overview
+**Last updated: 2026-07-17**
 
-The Discovery Engine is responsible for finding companies that match the user's Ideal Customer Profile (ICP).
+## Scope
 
-It is not responsible for:
+Discovery finds **people** who match the campaign ICP and have a buying-relevant signal.
 
-- Researching companies
-- Qualifying companies
-- Finding contacts
-- Generating messages
+It does **not**:
 
-Its only responsibility is discovering candidate companies.
+- Use the user’s LinkedIn login  
+- Crawl LinkedIn Voyager for search (not product default)  
+- Wipe existing Contacts on re-run  
+- Require Clay UI “tables” for basic search (uses Public API)
 
----
+## Input
 
-# Goal
+From Postgres campaign + ICP (via `clay.Export`):
 
-Input
+- Job titles / seniority  
+- Industries, regions, company size / employee band  
+- Job-change window (product default **≤150 days** for `job_change`)  
+- Max leads per run (env `CLAY_MAX_LEADS`, free plan search caps apply)
 
-Lead Search Plan
+## Signal kinds
 
-↓
+| Kind | Meaning | Notes |
+|------|---------|--------|
+| `job_change` | Recent role start | Date window ≤150d (configurable) |
+| `hiring` | Company hiring ICP roles | Prefer real job/post **proof URL**; ICP people at company |
+| `icp_match` | Matches your ICP | Title/ICP fit without requiring job-change window |
 
-Output
+**Competitor engagement** is not part of the default product mix.
 
-Candidate Companies
+## Mix and rotation
 
-The Discovery Engine should maximize recall while maintaining high relevance.
+Each run targets roughly **≥35 unique** people (headroom to ~50 depending on plan).
 
-Quality decisions happen later during Qualification.
+Default weight example: job_change-heavy + hiring + icp_match.  
+Scheduler rotates emphasis over multi-day plans so job_change inventory is not exhausted in week one.
 
----
+Deficit fill: if one kind under-delivers, other kinds top up toward the limit.
 
-# Inputs
+## Implementation map
 
-The Discovery Engine receives
+| Package / file | Role |
+|----------------|------|
+| `internal/clay/export.go` | ICP → export request |
+| `internal/clay/public_api.go` | Clay search + lead mapping |
+| `internal/clay/hiring.go` | Hiring-specific search |
+| `internal/clay/client.go` | Env client (API key / file / webhook) |
+| `internal/store/clay_ingest.go` | Ingest → warm people |
+| `cmd/server/launch_job.go` | Launch-time Clay pull |
+| `cmd/server/outbound_discovery_job.go` | Mixed 14h batches |
+| `cmd/server/scheduler.go` | When to run next batch |
 
-Business Profile
+## Photos
 
-+
+Clay people search **does not** return profile images on the free search fields.
 
-Campaign Configuration
+Product default: set `photo_url` to  
+`https://unavatar.io/linkedin/{public-id}`  
+when mapping / ingesting. UI falls back to monogram if unavatar rate-limits.
 
-+
+Optional later: `CLAY_PHOTO_ROUTINE_ID` credit enrichment (not required).
 
-Lead Search Plan
+## Credits / limits
 
-It never talks directly to the onboarding flow.
+- Clay free/trial: low results-per-search and monthly caps — see Clay billing.  
+- Env: `CLAY_MAX_PER_SEARCH` (default 50), `CLAY_MAX_LEADS`.  
+- No inventing fake people when API fails.
 
-It only consumes the generated Lead Search Plan.
+## Ops checklist
 
----
+1. `CLAY_API_KEY` or `CLAY_PUBLIC_API_KEY` valid (`GET /public/v0/me`)  
+2. ICP has usable titles + geography  
+3. After launch, Contacts non-empty within job runtime  
+4. Re-run does not delete old people  
 
-# Discovery Pipeline
+## Related
 
-Lead Search Plan
-
-↓
-
-Generate Source Strategies
-
-↓
-
-Search Data Sources
-
-↓
-
-Normalize Results
-
-↓
-
-Merge Duplicates
-
-↓
-
-Validate Companies
-
-↓
-
-Store Candidate Companies
-
-↓
-
-Queue Enrichment
-
----
-
-# Phase 1 - Source Strategy
-
-The Lead Search Plan is converted into source-specific searches.
-
-Examples
-
-LinkedIn
-
-Company Directories
-
-Hiring Pages
-
-Public Business Sources
-
-Every source receives its own optimized strategy.
-
-The planner never generates provider-specific queries.
-
-The Discovery Engine does.
-
----
-
-# Phase 2 - Source Search
-
-Every source runs independently.
-
-Example
-
-Worker 1
-
-↓
-
-LinkedIn
-
-Worker 2
-
-↓
-
-Company Directory
-
-Worker 3
-
-↓
-
-Public Sources
-
-Workers execute in parallel.
-
----
-
-# Phase 3 - Company Parsing
-
-Every discovered company is normalized.
-
-Extract
-
-- Name
-- Website
-- LinkedIn URL
-- Description
-- Industry
-- Headquarters
-- Employee Size
-
-Only lightweight metadata.
-
-No enrichment.
-
----
-
-# Phase 4 - Deduplication
-
-Multiple sources may return the same company.
-
-Merge by
-
-Website
-
-↓
-
-LinkedIn URL
-
-↓
-
-Normalized Company Name
-
-One company should exist only once.
-
----
-
-# Phase 5 - Validation
-
-Reject only invalid companies.
-
-Examples
-
-No website
-
-Broken profile
-
-Invalid company
-
-Spam
-
-Do NOT reject because
-
-- Wrong ICP
-- Wrong industry
-- Wrong company size
-
-Qualification handles those later.
-
----
-
-# Phase 6 - Queue Enrichment
-
-Every valid company is queued.
-
-Company
-
-↓
-
-Enrichment Queue
-
-Discovery immediately continues.
-
-Discovery never waits for enrichment.
-
----
-
-# Discovery Sources
-
-Current MVP
-
-LinkedIn
-
-Company Websites
-
-Public Company Sources
-
-Future
-
-Crunchbase
-
-Product Hunt
-
-YC
-
-G2
-
-GitHub
-
-Directories
-
-Job Boards
-
----
-
-# Discovery Principles
-
-Discovery maximizes recall.
-
-Qualification maximizes precision.
-
-Never mix the two.
-
----
-
-# Worker Architecture
-
-Discovery Job
-
-↓
-
-Multiple Search Workers
-
-↓
-
-Merge Worker
-
-↓
-
-Dedup Worker
-
-↓
-
-Validation Worker
-
-↓
-
-Enrichment Queue
-
-Every worker is independent.
-
----
-
-# Company Schema
-
-Every discovered company contains only
-
-- Name
-- Website
-- LinkedIn
-- Description
-- Industry
-- Employee Size
-- Headquarters
-
-Everything else belongs to Enrichment.
-
----
-
-# Caching
-
-Discovery caches
-
-- Previously searched companies
-- Previously processed websites
-- Duplicate LinkedIn profiles
-
-The same company should never be rediscovered during the same run.
-
----
-
-# Incremental Discovery
-
-After the first run
-
-Future runs search only for new companies.
-
-Previously discovered companies are skipped.
-
-Only new companies enter the enrichment queue.
-
----
-
-# Failure Recovery
-
-If one source fails
-
-Continue with remaining sources.
-
-Discovery should never stop because one provider becomes unavailable.
-
----
-
-# Scalability
-
-Each source has its own worker pool.
-
-Examples
-
-LinkedIn Workers
-
-Company Source Workers
-
-Merge Workers
-
-Dedup Workers
-
-All scale independently.
-
----
-
-# Success Metrics
-
-A successful discovery run should
-
-- Find relevant companies quickly
-- Avoid duplicate companies
-- Queue enrichment immediately
-- Never block on downstream phases
-
-The Discovery Engine finishes when every discovered company has been stored and queued for enrichment.
+- [batch-leads-50.md](batch-leads-50.md)  
+- [new_arc.md](new_arc.md)  
+- [13-outbound-automation.md](13-outbound-automation.md)  

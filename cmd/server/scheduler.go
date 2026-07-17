@@ -20,6 +20,11 @@ const sourcingSweepEvery = 15 * time.Minute
 // the send close to the scheduled moment without hammering the DB.
 const messageDispatchEvery = time.Minute
 
+// inviteExpiryAfter is how long an unaccepted connection invitation may sit
+// before the lead is soft-removed from Contacts and the Queue. Measured from
+// when the invite was sent (or created, for a never-sent queued row).
+const inviteExpiryAfter = 5 * 24 * time.Hour
+
 // startSourcingScheduler runs a background loop that, every sourcingSweepEvery,
 // (1) runs the 14h mixed discovery batch for each due agent with lead sourcing
 // on, (2) runs the 24h invite window for each due agent with auto-invite on,
@@ -39,6 +44,7 @@ func (s *server) startSourcingScheduler(ctx context.Context) {
 			s.sweepSourcing(ctx)
 			s.sweepInviteWindows(ctx)
 			s.sweepAcceptChecks(ctx)
+			s.sweepExpiredInvites(ctx)
 			timer.Reset(sourcingSweepEvery)
 		}
 	}
@@ -107,6 +113,21 @@ func (s *server) sweepAcceptChecks(ctx context.Context) {
 			s.logger.Info("accept watcher: sweep done",
 				"campaign", c.CampaignID, "checked", checked, "accepted", accepted)
 		}
+	}
+}
+
+// sweepExpiredInvites soft-removes leads whose connection invitation has sat
+// unaccepted past inviteExpiryAfter: the invite is marked 'expired' and the
+// person is flagged 'removed', dropping them from Contacts and the Queue.
+func (s *server) sweepExpiredInvites(ctx context.Context) {
+	n, err := s.store.ExpireStaleInvites(ctx, inviteExpiryAfter)
+	if err != nil {
+		s.logger.Warn("invite expiry: sweep failed", "error", err)
+		return
+	}
+	if n > 0 {
+		s.logger.Info("invite expiry: soft-removed stale leads",
+			"count", n, "after", inviteExpiryAfter.String())
 	}
 }
 

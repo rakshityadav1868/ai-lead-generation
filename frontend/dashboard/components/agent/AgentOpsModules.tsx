@@ -21,10 +21,7 @@ import {
   scheduleDiscoveryNow,
   type AgentOpsStatus,
 } from "@/lib/api/agents";
-import {
-  startLinkedInConnect,
-  type LinkedInSenderStatus,
-} from "@/lib/onboarding/actions";
+import { type LinkedInSenderStatus } from "@/lib/onboarding/actions";
 import { cn } from "@/lib/cn";
 
 function formatCountdown(ms: number): string {
@@ -59,9 +56,12 @@ function formatWhen(iso: string | null): string {
 export function AgentOpsModules({
   agentId,
   initialLinkedIn,
+  onConnectLinkedIn,
 }: {
   agentId: string;
   initialLinkedIn?: LinkedInSenderStatus;
+  /** Opens Agent → Settings → Senders, where the LinkedIn connect flow lives. */
+  onConnectLinkedIn?: () => void;
 }) {
   const router = useRouter();
   const [ops, setOps] = useState<AgentOpsStatus | null>(null);
@@ -106,28 +106,6 @@ export function AgentOpsModules({
       }
       await refresh();
       router.refresh();
-    });
-  };
-
-  const connectLinkedIn = () => {
-    setErr("");
-    startTransition(async () => {
-      let timezone = "";
-      try {
-        timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-      } catch {
-        /* ignore */
-      }
-      const res = await startLinkedInConnect({
-        successPath: `/agents/${agentId}?linkedin=connected`,
-        failurePath: `/agents/${agentId}?linkedin=failed`,
-        timezone,
-      });
-      if (!res.ok || !res.url) {
-        setErr(res.error || "Could not start LinkedIn connect.");
-        return;
-      }
-      window.location.href = res.url;
     });
   };
 
@@ -250,11 +228,10 @@ export function AgentOpsModules({
             {!liConnected ? (
               <button
                 type="button"
-                disabled={pending}
-                onClick={connectLinkedIn}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[#0A66C2] px-3.5 text-[12px] font-semibold text-white outline-none hover:bg-[#004182] disabled:opacity-50"
+                onClick={onConnectLinkedIn}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[#0A66C2] px-3.5 text-[12px] font-semibold text-white outline-none hover:bg-[#004182]"
               >
-                {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Linkedin className="size-3.5" />}
+                <Linkedin className="size-3.5" />
                 Connect LinkedIn
               </button>
             ) : (

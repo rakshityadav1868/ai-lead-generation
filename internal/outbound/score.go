@@ -5,24 +5,43 @@ import (
 	"time"
 )
 
-// Score ranks an uninvited lead for the daily invite window. It reuses the
-// warm-lead confidence (which already encodes signal priority: job_change 95 >
-// hiring 88 > funding 84 > competitor 82 > pain 80) and adds a recency term
-// that decays to zero over 30 days, so a fresh competitor engager can outrank
-// a month-old job change. Range ≈ [50, 120]; higher sends first.
-func Score(confidence int, discoveredAt, now time.Time) float64 {
+// Score ranks an uninvited lead for the daily invite window; higher sends first.
+//
+// qualScore (0-100) is the company's qualification overall_score - the only
+// input that says whether this lead matches the ICP, so it dominates.
+//
+// confidence is people.confidence, which measures how sure we are the person
+// exists and holds that title (source agreement), NOT whether they are a fit.
+// It was previously the primary term, which is how a confidently-scraped
+// catering coordinator outranked an on-ICP Head of Engineering. It is now a
+// tiebreak only.
+//
+// recency decays to zero over 30 days so a fresh lead edges out a stale one of
+// equal fit, without ever overtaking a better-fitting lead.
+func Score(qualScore, confidence int, discoveredAt, now time.Time) float64 {
 	if confidence <= 0 {
 		confidence = 50
+	}
+	if confidence > 100 {
+		confidence = 100
+	}
+	if qualScore < 0 {
+		qualScore = 0
+	}
+	if qualScore > 100 {
+		qualScore = 100
 	}
 	days := now.Sub(discoveredAt).Hours() / 24
 	if days < 0 {
 		days = 0
 	}
-	recency := 25 * (1 - days/30)
+	recency := 15 * (1 - days/30)
 	if recency < 0 {
 		recency = 0
 	}
-	return float64(confidence) + recency
+	// Fit is worth up to 200, extraction confidence up to 25, recency up to 15:
+	// no combination of confidence + recency can outrank a materially better fit.
+	return 2*float64(qualScore) + 0.25*float64(confidence) + recency
 }
 
 // Humanized wait between an invite being accepted and the first message going

@@ -46,7 +46,7 @@ func main() {
 	store.LoadDotEnv(".env")
 
 	var (
-		addr         = flag.String("addr", envOr("SERVER_ADDR", ":8090"), "HTTP listen address")
+		addr         = flag.String("addr", listenAddr(), "HTTP listen address")
 		providerFlag = flag.String("provider", envOr("LLM_PROVIDER", "gemini"), "LLM provider: gemini | deepseek | openrouter")
 		modelFlag    = flag.String("model", envOr("LLM_MODEL", "gemini-2.5-flash"), "LLM model name")
 		headless     = flag.Bool("headless", os.Getenv("BROWSER_HEADLESS") != "false", "Run discovery browser headless")
@@ -191,6 +191,17 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// listenAddr prefers Railway/Heroku PORT, then SERVER_ADDR, then :8090.
+func listenAddr() string {
+	if p := strings.TrimSpace(os.Getenv("PORT")); p != "" {
+		if strings.HasPrefix(p, ":") {
+			return p
+		}
+		return ":" + p
+	}
+	return envOr("SERVER_ADDR", ":8090")
 }
 
 // withCORS allows the local dashboard origin to call the API directly and the

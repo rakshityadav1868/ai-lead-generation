@@ -1,23 +1,27 @@
 # 13 - Outbound Automation: Mixed-Signal Discovery + LinkedIn Invite/Message Loop
 
-**Status:** Design v2 - ready for implementation
-**Owner:** GTM platform
-**Depends on:** Clay Public API client (`internal/clay`), signal watcher (`linkedin_signals`), outreach engine (`outreach_messages`), invite ledger (`linkedin_invites`)
+**Status:** Implemented core loop (2026-07) — keep reading for schema/jobs;  
+**Product defaults (2026-07-17):** auto-invite **OFF**, dry-run **ON**, discovery signals = `job_change` + `hiring` + `icp_match` only (not five kinds).  
+**Owner:** GTM platform  
+**Depends on:** Clay Public API (`internal/clay`), invite ledger (`linkedin_invites`), outreach messages, Unipile provider
+
+> **Manual-first policy:** New LinkedIn accounts should warm up with **manual** messaging. Enable auto-outreach only after warmup. UI must not force auto-send.
 
 ---
 
-## 0. The loop (plain-language contract)
+## 0. The loop (plain-language contract — current product)
 
-This is the behavior the system must exhibit, continuously, while enabled:
+While enabled and LinkedIn is connected:
 
-1. **Every 14 hours:** source **~50 leads**, distributed across **all five signal kinds** - `job_change`, `hiring`, `competitor_engagement`, `pain_post`, `funding`.
-2. **Every 24 hours:** send **10 LinkedIn connection invitations** to the **top-10 ranked leads present at that moment**. Hard ceiling: **never more than 11 invites in any rolling 24h** per LinkedIn account (10 automated + 1 slot of headroom for manual retries).
-3. **Drafts are pre-approved by the user.** When a lead is nominated for an invite, their outreach draft is generated (if missing) and waits in the Outreach review queue. The user approves or edits it *before* the accept arrives.
-4. **The instant an invite is accepted:** send the **approved** draft - synchronously in the accept handler, no batching, no 5-10 minute wait. If the draft isn't approved yet, hold it and alert the user; the moment they approve, it sends.
-5. **Message ceiling:** at most **11 first-messages to distinct people per rolling 24h** per account, mirroring the invite cap.
-6. **Repeat forever** while the flags are on. Discovery, invites, accepts, and messages are independent recurring loops sharing one ledger.
+1. **Every ~14 hours:** source **~35–50 new people** via Clay across **`job_change`**, **`hiring`**, **`icp_match`** (rotating mix). **No LinkedIn for discovery.**
+2. **Every ~24 hours (invite window):** send up to **~10 connection invitations** to the **current top-ranked** queue, never exceeding the rolling 24h hard cap (~11).
+3. **Drafts / first messages:** after accept (or per dispatcher rules), send first message only within message caps; prefer approved drafts where that path is wired.
+4. **Kill switch:** flags off or disconnect LinkedIn stops automated sends.
+5. **Dry-run:** when on, system plans/claims without real LI sends.
 
-Everything below is the engineering of that contract.
+Photos for contacts: **unavatar** (not Clay function required).
+
+Sections below may still mention older five-signal mixes or design variants — **prefer this §0 and `docs/new_arc.md` for product truth.**
 
 ---
 

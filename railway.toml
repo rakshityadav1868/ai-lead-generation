@@ -1,0 +1,12 @@
+# Backend service root = ai-lead-generation/
+# In Railway: set Root Directory to `ai-lead-generation` (or this folder if repo is only this).
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/v1/health"
+healthcheckTimeout = 30
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

@@ -13,6 +13,7 @@ package main
 //     never one shared exit IP for all accounts.
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -173,7 +174,39 @@ func (s *server) handleLinkedInConnectNotify(w http.ResponseWriter, r *http.Requ
 	}
 
 	s.logger.Info("linkedin connected via unipile", "user", userID, "account", accountID[:min(6, len(accountID))]+"…")
+
+	// Connect → start automatically: enable the full outbound loop for this
+	// user and fire the first invite window right away, so the top 10 leads
+	// land in the queue and get invited without a separate toggle. Real sends
+	// still respect the per-account 24h caps and the user's work-hours window.
+	s.autostartOutreachOnConnect(r.Context(), userID)
+
 	writeJSON(w, http.StatusOK, map[string]string{"ok": "saved"})
+}
+
+// autostartOutreachOnConnect enables auto-invite + auto-message-on-accept for
+// the user's agents and kicks off the first invite window immediately. Best
+// effort: a failure here never fails the connect (the scheduler's 15-min sweep
+// still picks the agent up because the window was marked due now).
+func (s *server) autostartOutreachOnConnect(ctx context.Context, userID string) {
+	if s.store == nil {
+		return
+	}
+	agents, err := s.store.EnableAutoOutreachForUser(ctx, userID)
+	if err != nil {
+		s.logger.Warn("autostart outreach: enable failed", "user", userID, "error", err)
+		return
+	}
+	for _, ag := range agents {
+		jobID, jerr := s.startInviteWindowJob(ag.UserID, ag.CampaignID, ag.DryRun)
+		if jerr != nil {
+			s.logger.Warn("autostart outreach: first invite window failed",
+				"user", userID, "campaign", ag.CampaignID, "error", jerr)
+			continue
+		}
+		s.logger.Info("autostart outreach: first invite window fired on connect",
+			"user", userID, "campaign", ag.CampaignID, "job", jobID)
+	}
 }
 
 // handleLinkedInConnectStatus returns Agent Settings connection state.
