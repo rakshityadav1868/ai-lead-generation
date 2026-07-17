@@ -1,0 +1,1100 @@
+package clay
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
+)
+
+// Clay Public API (developers.clay.com) - real people search.
+// Base: https://api.clay.com/public/v0
+// Auth header: clay-api-key: <key from Settings → Account → API keys (beta)>
+const publicAPIBase = "https://api.clay.com/public/v0"
+
+// PublicClient talks to Clay's Public API (Searches primitive).
+type PublicClient struct {
+	APIKey string
+	HTTP   *http.Client
+	Base   string
+}
+
+// NewPublicClient builds a client. Key is read from CLAY_API_KEY or CLAY_PUBLIC_API_KEY.
+func NewPublicClient(apiKey string) *PublicClient {
+	return &PublicClient{
+		APIKey: strings.TrimSpace(apiKey),
+		Base:   publicAPIBase,
+		HTTP:   &http.Client{Timeout: 90 * time.Second},
+	}
+}
+
+// Ping validates the API key via GET /me.
+func (c *PublicClient) Ping(ctx context.Context) error {
+	if c == nil || c.APIKey == "" {
+		return fmt.Errorf("clay: public API key is empty - create one at app.clay.com → Settings → Account → API keys (beta)")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+"/me", nil)
+	if err != nil {
+		return err
+	}
+	c.setHeaders(req)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("clay: /me request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		return fmt.Errorf("clay: authentication failed (status %d) - your key is not a valid Public API key. Create a new key at Settings → Account → API keys (beta) and set CLAY_API_KEY. Body: %s", resp.StatusCode, truncate(string(body), 200))
+	}
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("clay: /me status %d: %s", resp.StatusCode, truncate(string(body), 200))
+	}
+	return nil
+}
+
+// Free / trial Clay Public API: max 50 results per search_id (see Clay billing).
+// Paid plans allow far more - override with CLAY_MAX_PER_SEARCH (default 50).
+func maxResultsPerSearch() int {
+	n := 50
+	if v := strings.TrimSpace(os.Getenv("CLAY_MAX_PER_SEARCH")); v != "" {
+		if x, err := strconv.Atoi(v); err == nil && x > 0 {
+			n = x
+		}
+	}
+	if n > 500 {
+		n = 500 // Clay API hard max per run request
+	}
+	return n
+}
+
+// SearchPeople runs free Clay Public API people searches for the two product
+// signals: job_change + hiring (Matches your ICP). No LinkedIn / Voyager.
+// Free plan: multiple title-batch searches per kind (≤50 each, $0 people-search path).
+// Target fill: ~40–50 unique people; deficit from one kind is reallocated to the other.
+func (c *PublicClient) SearchPeople(ctx context.Context, exp *ExportRequest, limit int) ([]PersonLead, error) {
+	if c == nil || c.APIKey == "" {
+		return nil, fmt.Errorf("clay: public API key empty")
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	kinds := signalKindsToSearch(exp)
+	perKind := allocatePerKindLimits(kinds, limit)
+	seenLI := map[string]bool{}
+	var all []PersonLead
+	var softErr error
+
+	for _, kind := range kinds {
+		want := perKind[kind]
+		if want <= 0 {
+			continue
+		}
+		got, err := c.searchPeopleForKind(ctx, exp, kind, want, seenLI, false)
+		if err != nil {
+			if len(all) == 0 && softErr == nil {
+				softErr = err
+			}
+			continue
+		}
+		all = append(all, got...)
+	}
+
+	// Deficit fill: if one signal under-delivered, spend remaining quota on the
+	// other (and a broader filter pass) so runs approach ~40–50, not ~20.
+	remaining := limit - len(all)
+	if remaining > 0 {
+		fillOrder := []string{signalstore.KindJobChange, signalstore.KindHiring}
+		for _, kind := range fillOrder {
+			if remaining <= 0 {
+				break
+			}
+			// Prefer kinds we already searched; still try both for yield.
+			got, err := c.searchPeopleForKind(ctx, exp, kind, remaining, seenLI, true)
+			if err != nil {
+				if softErr == nil {
+					softErr = err
+				}
+				continue
+			}
+			all = append(all, got...)
+			remaining = limit - len(all)
+		}
+	}
+
+	if len(all) == 0 && softErr != nil {
+		return nil, softErr
+	}
+	return CapLeads(all, limit), nil
+}
+
+func signalKindsToSearch(exp *ExportRequest) []string {
+	if exp != nil && len(exp.Queries) > 0 {
+		var out []string
+		seen := map[string]bool{}
+		for _, q := range exp.Queries {
+			k := NormalizeSignalKind(q.SignalKind)
+			if k == "" || seen[k] {
+				continue
+			}
+			seen[k] = true
+			out = append(out, k)
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	// Only the two product signals (never competitor / funding / pain on free Clay path).
+	return []string{
+		signalstore.KindJobChange,
+		signalstore.KindHiring,
+	}
+}
+
+func allocatePerKindLimits(kinds []string, total int) map[string]int {
+	out := make(map[string]int, len(kinds))
+	if len(kinds) == 0 || total <= 0 {
+		return out
+	}
+	weight := map[string]int{
+		signalstore.KindJobChange: 30,
+		signalstore.KindHiring:    20, // Matches your ICP
+	}
+	sumW := 0
+	for _, k := range kinds {
+		w := weight[k]
+		if w <= 0 {
+			w = 5
+		}
+		sumW += w
+	}
+	left := total
+	for i, k := range kinds {
+		w := weight[k]
+		if w <= 0 {
+			w = 5
+		}
+		n := total * w / sumW
+		if n < 1 {
+			n = 1
+		}
+		if i == len(kinds)-1 {
+			n = left
+		}
+		if n > left {
+			n = left
+		}
+		out[k] = n
+		left -= n
+	}
+	return out
+}
+
+func (c *PublicClient) searchPeopleForKind(
+	ctx context.Context,
+	exp *ExportRequest,
+	signalKind string,
+	limit int,
+	seenLI map[string]bool,
+	broaden bool,
+) ([]PersonLead, error) {
+	perSearch := maxResultsPerSearch()
+	if limit > perSearch {
+		// Allow multi-search fill past one free 50-page when limit is higher;
+		// still request ≤50 per search_id.
+	}
+	base := peopleFiltersForSignal(exp, signalKind)
+	if broaden {
+		// Broader second pass: drop industry enum (often over-filters) so we
+		// can fill toward ~40–50 unique ICP-matching people.
+		delete(base, "company_industries_include")
+	}
+	batches := titleKeywordBatches(base)
+	if len(batches) == 0 {
+		batches = [][]string{{"sales"}, {"VP Sales"}, {"Director of Sales"}}
+	}
+	// Rotate start batch by signal kind so Matches ICP doesn't clone job_change.
+	// On broaden pass, start at 0 so primary titles are always covered.
+	start := 0
+	if !broaden && NormalizeSignalKind(signalKind) == signalstore.KindHiring && len(batches) > 1 {
+		start = 1
+	}
+	// Walk all title batches until we fill `limit` (each batch = free search_id, ≤50).
+	var out []PersonLead
+	var lastErr error
+	// Allow more batch walks when we need volume (broaden / larger limit).
+	maxWalks := len(batches)
+	if broaden && maxWalks < 8 {
+		maxWalks = len(batches)
+	}
+	for i := 0; i < maxWalks && len(out) < limit; i++ {
+		bi := (start + i) % len(batches)
+		filters := copyFilters(base)
+		filters["job_title_keywords"] = batches[bi]
+		need := limit - len(out)
+		if need > perSearch {
+			need = perSearch
+		}
+		searchID, err := c.createSearch(ctx, "people", filters)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		page, _, err := c.runSearch(ctx, searchID, need)
+		if err != nil {
+			lastErr = err
+			if isPlanLimitErr(err) && len(out) > 0 {
+				break
+			}
+			continue
+		}
+		for _, raw := range page {
+			lead, ok := mapClayPersonRecord(raw, exp, signalKind)
+			if !ok {
+				continue
+			}
+			key := strings.ToLower(strings.TrimSpace(lead.LinkedInURL))
+			if key == "" || seenLI[key] {
+				continue
+			}
+			seenLI[key] = true
+			out = append(out, lead)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	if len(out) == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	return out, nil
+}
+
+// peopleFiltersForSignal: job_change keeps the free role-start window; other
+// kinds use the same free people search without that window so they aren't
+// identical job-change lists.
+func peopleFiltersForSignal(exp *ExportRequest, signalKind string) map[string]any {
+	f := peopleFiltersFromExport(exp)
+	if NormalizeSignalKind(signalKind) != signalstore.KindJobChange {
+		delete(f, "current_role_max_months_since_start_date")
+	}
+	return f
+}
+
+func copyFilters(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// titleKeywordBatches splits title keywords so each Clay search stays focused
+// and each gets a fresh 50-result free-plan budget.
+func titleKeywordBatches(filters map[string]any) [][]string {
+	raw, _ := filters["job_title_keywords"].([]string)
+	if len(raw) == 0 {
+		return [][]string{{"sales"}}
+	}
+	// 1–2 keywords per search keeps relevance high and multiplies free searches.
+	const batchSize = 2
+	var batches [][]string
+	for i := 0; i < len(raw); i += batchSize {
+		j := i + batchSize
+		if j > len(raw) {
+			j = len(raw)
+		}
+		batches = append(batches, append([]string{}, raw[i:j]...))
+	}
+	// Cap batches: enough walks to approach ~40–50 unique leads.
+	if len(batches) > 8 {
+		batches = batches[:8]
+	}
+	return batches
+}
+
+func isPlanLimitErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "exceed your plan") ||
+		strings.Contains(s, "limit of 50") ||
+		strings.Contains(s, "already requested 50")
+}
+
+func (c *PublicClient) createSearch(ctx context.Context, sourceType string, filters map[string]any) (string, error) {
+	payload, _ := json.Marshal(map[string]any{
+		"source_type": sourceType,
+		"filters":     filters,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Base+"/search/filters-mode", bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	c.setHeaders(req)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("clay: create search: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		return "", fmt.Errorf("clay: auth failed on create search - use Public API key from Settings → API keys (beta): %s", truncate(string(body), 200))
+	}
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("clay: create search status %d: %s", resp.StatusCode, truncate(string(body), 400))
+	}
+	var out struct {
+		SearchID string `json:"search_id"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", fmt.Errorf("clay: decode create search: %w", err)
+	}
+	if out.SearchID == "" {
+		return "", fmt.Errorf("clay: empty search_id in response: %s", truncate(string(body), 200))
+	}
+	return out.SearchID, nil
+}
+
+func (c *PublicClient) runSearch(ctx context.Context, searchID string, limit int) ([]map[string]any, bool, error) {
+	payload, _ := json.Marshal(map[string]any{"limit": limit})
+	url := fmt.Sprintf("%s/search/filters-mode/%s/run", c.Base, searchID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return nil, false, err
+	}
+	c.setHeaders(req)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, false, fmt.Errorf("clay: run search: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if resp.StatusCode >= 300 {
+		return nil, false, fmt.Errorf("clay: run search status %d: %s", resp.StatusCode, truncate(string(body), 400))
+	}
+	var out struct {
+		Data    []map[string]any `json:"data"`
+		HasMore bool             `json:"has_more"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, false, fmt.Errorf("clay: decode run search: %w", err)
+	}
+	return out.Data, out.HasMore, nil
+}
+
+func (c *PublicClient) setHeaders(req *http.Request) {
+	req.Header.Set("clay-api-key", c.APIKey)
+	req.Header.Set("Accept", "application/json")
+}
+
+// PeopleFiltersForTest exposes peopleFiltersFromExport for unit tests.
+func PeopleFiltersForTest(exp *ExportRequest) map[string]any {
+	return peopleFiltersFromExport(exp)
+}
+
+// peopleFiltersFromExport maps our ICP export to Clay people search filters.
+// Industries MUST match Clay's enum (company_industries_include) or the API returns 400.
+func peopleFiltersFromExport(exp *ExportRequest) map[string]any {
+	f := map[string]any{}
+	if exp == nil {
+		f["job_title_keywords"] = []string{"CTO", "Founder"}
+		return f
+	}
+	titles := exp.Titles
+	if len(titles) == 0 {
+		titles = []string{"CTO", "VP Engineering", "Founder"}
+	}
+	// Clay: free-text title keywords - expand sales/tech phrases so ICP matches.
+	f["job_title_keywords"] = expandTitleKeywords(titles)
+	// Exclude common false positives when hunting sales buyers.
+	if isSalesHeavyICP(titles) {
+		f["job_title_exclude_keywords"] = []string{
+			"engineer", "engineering", "software", "talent", "recruiter",
+			"intern", "student", "professor",
+		}
+	}
+
+	// REAL job-change window: months since current role start.
+	// 150 days ≈ 5 months; 90 days ≈ 3 months.
+	months := (exp.JobChangeMaxDays + 29) / 30
+	if months <= 0 {
+		months = 5
+	}
+	if months > 12 {
+		months = 12
+	}
+	f["current_role_max_months_since_start_date"] = months
+
+	// Only send industries that match Clay's allowed enum values.
+	if inds := mapIndustriesToClay(exp.Industries); len(inds) > 0 {
+		f["company_industries_include"] = inds
+	}
+	// Company size bands Clay accepts: 1, 2-10, 11-50, 51-200, 201-500, …
+	if sizes := mapCompanySizesToClay(exp.CompanySizes, exp.EmployeeMin, exp.EmployeeMax); len(sizes) > 0 {
+		f["company_sizes"] = sizes
+	}
+
+	var countries, cities []string
+	for _, r := range exp.Regions {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		low := strings.ToLower(r)
+		switch {
+		case strings.Contains(low, "united states"), low == "us", low == "usa",
+			strings.Contains(low, "united kingdom"), low == "uk", low == "gb",
+			low == "canada", low == "germany", low == "australia", low == "france",
+			low == "india", low == "netherlands", low == "singapore":
+			countries = append(countries, normalizeCountryName(r))
+		case isVagueRegionName(low):
+			// skip Global/Worldwide
+		default:
+			cities = append(cities, r)
+		}
+	}
+	if len(countries) > 0 {
+		f["location_countries_include"] = countries
+	} else if len(cities) > 0 {
+		f["location_cities_include"] = cities
+	}
+	return f
+}
+
+func isVagueRegionName(low string) bool {
+	switch low {
+	case "global", "worldwide", "anywhere", "all", "world", "international":
+		return true
+	default:
+		return false
+	}
+}
+
+// mapIndustriesToClay converts free-form ICP industries into Clay enum labels.
+// Unknown labels are dropped (better than 400). Defaults to Software Development
+// when the ICP clearly targets tech/SaaS but no enum matched.
+func mapIndustriesToClay(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	// Keyword → Clay allowed industry enum (from Public API fields catalog).
+	keywordMap := []struct {
+		keys  []string
+		clay  string
+	}{
+		{[]string{"software development", "software"}, "Software Development"},
+		{[]string{"saas", "b2b saas"}, "Software Development"},
+		{[]string{"developer tools", "devtools", "dev tools"}, "Software Development"},
+		{[]string{"ai infrastructure", "mlops", "machine learning", "artificial intelligence", "ai "}, "Technology, Information and Internet"},
+		{[]string{"technology", "tech", "internet"}, "Technology, Information and Internet"},
+		{[]string{"information technology", "it services", "it consulting"}, "Information Technology and Services"},
+		{[]string{"data infrastructure", "data analytics", "analytics"}, "Data Infrastructure and Analytics"},
+		{[]string{"computer and network security", "cybersecurity", "security software"}, "Computer and Network Security"},
+		{[]string{"fintech", "financial services", "finance"}, "Financial Services"},
+		{[]string{"marketing", "martech", "advertising"}, "Advertising Services"},
+		{[]string{"enterprise software"}, "Software Development"},
+		{[]string{"media"}, "Technology, Information and Media"},
+		{[]string{"marketplace"}, "Internet Marketplace Platforms"},
+		{[]string{"computer hardware"}, "Computer Hardware"},
+		{[]string{"biotech", "biotechnology"}, "Biotechnology"},
+		{[]string{"health", "healthcare", "healthtech"}, "Hospitals and Health Care"},
+		{[]string{"education", "edtech"}, "Education"},
+		{[]string{"ecommerce", "e-commerce", "retail"}, "Retail"},
+	}
+
+	// Exact Clay enums we commonly use (subset; full catalog is 457 values).
+	knownExact := map[string]string{}
+	for _, e := range []string{
+		"Software Development",
+		"Technology, Information and Internet",
+		"Technology, Information and Media",
+		"Information Technology and Services",
+		"IT Services and IT Consulting",
+		"IT System Custom Software Development",
+		"Data Infrastructure and Analytics",
+		"Data Security Software Products",
+		"Computer and Network Security",
+		"Internet Marketplace Platforms",
+		"Computer Hardware",
+		"Financial Services",
+		"Advertising Services",
+		"Biotechnology",
+		"Hospitals and Health Care",
+		"Education",
+		"Retail",
+	} {
+		knownExact[strings.ToLower(e)] = e
+	}
+
+	seen := map[string]bool{}
+	var out []string
+	add := func(v string) {
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+
+	techHint := false
+	for _, raw := range in {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		low := strings.ToLower(s)
+		if exact, ok := knownExact[low]; ok {
+			add(exact)
+			continue
+		}
+		matched := false
+		for _, m := range keywordMap {
+			for _, k := range m.keys {
+				if low == k || strings.Contains(low, k) || strings.Contains(k, low) {
+					add(m.clay)
+					matched = true
+					if strings.Contains(m.clay, "Software") || strings.Contains(m.clay, "Technology") || strings.Contains(m.clay, "IT ") {
+						techHint = true
+					}
+					break
+				}
+			}
+			if matched {
+				break
+			}
+		}
+		if !matched {
+			// Heuristic: SaaS-ish free text without exact enum.
+			if strings.Contains(low, "saas") || strings.Contains(low, "software") ||
+				strings.Contains(low, "developer") || strings.Contains(low, "ai") ||
+				strings.Contains(low, "mlops") || strings.Contains(low, "cloud") {
+				techHint = true
+			}
+		}
+	}
+	if len(out) == 0 && techHint {
+		add("Software Development")
+		add("Technology, Information and Internet")
+	}
+	// Cap to a few industries - keeps search focused + credits lower.
+	if len(out) > 4 {
+		out = out[:4]
+	}
+	return out
+}
+
+// mapCompanySizesToClay maps SMB/Mid Market / employee band → Clay company_sizes enums.
+func mapCompanySizesToClay(sizes []string, empMin, empMax int) []string {
+	// Clay: "1","2-10","11-50","51-200","201-500","501-1,000","1,001-5,000","5,001-10,000","10,001+"
+	clayBands := []struct {
+		label string
+		min   int
+		max   int // inclusive; 0 = open
+	}{
+		{"1", 1, 1},
+		{"2-10", 2, 10},
+		{"11-50", 11, 50},
+		{"51-200", 51, 200},
+		{"201-500", 201, 500},
+		{"501-1,000", 501, 1000},
+		{"1,001-5,000", 1001, 5000},
+		{"5,001-10,000", 5001, 10000},
+		{"10,001+", 10001, 0},
+	}
+
+	want := map[string]bool{}
+	// From numeric band
+	if empMin > 0 || empMax > 0 {
+		lo, hi := empMin, empMax
+		if lo <= 0 {
+			lo = 1
+		}
+		if hi <= 0 {
+			hi = 100000
+		}
+		for _, b := range clayBands {
+			bhi := b.max
+			if bhi == 0 {
+				bhi = 1 << 30
+			}
+			// overlap?
+			if b.min <= hi && bhi >= lo {
+				want[b.label] = true
+			}
+		}
+	}
+	// From labels
+	for _, s := range sizes {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "startup":
+			want["2-10"] = true
+			want["11-50"] = true
+		case "smb":
+			want["11-50"] = true
+			want["51-200"] = true
+		case "mid market", "mid-market", "midmarket":
+			want["51-200"] = true
+			want["201-500"] = true
+			want["501-1,000"] = true
+		case "enterprise":
+			want["1,001-5,000"] = true
+			want["5,001-10,000"] = true
+			want["10,001+"] = true
+		default:
+			// already a clay band?
+			for _, b := range clayBands {
+				if strings.EqualFold(b.label, strings.TrimSpace(s)) {
+					want[b.label] = true
+				}
+			}
+		}
+	}
+	var out []string
+	for _, b := range clayBands {
+		if want[b.label] {
+			out = append(out, b.label)
+		}
+	}
+	return out
+}
+
+func normalizeCountryName(r string) string {
+	switch strings.ToLower(strings.TrimSpace(r)) {
+	case "us", "usa":
+		return "United States"
+	case "uk", "gb":
+		return "United Kingdom"
+	default:
+		return strings.TrimSpace(r)
+	}
+}
+
+// mapClayPersonRecord converts one Clay search hit into our PersonLead.
+// ok=false means drop (title mismatch, missing identity, or role not recent for job_change).
+func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind string) (PersonLead, bool) {
+	kind := NormalizeSignalKind(signalKind)
+	if kind == "" {
+		kind = signalstore.KindJobChange
+	}
+	name := strField(raw, "name")
+	if name == "" {
+		name = strings.TrimSpace(strField(raw, "first_name") + " " + strField(raw, "last_name"))
+	}
+	title := strField(raw, "latest_experience_title")
+	if title == "" {
+		title = strField(raw, "title")
+	}
+	company := strField(raw, "latest_experience_company")
+	if company == "" {
+		company = strField(raw, "company_name")
+	}
+	li := strField(raw, "url")
+	if li == "" {
+		li = strField(raw, "linkedin_url")
+	}
+	email := strField(raw, "email")
+	if email == "" {
+		email = strField(raw, "work_email")
+	}
+	start := strField(raw, "latest_experience_start_date")
+
+	name = strings.TrimSpace(name)
+	title = strings.TrimSpace(title)
+	company = strings.TrimSpace(company)
+	li = strings.TrimSpace(li)
+	if name == "" || li == "" || company == "" {
+		return PersonLead{}, false
+	}
+
+	icpTitles := []string{}
+	if exp != nil {
+		icpTitles = exp.Titles
+	}
+	if len(icpTitles) > 0 && !titleMatchesICP(title, icpTitles) {
+		return PersonLead{}, false
+	}
+
+	window := 150
+	if exp != nil && exp.JobChangeMaxDays > 0 {
+		window = exp.JobChangeMaxDays
+	}
+	// Date window only for job_change - other free searches skip it.
+	if kind == signalstore.KindJobChange && start != "" && !isWithinDays(start, window) {
+		return PersonLead{}, false
+	}
+
+	snip := claySnippet(kind, title, company, start, window)
+
+	return PersonLead{
+		SignalKind:    kind,
+		Name:          name,
+		Title:         title,
+		CompanyName:   company,
+		CompanyDomain: domainFromMap(raw),
+		LinkedInURL:   li,
+		Email:         strings.TrimSpace(email),
+		PhotoURL:      photoURLFromLinkedIn(li, raw),
+		SourceURL:     li,
+		Snippet:       snip,
+	}, true
+}
+
+func claySnippet(kind, title, company, start string, window int) string {
+	switch kind {
+	case signalstore.KindHiring:
+		// No job-post proof on free Clay people search - honest label.
+		return fmt.Sprintf("Clay · matches ICP · %s at %s", title, company)
+	default:
+		if start != "" {
+			return fmt.Sprintf("Clay · current role since %s (≤%dd) · %s at %s", start, window, title, company)
+		}
+		return fmt.Sprintf("Clay · job change within %dd · %s at %s", window, title, company)
+	}
+}
+
+// photoURLFromLinkedIn picks a profile image for the Contacts avatar.
+// Same path for job_change and Matches your ICP (hiring).
+// 1) Clay record fields if present (flat + nested photo/image/avatar/…)
+// 2) unavatar.io LinkedIn resolver for the public profile slug
+func photoURLFromLinkedIn(linkedinURL string, raw map[string]any) string {
+	if v := firstHTTPPhoto(raw); v != "" {
+		return v
+	}
+	// Nested objects Clay sometimes returns (profile / person / data / image).
+	for _, nest := range []string{"profile", "person", "data", "image", "photo", "avatar"} {
+		if nested, ok := raw[nest].(map[string]any); ok {
+			if v := firstHTTPPhoto(nested); v != "" {
+				return v
+			}
+		}
+	}
+	slug := linkedInPublicID(linkedinURL)
+	if slug == "" {
+		return ""
+	}
+	// Public avatar resolver - same for every product signal kind.
+	// UI falls back to initials if the image 404s.
+	return "https://unavatar.io/linkedin/" + slug + "?fallback=false"
+}
+
+func firstHTTPPhoto(m map[string]any) string {
+	if m == nil {
+		return ""
+	}
+	for _, k := range []string{
+		"photo_url", "photo", "profile_photo", "profile_picture",
+		"avatar", "avatar_url", "image", "image_url", "picture", "picture_url",
+		"profilePicture", "profilePictureUrl", "profile_pic", "headshot",
+		"photoUrl", "imageUrl", "pictureUrl", "avatarUrl",
+	} {
+		if v := strings.TrimSpace(strField(m, k)); v != "" && strings.HasPrefix(strings.ToLower(v), "http") {
+			return v
+		}
+	}
+	return ""
+}
+
+// linkedInPublicID extracts "jane-doe" from https://www.linkedin.com/in/jane-doe/...
+func linkedInPublicID(raw string) string {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return ""
+	}
+	u = strings.TrimSuffix(u, "/")
+	low := strings.ToLower(u)
+	// Normalize
+	if i := strings.Index(low, "linkedin.com/in/"); i >= 0 {
+		rest := u[i+len("linkedin.com/in/"):]
+		// strip query/fragment
+		if j := strings.IndexAny(rest, "?#"); j >= 0 {
+			rest = rest[:j]
+		}
+		rest = strings.Trim(rest, "/")
+		// first path segment only
+		if j := strings.Index(rest, "/"); j >= 0 {
+			rest = rest[:j]
+		}
+		// URL-decode minimal cases
+		rest = strings.TrimSpace(rest)
+		if rest == "" || strings.Contains(rest, " ") {
+			return ""
+		}
+		return rest
+	}
+	return ""
+}
+
+// expandTitleKeywords turns ICP titles into Clay job_title_keywords.
+func expandTitleKeywords(titles []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return
+		}
+		k := strings.ToLower(s)
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		out = append(out, s)
+	}
+	for _, t := range titles {
+		add(t)
+		low := strings.ToLower(t)
+		// Sales family expansions
+		if strings.Contains(low, "sales") || strings.Contains(low, "revenue") ||
+			strings.Contains(low, "sdr") || strings.Contains(low, "account executive") ||
+			strings.Contains(low, "cro") || strings.Contains(low, "growth") {
+			add("sales")
+			add("Head of Sales")
+			add("VP Sales")
+			add("Director of Sales")
+			add("Account Executive")
+			add("Revenue")
+		}
+		if strings.Contains(low, "founder") {
+			add("Founder")
+			add("Co-Founder")
+		}
+	}
+	if len(out) == 0 {
+		// No silent CTO default - empty means caller must set ICP titles.
+		return []string{"sales"}
+	}
+	// Cap keywords: enough for multi-batch free searches toward ~40–50 leads.
+	if len(out) > 12 {
+		out = out[:12]
+	}
+	return out
+}
+
+func isSalesHeavyICP(titles []string) bool {
+	sales, other := 0, 0
+	for _, t := range titles {
+		low := strings.ToLower(t)
+		if strings.Contains(low, "sales") || strings.Contains(low, "sdr") ||
+			strings.Contains(low, "account executive") || strings.Contains(low, "cro") ||
+			strings.Contains(low, "revenue") || strings.Contains(low, "business development") {
+			sales++
+		} else if strings.Contains(low, "cto") || strings.Contains(low, "engineer") ||
+			strings.Contains(low, "engineering") {
+			other++
+		}
+	}
+	return sales > 0 && sales >= other
+}
+
+// TitleMatchesICPForTest exposes titleMatchesICP for unit tests.
+func TitleMatchesICPForTest(personTitle string, icpTitles []string) bool {
+	return titleMatchesICP(personTitle, icpTitles)
+}
+
+// LinkedInPublicIDForTest / PhotoURLFromLinkedInForTest - test hooks.
+func LinkedInPublicIDForTest(u string) string { return linkedInPublicID(u) }
+func PhotoURLFromLinkedInForTest(u string, raw map[string]any) string {
+	return photoURLFromLinkedIn(u, raw)
+}
+
+// titleMatchesICP requires the person title to relate to at least one ICP title.
+func titleMatchesICP(personTitle string, icpTitles []string) bool {
+	pt := strings.ToLower(strings.TrimSpace(personTitle))
+	if pt == "" {
+		return false
+	}
+	// False CTO: Chief Talent Officer
+	if strings.Contains(pt, "talent") && !icpHasKeyword(icpTitles, "talent") {
+		return false
+	}
+
+	salesICP := isSalesHeavyICP(icpTitles)
+	if salesICP {
+		// Must look sales-ish
+		salesHints := []string{"sales", "revenue", "sdr", "account executive", "business development",
+			"growth", "cro", "commercial", "gtm", "go-to-market", "partnerships"}
+		ok := false
+		for _, h := range salesHints {
+			if strings.Contains(pt, h) {
+				ok = true
+				break
+			}
+		}
+		// Hard reject pure eng/CTO for sales ICP
+		if strings.Contains(pt, "engineer") || strings.Contains(pt, "engineering") ||
+			(strings.Contains(pt, "cto") && !strings.Contains(pt, "sales")) ||
+			strings.Contains(pt, "software") {
+			// allow if also sales e.g. "Sales Engineer"
+			if !strings.Contains(pt, "sales") {
+				return false
+			}
+		}
+		if !ok {
+			// still allow exact ICP title phrase match
+			for _, t := range icpTitles {
+				tl := strings.ToLower(strings.TrimSpace(t))
+				if tl != "" && (strings.Contains(pt, tl) || strings.Contains(tl, pt)) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+
+	for _, t := range icpTitles {
+		tl := strings.ToLower(strings.TrimSpace(t))
+		if tl == "" {
+			continue
+		}
+		if strings.Contains(pt, tl) || strings.Contains(tl, pt) {
+			return true
+		}
+		// Common abbreviations
+		if titleAbbrevMatch(pt, tl) {
+			return true
+		}
+		// Token overlap: significant words
+		if titleTokenOverlap(pt, tl) {
+			return true
+		}
+	}
+	// Sales ICP already handled; if non-sales and no match, reject.
+	return false
+}
+
+func titleAbbrevMatch(person, icp string) bool {
+	// Map short ICP forms to phrases often used on LinkedIn.
+	pairs := [][2]string{
+		{"cto", "chief technology"},
+		{"cto", "chief technical"},
+		{"ceo", "chief executive"},
+		{"cfo", "chief financial"},
+		{"cmo", "chief marketing"},
+		{"cro", "chief revenue"},
+		{"coo", "chief operating"},
+		{"vp", "vice president"},
+		{"svp", "senior vice president"},
+		{"evp", "executive vice president"},
+	}
+	for _, p := range pairs {
+		if (icp == p[0] || strings.Contains(icp, p[0])) && strings.Contains(person, p[1]) {
+			return true
+		}
+		if (person == p[0] || strings.Contains(person, p[0])) && strings.Contains(icp, p[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func icpHasKeyword(titles []string, kw string) bool {
+	kw = strings.ToLower(kw)
+	for _, t := range titles {
+		if strings.Contains(strings.ToLower(t), kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func titleTokenOverlap(person, icp string) bool {
+	stop := map[string]bool{
+		"of": true, "and": true, "the": true, "a": true, "&": true, "|": true,
+		"at": true, "for": true, "in": true, "to": true,
+	}
+	ptoks := strings.FieldsFunc(person, func(r rune) bool {
+		return r == ' ' || r == '/' || r == '|' || r == ',' || r == '-'
+	})
+	itoks := strings.FieldsFunc(icp, func(r rune) bool {
+		return r == ' ' || r == '/' || r == '|' || r == ',' || r == '-'
+	})
+	iset := map[string]bool{}
+	for _, t := range itoks {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if len(t) < 3 || stop[t] {
+			continue
+		}
+		iset[t] = true
+	}
+	if len(iset) == 0 {
+		return false
+	}
+	hits := 0
+	for _, t := range ptoks {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if iset[t] {
+			hits++
+		}
+	}
+	// Need at least one strong token, or 2+ for multi-word ICP
+	if len(iset) == 1 {
+		return hits >= 1
+	}
+	return hits >= 2 || (hits >= 1 && (iset["sales"] || iset["cto"] || iset["founder"] || iset["vp"]))
+}
+
+func domainFromMap(raw map[string]any) string {
+	for _, k := range []string{"company_domain", "domain", "latest_experience_company_domain"} {
+		if v := strField(raw, k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func strField(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	switch t := v.(type) {
+	case string:
+		return t
+	case float64:
+		return fmt.Sprintf("%.0f", t)
+	default:
+		return strings.TrimSpace(fmt.Sprint(t))
+	}
+}
+
+func isWithinDays(dateStr string, days int) bool {
+	dateStr = strings.TrimSpace(dateStr)
+	if dateStr == "" || days <= 0 {
+		return true
+	}
+	// Accept YYYY-MM-DD or RFC3339 prefix.
+	if len(dateStr) >= 10 {
+		dateStr = dateStr[:10]
+	}
+	t, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		return true
+	}
+	return time.Since(t) <= time.Duration(days)*24*time.Hour
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}

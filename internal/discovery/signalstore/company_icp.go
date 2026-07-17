@@ -5,7 +5,7 @@ import (
 )
 
 // DefaultB2BICPIndustries is the company-side ICP for B2B SaaS / sales-tech /
-// developer tools products. Person title alone is not enough — company must
+// developer tools products. Person title alone is not enough - company must
 // look like a buyer in these spaces (or not look like a hard-blocked vertical).
 func DefaultB2BICPIndustries() []string {
 	return []string{
@@ -59,7 +59,7 @@ func nonICPB2BIndustryMarkers() []string {
 	}
 }
 
-// fakeEmployerTokens — LinkedIn often puts these in company/occupation when
+// fakeEmployerTokens - LinkedIn often puts these in company/occupation when
 // there is no real employer. Never promote these as warm leads.
 func fakeEmployerTokens() []string {
 	return []string{
@@ -108,7 +108,7 @@ func ResolveEmployer(personTitle, companyName string) string {
 	// "VP Sales | Acme Software"
 	if i := strings.Index(title, "|"); i >= 0 {
 		right := strings.TrimSpace(title[i+1:])
-		// often "B2B SaaS" not a company — skip if looks like industry tag only
+		// often "B2B SaaS" not a company - skip if looks like industry tag only
 		if right != "" && !IsFakeEmployer(right) && !looksLikeIndustryTagOnly(right) && !looksLikeLocationOnly(right) {
 			// Prefer right side if it has 2+ words or a known brand shape
 			if len(strings.Fields(right)) >= 1 && len(right) >= 3 {
@@ -123,7 +123,7 @@ func ResolveEmployer(personTitle, companyName string) string {
 }
 
 // IsFakeEmployer is true for self-employed / empty / placeholder employers.
-// Uses whole-token / phrase match — never bare "na"/"self" substring (false-positive on "Avighna").
+// Uses whole-token / phrase match - never bare "na"/"self" substring (false-positive on "Avighna").
 func IsFakeEmployer(s string) bool {
 	low := strings.ToLower(strings.TrimSpace(s))
 	if low == "" {
@@ -191,7 +191,7 @@ func looksLikeIndustryTagOnly(s string) bool {
 func HasRealEmployer(personTitle, companyName string) (ok bool, reason string) {
 	emp := ResolveEmployer(personTitle, companyName)
 	if emp == "" {
-		return false, "no real company — self-employed/missing employer not allowed"
+		return false, "no real company - self-employed/missing employer not allowed"
 	}
 	if IsFakeEmployer(emp) {
 		return false, "no real company (" + emp + ")"
@@ -203,7 +203,7 @@ func HasRealEmployer(personTitle, companyName string) (ok bool, reason string) {
 	return true, emp
 }
 
-// positiveB2BCompanyMarkers — if present, treat as ICP-friendly even when
+// positiveB2BCompanyMarkers - if present, treat as ICP-friendly even when
 // industry list is sparse (e.g. "VP Sales | B2B SaaS").
 func positiveB2BCompanyMarkers() []string {
 	return []string{
@@ -226,7 +226,7 @@ func positiveB2BCompanyMarkers() []string {
 //     - no clear industry signal at all (unknown company → don't invent reject).
 //  3. If blob has clear industry words that only match blocklist → reject (1).
 func CompanyICPFit(personTitle, companyName, companyDomain string, industries []string) (ok bool, reason string) {
-	// 0) Must work at a real company — never self-employed / blank employer.
+	// 0) Must work at a real company - never self-employed / blank employer.
 	if okEmp, why := HasRealEmployer(personTitle, companyName); !okEmp {
 		return false, why
 	}
@@ -243,7 +243,7 @@ func CompanyICPFit(personTitle, companyName, companyDomain string, industries []
 	// Self-employed noise in title/company (phrase match, not whole-blob fake check).
 	if strings.Contains(blob, "self-employed") || strings.Contains(blob, "self employed") ||
 		strings.Contains(blob, "freelancer") || strings.Contains(blob, "freelance ") {
-		return false, "no real company — self-employed/freelance not allowed"
+		return false, "no real company - self-employed/freelance not allowed"
 	}
 
 	// 1) Hard non-ICP verticals
@@ -294,11 +294,11 @@ func CompanyICPFit(personTitle, companyName, companyDomain string, industries []
 		}
 	}
 
-	// Unknown short brand ("Acme", "ScaleCo") — cannot judge industry from name alone;
+	// Unknown short brand ("Acme", "ScaleCo") - cannot judge industry from name alone;
 	// title gate already ran. Multi-word descriptive employer context without any
 	// B2B/tech signal → reject (e.g. long consumer/agency bios).
 	if !hasJudgableEmployerContext(blob) {
-		return true, "company industry unknown — title gate only"
+		return true, "company industry unknown - title gate only"
 	}
 
 	return false, "company does not match ICP industries (no SaaS/tech/B2B signal)"
@@ -310,7 +310,7 @@ func stripRoleNoise(blob string) string {
 		"vp", "vice", "president", "sales", "head", "director", "chief", "officer",
 		"manager", "revenue", "growth", "cro", "gtm", "of", "at", "the", "and",
 		"assistant", "associate", "senior", "junior", "global", "enterprise",
-		"|", "@", "-", "–", "—",
+		"|", "@", "-", "-", "-",
 	} {
 		b = strings.ReplaceAll(b, w, " ")
 	}

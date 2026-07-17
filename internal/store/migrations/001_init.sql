@@ -1,4 +1,4 @@
--- 001_init.sql — canonical GTM pipeline schema.
+-- 001_init.sql - canonical GTM pipeline schema.
 -- Single source of truth for every pipeline stage:
 -- business analysis → campaign → planner → discovery → people → qualification
 -- → outreach → agents → inbox. Analytics are always computed, never stored.
@@ -27,7 +27,7 @@ create trigger users_updated_at before update on users
   for each row execute function set_updated_at();
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 1 — Business Engine (was business-profile.json)
+-- Layer 1 - Business Engine (was business-profile.json)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists business_profiles (
   id                   uuid primary key default gen_random_uuid(),
@@ -62,7 +62,7 @@ create trigger business_profiles_updated_at before update on business_profiles
   for each row execute function set_updated_at();
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 2 — Campaign (was campaign-config.json)
+-- Layer 2 - Campaign (was campaign-config.json)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists campaigns (
   id                        uuid primary key default gen_random_uuid(),
@@ -90,7 +90,7 @@ create trigger campaigns_updated_at before update on campaigns
   for each row execute function set_updated_at();
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 3 — Lead Search Planner (was lead-search-plan.json)
+-- Layer 3 - Lead Search Planner (was lead-search-plan.json)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists lead_search_plans (
   id                   uuid primary key default gen_random_uuid(),
@@ -124,7 +124,7 @@ create trigger lead_search_plans_updated_at before update on lead_search_plans
   for each row execute function set_updated_at();
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 4 — Discovery Engine (was discovery-results.json)
+-- Layer 4 - Discovery Engine (was discovery-results.json)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists companies (
   id                   uuid primary key default gen_random_uuid(),
@@ -215,7 +215,7 @@ create trigger discovery_graphs_updated_at before update on discovery_graphs
   for each row execute function set_updated_at();
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 5 — People Enrichment (was people-results.json)
+-- Layer 5 - People Enrichment (was people-results.json)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists people (
   id                 uuid primary key default gen_random_uuid(),
@@ -279,7 +279,7 @@ create table if not exists person_evidence (
 create index if not exists person_evidence_person_idx on person_evidence (person_id);
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 6 — Qualification (was qualified-leads.json)
+-- Layer 6 - Qualification (was qualified-leads.json)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists qualifications (
   id                     uuid primary key default gen_random_uuid(),
@@ -317,7 +317,7 @@ create trigger qualifications_updated_at before update on qualifications
   for each row execute function set_updated_at();
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 7 — Outreach
+-- Layer 7 - Outreach
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists outreach_messages (
   id                    uuid primary key default gen_random_uuid(),
@@ -354,7 +354,7 @@ create trigger outreach_messages_updated_at before update on outreach_messages
   for each row execute function set_updated_at();
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 8 — Agents (one autonomous agent per campaign)
+-- Layer 8 - Agents (one autonomous agent per campaign)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists agents (
   id                  uuid primary key default gen_random_uuid(),
@@ -379,7 +379,7 @@ create trigger agents_updated_at before update on agents
   for each row execute function set_updated_at();
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Layer 9 — Inbox (conversations + messages)
+-- Layer 9 - Inbox (conversations + messages)
 -- ────────────────────────────────────────────────────────────────────────────
 create table if not exists conversations (
   id              uuid primary key default gen_random_uuid(),
@@ -413,4 +413,4 @@ create table if not exists conversation_messages (
 );
 create index if not exists conversation_messages_conv_idx on conversation_messages (conversation_id, sent_at);
 
--- Layer 10 — Analytics: intentionally no tables. Always computed from the above.
+-- Layer 10 - Analytics: intentionally no tables. Always computed from the above.

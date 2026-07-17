@@ -1,6 +1,6 @@
 "use client";
 
-// Step 6 — Discovery. Runs in two passes:
+// Step 6 - Discovery. Runs in two passes:
 //   1. A fast PREVIEW (kicked off on the LinkedIn step) surfaces a few real,
 //      fully qualified leads so the user can eyeball the agent's output.
 //   2. On "Run full discovery" the whole plan executes; the top leads are shown
@@ -52,7 +52,7 @@ export function DiscoveryStep({
   const handleBackToPlan = () => {
     startTransition(async () => {
       await goBackToPlan();
-      router.push("/onboarding/plan");
+      router.push("/onboarding/launch");
     });
   };
 
@@ -130,7 +130,7 @@ export function DiscoveryStep({
         return;
       }
       // Mark onboarding complete and jump straight to the dashboard.
-      // The discovery job continues running in the background — the dashboard
+      // The discovery job continues running in the background - the dashboard
       // shows a live floating widget with real-time progress.
       await completeOnboarding();
       router.push(`/dashboard?agent_job=${discRes.job_id}`);
@@ -187,7 +187,7 @@ export function DiscoveryStep({
           }
           initial={jobId === resumeJob?.id ? resumeJob : null}
           onDone={() => loadReview(phase === "preview-running" ? "preview-review" : "results")}
-          onRetry={() => router.push("/onboarding/plan")}
+          onRetry={() => router.push("/onboarding/icp")}
         />
       ) : null}
 
@@ -198,7 +198,7 @@ export function DiscoveryStep({
             <div className="flex items-center gap-2 rounded-2xl border border-leaf-200 bg-leaf-50 px-5 py-4 text-[13.5px] text-leaf-900">
               <Sparkles className="size-4 shrink-0 text-leaf-600" aria-hidden />
               <p>
-                A quick sample from your top searches — {review.opportunities.length}{" "}
+                A quick sample from your top searches - {review.opportunities.length}{" "}
                 qualified {review.opportunities.length === 1 ? "lead" : "leads"} with
                 their best contact. Launch the agent to run the full discovery and start outreach.
               </p>
@@ -264,7 +264,7 @@ export function DiscoveryStep({
               <p className="border-b border-ink/8 px-5 py-4 text-[13px] font-medium text-ink">
                 Your top {review.opportunities.length} leads{" "}
                 <span className="font-normal text-mist">
-                  — reject anything that isn&rsquo;t a fit
+                  - reject anything that isn&rsquo;t a fit
                 </span>
               </p>
               <LeadList
@@ -432,7 +432,7 @@ function LeadList({
 
                 {/* OUTREACH STEP */}
                 <td className="px-4 py-3">
-                  <span className="text-[12px] text-ink-soft">—</span>
+                  <span className="text-[12px] text-ink-soft">-</span>
                 </td>
 
                 {/* SOURCE */}

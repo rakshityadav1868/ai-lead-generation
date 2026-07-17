@@ -89,14 +89,14 @@ func main() {
 		provider = llm.NewGeminiProvider("", *modelFlag)
 	case "deepseek":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
-			modelName = "deepseek/deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-v4-flash" {
+			modelName = "deepseek/deepseek-v4-flash"
 		}
 		provider = llm.NewOpenRouterProvider("", modelName)
 	case "openrouter":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
-			modelName = "deepseek/deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-v4-flash" {
+			modelName = "deepseek/deepseek-v4-flash"
 		}
 		provider = llm.NewOpenRouterProvider("", modelName)
 	case "mock":
@@ -158,7 +158,7 @@ func main() {
 	if err != nil {
 		logger.Error("failed to persist business profile to database", "error", err)
 	} else if !attempted {
-		logger.Warn("DATABASE_URL not set — business profile saved to JSON only")
+		logger.Warn("DATABASE_URL not set - business profile saved to JSON only")
 	}
 
 	printProfileSummary(profile, session.Stats.PagesVisited, analyzeDuration)
@@ -218,7 +218,7 @@ func printList(label string, values []string) {
 
 func orDash(s string) string {
 	if s == "" {
-		return "—"
+		return "-"
 	}
 	return s
 }

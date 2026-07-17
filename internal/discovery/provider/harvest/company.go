@@ -10,7 +10,7 @@ import (
 
 // backfillCompanies scrapes each unique company LinkedIn URL found on the people
 // set and returns canonical Company records carrying website / industry /
-// description — the firmographics profile-search omits. It also stamps
+// description - the firmographics profile-search omits. It also stamps
 // CompanyDomain onto every person in place so people and companies later merge on
 // a real registrable domain. Best-effort: any failure returns nil and leaves the
 // people untouched, so we always still surface the people themselves.
@@ -43,7 +43,7 @@ func (p *Provider) backfillCompanies(ctx context.Context, people []provider.Pers
 
 	items, err := p.runActor(ctx, p.companyActor, map[string]any{"companies": urls})
 	if err != nil {
-		return nil // best-effort — people still surface without firmographics
+		return nil // best-effort - people still surface without firmographics
 	}
 
 	// Index scraped details by normalized company LinkedIn URL.

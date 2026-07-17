@@ -8,7 +8,7 @@ import (
 )
 
 // Generate produces a CrawlManifest from a completed set of crawl results.
-// All calculations are deterministic — counting, sorting, and flag setting only.
+// All calculations are deterministic - counting, sorting, and flag setting only.
 // No AI reasoning is performed.
 func Generate(
 	sessionID string,

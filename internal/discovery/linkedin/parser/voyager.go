@@ -11,14 +11,14 @@ import (
 // "bpr-guid" blobs) and, on newer pages, in GraphQL response envelopes. Each
 // blob contains an "included" array of typed records; the company record has a
 // $type ending in "organization.Company" (voyager) or
-// "organization.dash.Company" (newer). This is LinkedIn's own structured data —
-// far more reliable than scraping rendered HTML — so it is the primary source.
+// "organization.dash.Company" (newer). This is LinkedIn's own structured data -
+// far more reliable than scraping rendered HTML - so it is the primary source.
 // HTML/meta regex is only a fallback.
 
 var codeBlockPattern = regexp.MustCompile(`(?s)<code[^>]*>(.*?)</code>`)
 
 // voyagerCompany is the normalized company record extracted from LinkedIn's
-// embedded JSON. Absent fields stay empty — values are never inferred.
+// embedded JSON. Absent fields stay empty - values are never inferred.
 type voyagerCompany struct {
 	Name            string
 	UniversalName   string // canonical slug, e.g. "clerk"
@@ -121,7 +121,7 @@ func isCompanyType(t string) bool {
 }
 
 // toVoyagerCompany maps a decoded included record into a voyagerCompany. It
-// requires a name and an organization identifier — a record missing both is
+// requires a name and an organization identifier - a record missing both is
 // not a usable company record.
 func toVoyagerCompany(inc included) (voyagerCompany, bool) {
 	name := strings.TrimSpace(inc.Name)

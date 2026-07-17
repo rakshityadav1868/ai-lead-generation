@@ -33,7 +33,7 @@ func SetSignalRepository(repo signalstore.Repository) {
 }
 
 
-// The provider layer is the entire discovery path — every source is an API
+// The provider layer is the entire discovery path - every source is an API
 // provider (no LinkedIn browser crawler). Which SOURCES participate is decided by
 // which credentials are present; a provider with no key is simply never
 // registered.
@@ -41,7 +41,7 @@ func SetSignalRepository(repo signalstore.Repository) {
 // BuildRegistryFromEnv wires whichever providers have credentials configured, in
 // priority order: Apollo (breadth), Coresignal (funding/job-change + enrichment),
 // then the Apify family (HarvestAPI people/email, hiring, post engagement). Order
-// is priority — registration order is preserved by the registry.
+// is priority - registration order is preserved by the registry.
 func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 	reg := provider.NewRegistry()
 
@@ -54,7 +54,7 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 		reg.Register(wrap(apollo.New(key)))
 	}
 
-	// Coresignal — kept ONLY for the job-change signal (its priciest capability,
+	// Coresignal - kept ONLY for the job-change signal (its priciest capability,
 	// funding + enrichment, has been dropped in favor of the free `news` provider
 	// and the `emailfinder` waterfall below) while a cheaper job-change source is
 	// built. Registers only when its key is present.
@@ -65,7 +65,7 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 		)))
 	}
 
-	// emailfinder — cheap per-lookup waterfall (Findymail → Prospeo →
+	// emailfinder - cheap per-lookup waterfall (Findymail → Prospeo →
 	// Anymailfinder) replacing Coresignal's collect-credit enrichment. Registers
 	// only the finders whose key is present; if none are set, no-ops.
 	reg.Register(wrap(emailfinder.New(
@@ -101,7 +101,7 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 	}
 
 	// Keyless HTTP providers (company website, news, GitHub). They cost nothing
-	// to register — their capability slots are live now; only their Fetch bodies
+	// to register - their capability slots are live now; only their Fetch bodies
 	// are still stubs. Disable individually with PROVIDER_DISABLE_<NAME>=true.
 	if !disabled("WEBSITE") {
 		reg.Register(wrap(website.New()))
@@ -113,7 +113,7 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 		reg.Register(wrap(github.New()))
 	}
 
-	// Voyager Signal Store reader — DB read of icp_match rows, never live LinkedIn
+	// Voyager Signal Store reader - DB read of icp_match rows, never live LinkedIn
 	// in Fetch. Registered when a repository was injected (or an in-process
 	// memory store for tests). Disable with PROVIDER_DISABLE_VOYAGER=true.
 	if !disabled("VOYAGER") && signalRepo != nil {

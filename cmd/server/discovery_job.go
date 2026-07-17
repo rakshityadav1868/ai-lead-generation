@@ -31,17 +31,16 @@ type discoveryRequest struct {
 	UserID       string `json:"user_id"`
 	CampaignID   string `json:"campaign_id"`
 	MaxCompanies int    `json:"max_companies"`
-	// Preview runs a fast, limited pass — only the first MaxQueries search
-	// queries and MaxCompanies companies — so the UI can show a few real,
+	// Preview runs a fast, limited pass - only the first MaxQueries search
+	// queries and MaxCompanies companies - so the UI can show a few real,
 	// fully-enriched-and-qualified leads before committing to the full run.
 	Preview    bool `json:"preview"`
 	MaxQueries int  `json:"max_queries"`
 }
 
-// handleDiscoveryRun executes the full streaming discovery pipeline for the
-// campaign's saved LeadSearchPlan: crawl planner queries, enrich companies,
-// discover decision makers, qualify each lead with AI — persisting everything
-// into companies / people / qualifications as it completes.
+// handleDiscoveryRun used to run the full crawl/Voyager pipeline. Product
+// discovery is Clay-only now - redirect to the mixed Clay batch so callers of
+// POST /v1/discovery/run never spin crawlers or Watcher reads.
 func (s *server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 	ForceLoadDotEnv(".env")
 	var req discoveryRequest
@@ -49,12 +48,13 @@ func (s *server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "campaign_id is required")
 		return
 	}
-	jobID, err := s.startDiscoveryJob(req)
+	// Preview still allowed as a light Clay pull via mixed batch.
+	jobID, err := s.startMixedDiscoveryJob(req.UserID, req.CampaignID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start job: %v", err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
+	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID, "mode": "clay_only"})
 }
 
 // startDiscoveryJob creates and launches a discovery job (preview or full) for a
@@ -91,13 +91,13 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 
 	plan, err := s.store.GetLatestLeadSearchPlan(ctx, req.CampaignID)
 	if err != nil {
-		return nil, fmt.Errorf("no lead search plan found — complete the planner step first: %w", err)
+		return nil, fmt.Errorf("no lead search plan found - complete the planner step first: %w", err)
 	}
 
 	// Load the campaign's intent-signal seeds and attach them to the plan so the
 	// provider layer's ICP carries them: competitor LinkedIn pages (competitor
 	// engagement signal) and pain-point keywords (public pain-post signal). Both
-	// are optional — absent seeds simply skip those signals.
+	// are optional - absent seeds simply skip those signals.
 	if competitorURLs, painKeywords, err := s.store.GetSignalInputs(ctx, req.CampaignID); err != nil {
 		s.logger.Warn("could not load signal inputs; skipping post signals", "campaign", req.CampaignID, "error", err)
 	} else {
@@ -127,7 +127,7 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 
 	// ── Engines ──────────────────────────────────────────────────────────────
 	// Discovery is now sourced entirely from API providers (Coresignal, Apify
-	// HarvestAPI/hiring/posts, website/news/GitHub) — no LinkedIn browser crawler,
+	// HarvestAPI/hiring/posts, website/news/GitHub) - no LinkedIn browser crawler,
 	// so there is no Chrome profile, account pool, or crawler config to set up here.
 	// The local LinkedIn account is used only for outreach (invites), not discovery.
 
@@ -186,7 +186,7 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 	// so it never sustains enough LLM calls to get 429'd). The full run stays SERIAL
 	// (1 worker): with 100+ companies, 3 concurrent workers sustain enough calls to
 	// trip the LLM provider's per-minute rate limit (429), which made qualification
-	// and people discovery fail — i.e. leads stopped processing. Serial is slower but
+	// and people discovery fail - i.e. leads stopped processing. Serial is slower but
 	// reliable; the slowness is bounded instead by fullRunCompanyCap below.
 	pipelineWorkers := 1
 	if req.Preview {
@@ -194,7 +194,7 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		pipelineWorkers = 3
 	}
 
-	// Shared output graph — held here (not just returned at the end) so each wave
+	// Shared output graph - held here (not just returned at the end) so each wave
 	// of ~10 leads can be persisted (graph + people + qualifications) as it
 	// completes, instead of everything landing only after the whole run finishes.
 	outputGraph := graph.NewKnowledgeGraph(profile.WebsiteURL)
@@ -280,7 +280,7 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 		defer close(batchCh)
 		defer close(errCh)
 
-		// The Discovery Engine (orchestrator) has already run every provider —
+		// The Discovery Engine (orchestrator) has already run every provider -
 		// merging + deduplicating companies and attaching ICP-matched people. On
 		// non-serverless hosts the browser crawler participated as just another
 		// provider inside that same merge. Emit the single resulting batch.
@@ -435,7 +435,7 @@ func (s *server) runDiscovery(ctx context.Context, jobID string, req discoveryRe
 					Subject string `json:"subject"`
 					Body    string `json:"body"`
 				}
-				system := "You write concise, personalized B2B cold emails. Respond with a single JSON object only — no prose, no markdown."
+				system := "You write concise, personalized B2B cold emails. Respond with a single JSON object only - no prose, no markdown."
 				user := fmt.Sprintf(`Write the first cold email for this qualified lead.
 
 OUR BUSINESS:
@@ -444,7 +444,7 @@ OUR BUSINESS:
 LEAD:
 Company: %s (%s)
 About: %s
-Contact: %s — %s
+Contact: %s - %s
 Why qualified: %s
 Outreach angle: %s
 
@@ -493,14 +493,14 @@ func businessDescription(p *business.BusinessProfile) string {
 	}
 	desc := strings.TrimSpace(strings.Join(parts, " "))
 	if desc == "" {
-		desc = p.Name + " — " + p.Tagline
+		desc = p.Name + " - " + p.Tagline
 	}
 	return desc
 }
 
 // persistLeadBatch writes one wave of qualified leads: the discovery graph
-// (companies) first — so qualifications attach to the enriched company row, not
-// a bare stub — then each lead's people and qualification. Called repeatedly
+// (companies) first - so qualifications attach to the enriched company row, not
+// a bare stub - then each lead's people and qualification. Called repeatedly
 // during a run so leads surface in the UI in waves. Every write is an idempotent
 // upsert, so re-running it over overlapping leads is safe.
 func (s *server) persistLeadBatch(ctx context.Context, campaignID string, g *graph.KnowledgeGraph, leads []pipeline.QualifiedLead) {

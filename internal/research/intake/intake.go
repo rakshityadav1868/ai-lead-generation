@@ -19,7 +19,7 @@ import (
 )
 
 // AdmissionDecision records the full outcome of the intake gate for one
-// candidate. Every candidate — admitted or rejected — receives one.
+// candidate. Every candidate - admitted or rejected - receives one.
 type AdmissionDecision struct {
 	CandidateID   string   `json:"candidate_id"`
 	CandidateName string   `json:"candidate_name"`
@@ -143,7 +143,7 @@ func Admit(dossiers []research.CompanyDossier, admitDecisions []string) []resear
 }
 
 // AdmitWithReasons filters dossiers by the discovery qualification decision
-// and returns a full AdmissionDecision for every candidate — admitted or not.
+// and returns a full AdmissionDecision for every candidate - admitted or not.
 // The gate logic is identical to the old Admit; only the observability is new.
 func AdmitWithReasons(dossiers []research.CompanyDossier, admitDecisions []string) ([]research.CompanyDossier, []AdmissionDecision) {
 	allowed := make(map[string]bool, len(admitDecisions))
@@ -190,7 +190,7 @@ func explainAdmission(d research.CompanyDossier, allowed map[string]bool) Admiss
 	}
 	dec.Missing = missing
 
-	// ── Decision check (the actual gate — unchanged) ─────────────────────────
+	// ── Decision check (the actual gate - unchanged) ─────────────────────────
 	decision := strings.ToUpper(strings.TrimSpace(d.DiscoveryDecision))
 
 	if decision == "" {
@@ -208,7 +208,7 @@ func explainAdmission(d research.CompanyDossier, allowed map[string]bool) Admiss
 		return dec
 	}
 
-	// Rejected — explain why the decision fails the gate.
+	// Rejected - explain why the decision fails the gate.
 	dec.Admitted = false
 	switch decision {
 	case "REJECT":

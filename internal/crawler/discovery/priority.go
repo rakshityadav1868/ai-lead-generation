@@ -11,7 +11,7 @@ import (
 // This heuristic runs before the page is fetched, so it enables priority-based
 // URL ordering without requiring any HTTP requests.
 //
-// The classification is intentionally coarse — the parser package performs a
+// The classification is intentionally coarse - the parser package performs a
 // more accurate classification after the full HTML has been parsed.
 func classifyPathType(path string) types.PageType {
 	p := strings.ToLower(path)

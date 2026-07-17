@@ -4,34 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/browser"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/invite"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/session"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/linkedin"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/outbound"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
 type inviteRequest struct {
 	UserID     string `json:"user_id"`
 	CampaignID string `json:"campaign_id"`
-}
-
-// inviteInterval is the mandatory pause between two invitations. LinkedIn bans
-// accounts that fire connection requests in rapid bursts, so sends are spaced.
-// Overridable via LINKEDIN_INVITE_INTERVAL_SECONDS for testing.
-func inviteInterval() time.Duration {
-	if v := strings.TrimSpace(os.Getenv("LINKEDIN_INVITE_INTERVAL_SECONDS")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			return time.Duration(n) * time.Second
-		}
-	}
-	return 30 * time.Second
 }
 
 // handleLinkedInInviteRun sends LinkedIn connection invitations to the campaign's
@@ -79,9 +68,17 @@ func (s *server) runLinkedInInvites(ctx context.Context, jobID, userID, campaign
 	summary := map[string]any{
 		"limit": limit, "used_before": used, "sent": 0, "failed": 0, "skipped": 0,
 	}
+	// The rolling 11-per-24h ceiling binds every send path, including this
+	// manual one - the weekly cap alone would allow a 150-invite burst.
+	if meter, merr := s.store.GetOutboundMeter(ctx, campaignID); merr == nil {
+		if daily := outbound.InviteRolling24hCap - meter.InvitesUsed24h; daily < remaining {
+			remaining = daily
+		}
+		summary["used_24h"] = meter.InvitesUsed24h
+	}
 	if remaining <= 0 {
-		s.stage(jobID, "send", "Weekly invitation limit reached — nothing to send.", 100)
-		summary["message"] = "weekly limit reached"
+		s.stage(jobID, "send", "Invitation limit reached (11/24h or weekly cap) - nothing to send.", 100)
+		summary["message"] = "invite limit reached"
 		return summary, nil
 	}
 
@@ -97,21 +94,15 @@ func (s *server) runLinkedInInvites(ctx context.Context, jobID, userID, campaign
 		contacts = contacts[:remaining]
 	}
 
-	sender := invite.NewSender(s.logger)
-
-	// In mock mode we skip the real browser entirely — the sender never touches it.
-	var b browser.Browser
-	if !strings.EqualFold(os.Getenv("MOCK_LINKEDIN"), "true") {
-		s.stage(jobID, "session", "Opening LinkedIn session (user cookie)…", 12)
-		// Outreach always uses the end-user / onboarding cookie — never BACKUP heavy pool.
-		b, err = s.openInviteSession(ctx, userID, campaignID)
-		if err != nil {
-			return nil, fmt.Errorf("open linkedin session: %w", err)
-		}
-		defer b.Close()
+	s.stage(jobID, "session", "Opening LinkedIn outbound (Unipile or browser)…", 12)
+	prov, acct, err := s.outboundProvider(ctx, userID, campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("open linkedin outbound: %w", err)
 	}
+	defer func() { _ = prov.Close() }()
+	summary["provider"] = prov.Name()
 
-	interval := inviteInterval()
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	sent, failed, skipped := 0, 0, 0
 	for i, c := range contacts {
 		if ctx.Err() != nil {
@@ -121,12 +112,12 @@ func (s *server) runLinkedInInvites(ctx context.Context, jobID, userID, campaign
 			fmt.Sprintf("Inviting %s… (%d of %d, %d sent this week)", contactLabel(c), i+1, len(contacts), used+sent),
 			min(15+(80*(i+1))/len(contacts), 98))
 
-		outcome, sendErr := sender.SendInvite(ctx, b, c.LinkedInURL)
+		outcome, sendErr := prov.SendInvite(ctx, acct, c.LinkedInURL, "", c.PersonID)
 		switch outcome {
-		case invite.Sent:
+		case linkedin.InviteSent:
 			sent++
 			_ = s.store.RecordInvite(ctx, campaignID, userID, c.PersonID, c.LinkedInURL, "sent", "")
-		case invite.AlreadyConnected:
+		case linkedin.InviteAlreadyConnected:
 			skipped++
 			_ = s.store.RecordInvite(ctx, campaignID, userID, c.PersonID, c.LinkedInURL, "skipped", "already connected or pending")
 		default:
@@ -139,11 +130,14 @@ func (s *server) runLinkedInInvites(ctx context.Context, jobID, userID, campaign
 			s.logger.Warn("invite send failed", "person", c.PersonID, "url", c.LinkedInURL, "outcome", outcome, "error", sendErr)
 		}
 
-		// Pace sends to stay under LinkedIn's burst thresholds — but not after the
-		// last one, and abort the wait promptly if the job is cancelled.
-		if i < len(contacts)-1 && outcome == invite.Sent {
+		// Human-like gap (75-240s + occasional micro-break) - not a fixed 30s burst.
+		if i < len(contacts)-1 && outcome == linkedin.InviteSent {
+			wait := outbound.HumanInviteGap(rng)
+			if br := outbound.HumanBreakAfter(sent, rng); br > 0 {
+				wait += br
+			}
 			select {
-			case <-time.After(interval):
+			case <-time.After(wait):
 			case <-ctx.Done():
 			}
 		}
@@ -152,12 +146,12 @@ func (s *server) runLinkedInInvites(ctx context.Context, jobID, userID, campaign
 	summary["sent"] = sent
 	summary["failed"] = failed
 	summary["skipped"] = skipped
-	s.stage(jobID, "send", fmt.Sprintf("Done — %d invitations sent, %d skipped, %d failed.", sent, skipped, failed), 100)
+	s.stage(jobID, "send", fmt.Sprintf("Done - %d invitations sent, %d skipped, %d failed.", sent, skipped, failed), 100)
 	return summary, nil
 }
 
 // openInviteSession launches a browser with exactly ONE user onboarding li_at.
-// Heavy discovery uses BACKUP_1..3 — invites must be the real end-user account only.
+// Heavy discovery uses BACKUP_1..3 - invites must be the real end-user account only.
 func (s *server) openInviteSession(ctx context.Context, userID, campaignID string) (browser.Browser, error) {
 	token := ""
 	// 1) This user's single onboarding cookie (preferred).
@@ -178,7 +172,7 @@ func (s *server) openInviteSession(ctx context.Context, userID, campaignID strin
 			token = t
 		}
 	}
-	// 4) Explicit user env only — never BACKUP/SYSTEM.
+	// 4) Explicit user env only - never BACKUP/SYSTEM.
 	if token == "" {
 		token = strings.TrimSpace(os.Getenv("LINKEDIN_USER_LI_AT"))
 	}
@@ -186,7 +180,7 @@ func (s *server) openInviteSession(ctx context.Context, userID, campaignID strin
 		token = strings.TrimSpace(os.Getenv("LINKEDIN_LI_AT"))
 	}
 	if token == "" {
-		return nil, fmt.Errorf("no user LinkedIn cookie for outreach — connect one account in onboarding (or set LINKEDIN_USER_LI_AT); backups are for discovery only")
+		return nil, fmt.Errorf("no user LinkedIn cookie for outreach - connect one account in onboarding (or set LINKEDIN_USER_LI_AT); backups are for discovery only")
 	}
 
 	chromeProfile := s.chromeProfile
@@ -209,7 +203,7 @@ func (s *server) openInviteSession(ctx context.Context, userID, campaignID strin
 }
 
 // launchBrowser starts the LinkedIn browser used for outreach (connection
-// invites). It is the ONLY remaining browser entry point — discovery no longer
+// invites). It is the ONLY remaining browser entry point - discovery no longer
 // uses a browser at all. The engine (chromedp default, Firefox opt-in) and the
 // li_at cookie come from server config / env, exactly as before.
 func (s *server) launchBrowser(chromeProfile string) (browser.Browser, error) {

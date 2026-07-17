@@ -2,7 +2,7 @@
 // browser + li_at session mechanism the discovery crawler already uses. It drives
 // a logged-in profile page: click "Connect", then "Send without a note".
 //
-// Sending is deliberately conservative — one profile at a time, defensive DOM
+// Sending is deliberately conservative - one profile at a time, defensive DOM
 // probing via Evaluate (robust against LinkedIn's frequent markup changes), and
 // a screenshot captured on failure for debugging. Callers own the pacing (a 30s
 // gap between sends) and the weekly cap; this package sends exactly one invite
@@ -25,13 +25,13 @@ import (
 type Outcome string
 
 const (
-	// Sent — the invitation was submitted this call.
+	// Sent - the invitation was submitted this call.
 	Sent Outcome = "sent"
-	// AlreadyConnected — already connected or a request is pending; nothing to do.
+	// AlreadyConnected - already connected or a request is pending; nothing to do.
 	AlreadyConnected Outcome = "already"
-	// NoButton — no Connect control was found (out of network, or LinkedIn hid it).
+	// NoButton - no Connect control was found (out of network, or LinkedIn hid it).
 	NoButton Outcome = "no_button"
-	// Failed — an error occurred mid-flow.
+	// Failed - an error occurred mid-flow.
 	Failed Outcome = "failed"
 )
 
@@ -72,7 +72,7 @@ func (s *Sender) SendInvite(ctx context.Context, b browser.Browser, profileURL s
 	// Let the profile top-card render.
 	time.Sleep(3 * time.Second)
 
-	// Step 1 — find and click Connect. Connect sometimes lives behind the "More"
+	// Step 1 - find and click Connect. Connect sometimes lives behind the "More"
 	// dropdown, so probe the top-card first, then fall back to opening More.
 	var clicked string
 	if err := b.Evaluate(connectClickJS, &clicked); err != nil {
@@ -96,7 +96,7 @@ func (s *Sender) SendInvite(ctx context.Context, b browser.Browser, profileURL s
 	// The confirm dialog animates in.
 	time.Sleep(2 * time.Second)
 
-	// Step 2 — submit "Send without a note" (falls back to "Send"/"Send now").
+	// Step 2 - submit "Send without a note" (falls back to "Send"/"Send now").
 	var sent string
 	if err := b.Evaluate(sendWithoutNoteJS, &sent); err != nil {
 		s.snapshotOnFailure(b, profileURL, "send_probe")

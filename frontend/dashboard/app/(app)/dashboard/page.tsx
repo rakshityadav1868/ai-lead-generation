@@ -9,7 +9,6 @@ import {
 } from "@/lib/api/dashboard";
 import { AgentCard } from "@/components/AgentCard";
 import { ActivityFeed } from "@/components/ActivityFeed";
-import { ResumeDiscoveryTrigger } from "@/components/ResumeDiscoveryTrigger";
 import {
   Avatar,
   Card,
@@ -44,12 +43,6 @@ export default async function DashboardPage({
 
   return (
     <div className="space-y-8">
-      {/* The floating live discovery widget is mounted app-wide from (app)/layout.tsx
-          so it persists across route changes until the discovery job completes. */}
-
-      {/* Auto-resume trigger — fires when user signs back in after mid-discovery sign-out */}
-      {isResume && <ResumeDiscoveryTrigger />}
-
       {/* Welcome-back banner shown on resume */}
       {isResume && (
         <div
@@ -62,11 +55,11 @@ export default async function DashboardPage({
           <Sparkles className="mt-0.5 size-5 shrink-0 text-green-600" />
           <div>
             <p className="text-[14px] font-semibold text-green-900">
-              Welcome back — picking up where you left off
+              Welcome back - picking up where you left off
             </p>
             <p className="mt-0.5 text-[13px] text-green-700">
               Your leads from the preview are below. Scout is running the
-              remaining search queries in the background — new contacts will
+              remaining search queries in the background - new contacts will
               appear as they're found.
             </p>
           </div>
@@ -165,7 +158,7 @@ export default async function DashboardPage({
           </section>
         </div>
 
-        {/* Right column — live activity */}
+        {/* Right column - live activity */}
         <section aria-labelledby="activity-feed" className="min-w-0 lg:pt-0">
           <Card className="p-5">
             <div className="mb-5 flex items-center justify-between">

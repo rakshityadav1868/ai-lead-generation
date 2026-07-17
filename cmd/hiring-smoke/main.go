@@ -1,7 +1,7 @@
 // Command hiring-smoke verifies the LinkedIn-Jobs (hiring intent) provider
 // against live Apify credentials: it dumps the RAW dataset fields the actor
 // returns (so we can confirm the field names the mapper reads) and the mapped
-// Company output. Temporary diagnostic — safe to delete.
+// Company output. Temporary diagnostic - safe to delete.
 package main
 
 import (
@@ -101,7 +101,7 @@ func main() {
 
 func dash(s string) string {
 	if s == "" {
-		return "—"
+		return "-"
 	}
 	return s
 }

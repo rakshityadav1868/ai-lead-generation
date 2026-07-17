@@ -119,7 +119,7 @@ func persistCampaign(cfg *campaign.CampaignConfig) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%swarning: failed to persist campaign to database: %v%s\n", colorYellow, err, colorReset)
 	} else if !attempted {
-		fmt.Printf("%sDATABASE_URL not set — campaign saved to JSON only%s\n", colorDim, colorReset)
+		fmt.Printf("%sDATABASE_URL not set - campaign saved to JSON only%s\n", colorDim, colorReset)
 	}
 }
 
@@ -143,7 +143,7 @@ func loadBusinessProfile(path string) (*business.BusinessProfile, error) {
 }
 
 func askGoal(reader *bufio.Reader) campaign.Goal {
-	fmt.Printf("%s[Question 1/6] — Goal%s\n", colorBold, colorReset)
+	fmt.Printf("%s[Question 1/6] - Goal%s\n", colorBold, colorReset)
 	fmt.Printf("What are you trying to achieve?\n\n")
 
 	options := []campaign.Goal{
@@ -191,7 +191,7 @@ func askGoal(reader *bufio.Reader) campaign.Goal {
 }
 
 func askIdealCustomer(reader *bufio.Reader, profile *business.BusinessProfile) (campaign.IdealCustomer, campaign.SearchFilters) {
-	fmt.Printf("%s[Question 2/6] — Ideal Customer & Search Filters%s\n", colorBold, colorReset)
+	fmt.Printf("%s[Question 2/6] - Ideal Customer & Search Filters%s\n", colorBold, colorReset)
 	fmt.Printf("Who is your ideal customer?\n\n")
 
 	var ic campaign.IdealCustomer
@@ -292,7 +292,7 @@ func askIdealCustomer(reader *bufio.Reader, profile *business.BusinessProfile) (
 }
 
 func askDecisionMakers(reader *bufio.Reader, profile *business.BusinessProfile) []string {
-	fmt.Printf("%s[Question 3/6] — Decision Makers%s\n", colorBold, colorReset)
+	fmt.Printf("%s[Question 3/6] - Decision Makers%s\n", colorBold, colorReset)
 	fmt.Printf("Who should we contact?\n\n")
 
 	if profile != nil && len(profile.BuyerPersonas) > 0 {
@@ -361,7 +361,7 @@ func askDecisionMakers(reader *bufio.Reader, profile *business.BusinessProfile) 
 }
 
 func askBuyingSignals(reader *bufio.Reader) []campaign.BuyingSignal {
-	fmt.Printf("%s[Question 4/6] — Buying Signals%s\n", colorBold, colorReset)
+	fmt.Printf("%s[Question 4/6] - Buying Signals%s\n", colorBold, colorReset)
 	fmt.Printf("What signals should we prioritize?\n\n")
 	fmt.Printf("  %sAutomatically pre-selected:%s\n", colorGreen, colorReset)
 	fmt.Printf("    [✓] Recently raised funding\n")
@@ -414,7 +414,7 @@ func askBuyingSignals(reader *bufio.Reader) []campaign.BuyingSignal {
 }
 
 func askExclusions(reader *bufio.Reader) campaign.Exclusions {
-	fmt.Printf("%s[Question 5/6] — Exclusions%s\n", colorBold, colorReset)
+	fmt.Printf("%s[Question 5/6] - Exclusions%s\n", colorBold, colorReset)
 	fmt.Printf("What should we exclude? (Press Enter to skip any category)\n\n")
 
 	var ex campaign.Exclusions
@@ -467,7 +467,7 @@ func askExclusions(reader *bufio.Reader) campaign.Exclusions {
 }
 
 func askCommunicationReferencesAndInstructions(reader *bufio.Reader) (campaign.CommunicationStyle, []string, string) {
-	fmt.Printf("%s[Question 6/6] — Communication Style & Additional Strategy%s\n", colorBold, colorReset)
+	fmt.Printf("%s[Question 6/6] - Communication Style & Additional Strategy%s\n", colorBold, colorReset)
 	fmt.Printf("How should your outreach feel?\n\n")
 
 	styles := []campaign.CommunicationStyle{
@@ -606,7 +606,7 @@ func printSummary(cfg *campaign.CampaignConfig, outputPath string) {
 
 func orDash(s string) string {
 	if s == "" {
-		return "—"
+		return "-"
 	}
 	return s
 }

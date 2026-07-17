@@ -5,7 +5,7 @@ import { Stepper } from "@/components/onboarding/Stepper";
 import { getOnboardingContext, setOnboardingStep, stepIndex } from "@/lib/onboarding/state";
 import { signOut } from "@/lib/auth/actions";
 
-// Onboarding shell — a calm, focused wizard frame in the Scout visual
+// Onboarding shell - a calm, focused wizard frame in the Scout visual
 // language: cream field, soft leaf wash, single centered column.
 export default async function OnboardingLayout({
   children,
@@ -16,7 +16,7 @@ export default async function OnboardingLayout({
 
   return (
     <div className="relative min-h-dvh bg-cream">
-      {/* Background wash — matches the landing/login art direction. */}
+      {/* Background wash - matches the landing/login art direction. */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 h-[420px]"
@@ -69,7 +69,7 @@ export default async function OnboardingLayout({
         <main className="flex-1 py-8">{children}</main>
 
         <footer className="pt-6 text-[12px] text-mist">
-          Setting up your autonomous sales agent — every step is saved as you
+          Setting up your autonomous sales agent - every step is saved as you
           go.
         </footer>
       </div>

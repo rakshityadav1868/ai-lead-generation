@@ -41,10 +41,10 @@ func TestClassifyURL(t *testing.T) {
 			wantKind: types.PageKindSchool,
 		},
 		// -----------------------------------------------------------------------
-		// Company TABS — must NOT be classified as PageKindCompany
+		// Company TABS - must NOT be classified as PageKindCompany
 		// -----------------------------------------------------------------------
 		{
-			name:     "company posts tab — critical: must be Post not Company",
+			name:     "company posts tab - critical: must be Post not Company",
 			url:      "https://www.linkedin.com/company/profit-cash-growth-podcast/posts",
 			wantKind: types.PageKindPost,
 		},

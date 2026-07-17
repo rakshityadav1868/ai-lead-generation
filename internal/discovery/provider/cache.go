@@ -125,7 +125,7 @@ func (d *DiskCache) Get(key string) (FetchResult, bool) {
 		return FetchResult{}, false
 	}
 	if time.Since(e.StoredAt) > d.TTL {
-		_ = os.Remove(d.path(key)) // expired — evict
+		_ = os.Remove(d.path(key)) // expired - evict
 		return FetchResult{}, false
 	}
 	return e.Value, true

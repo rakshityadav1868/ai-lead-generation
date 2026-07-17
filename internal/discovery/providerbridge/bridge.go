@@ -5,7 +5,7 @@
 // This is the single seam where "where the data came from" is translated into
 // "the shape the rest of the product speaks". It imports both the provider layer
 // and the internal engines; nothing in discovery/ imports it, so there is no
-// cycle. Swapping or adding providers never touches this file — it only ever
+// cycle. Swapping or adding providers never touches this file - it only ever
 // sees the canonical model.
 package providerbridge
 
@@ -59,7 +59,7 @@ func companyID(c provider.Company) string {
 }
 
 // Batch converts the deduplicated canonical companies into a single
-// DiscoveryBatch. The whole pipeline downstream is unchanged — it cannot tell
+// DiscoveryBatch. The whole pipeline downstream is unchanged - it cannot tell
 // the batch came from Apollo/HarvestAPI rather than the browser crawler.
 func (b *Bridge) Batch(plannerQuery string) discovery.DiscoveryBatch {
 	cands := make([]discovery.DiscoveryCandidate, 0, len(b.companies))

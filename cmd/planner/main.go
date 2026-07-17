@@ -1,5 +1,5 @@
 // Command planner runs the AI Planner: it reads a BusinessProfile and a
-// CampaignConfig and emits a LeadSearchPlan — the single, structured input for
+// CampaignConfig and emits a LeadSearchPlan - the single, structured input for
 // the Discovery engine. The planner never searches, enriches, or scores leads.
 package main
 
@@ -67,8 +67,8 @@ func main() {
 		provider = llm.NewGeminiProvider("", *modelFlag)
 	case "deepseek", "openrouter":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
-			modelName = "deepseek/deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-v4-flash" {
+			modelName = "deepseek/deepseek-v4-flash"
 		}
 		provider = llm.NewOpenRouterProvider("", modelName)
 	default:
@@ -138,7 +138,7 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%swarning: failed to persist plan to database: %v%s\n", colorYellow, err, colorReset)
 	} else if !attempted {
-		fmt.Printf("%sDATABASE_URL not set — plan saved to JSON only%s\n", colorDim, colorReset)
+		fmt.Printf("%sDATABASE_URL not set - plan saved to JSON only%s\n", colorDim, colorReset)
 	}
 
 	printSummary(plan, metrics, *outputPath)
@@ -159,7 +159,7 @@ func loadProfile(path string) (*business.BusinessProfile, error) {
 func printSummary(plan *planner.LeadSearchPlan, m *planner.Metrics, outputPath string) {
 	div := "──────────────────────────────────────────────────────"
 	fmt.Printf("\n%s%s%s\n", colorBold+colorCyan, div, colorReset)
-	fmt.Printf("%s  AI Planner — Lead Search Plan%s\n", colorBold+colorCyan, colorReset)
+	fmt.Printf("%s  AI Planner - Lead Search Plan%s\n", colorBold+colorCyan, colorReset)
 	fmt.Printf("%s%s%s\n\n", colorBold+colorCyan, div, colorReset)
 
 	fmt.Printf("  Business:     %s\n", plan.BusinessName)
@@ -250,7 +250,7 @@ func roleTitles(roles []planner.Role) string {
 
 func orDash(s string) string {
 	if s == "" {
-		return "—"
+		return "-"
 	}
 	return s
 }

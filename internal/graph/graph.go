@@ -253,7 +253,7 @@ func (g *KnowledgeGraph) Validate() []ValidationError {
 		if cn.Confidence < 50 {
 			errs = append(errs, ValidationError{
 				Severity: "warning",
-				Message:  fmt.Sprintf("company node has low confidence (%d) — identity extraction may have failed", cn.Confidence),
+				Message:  fmt.Sprintf("company node has low confidence (%d) - identity extraction may have failed", cn.Confidence),
 				NodeID:   cn.ID,
 			})
 		}

@@ -1,4 +1,4 @@
--- 006_linkedin_invites.sql — LinkedIn connection-invitation ledger + weekly cap.
+-- 006_linkedin_invites.sql - LinkedIn connection-invitation ledger + weekly cap.
 --
 -- Auto-sent invitations are throttled to protect the account from a ban. The
 -- linkedin_invites table is both the idempotency guard (never invite the same

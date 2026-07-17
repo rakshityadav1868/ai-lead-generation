@@ -25,7 +25,7 @@ func NewOpenRouterProvider(apiKey, model string) *OpenRouterProvider {
 		apiKey = os.Getenv("OPENROUTER_API_KEY")
 	}
 	if model == "" {
-		model = "deepseek/deepseek-chat" // Default model on OpenRouter
+		model = "deepseek/deepseek-v4-flash" // Default model on OpenRouter
 	}
 	return &OpenRouterProvider{
 		apiKey: apiKey,
@@ -167,7 +167,7 @@ func (o *OpenRouterProvider) Complete(ctx context.Context, req CompletionRequest
 			lastErr = fmt.Errorf("openrouter provider API returned non-OK status: %d body: %s", resp.StatusCode, string(body))
 		}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			continue // transient — retry
+			continue // transient - retry
 		}
 		return nil, lastErr // non-retryable (4xx other than 429)
 	}

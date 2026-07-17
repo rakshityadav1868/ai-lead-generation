@@ -6,4 +6,4 @@ alter table agents
   add column if not exists lead_search_started_at timestamptz;
 
 comment on column agents.lead_search_status is
-  'idle | searching — UI toast while voyager batch finds warm leads';
+  'idle | searching - UI toast while voyager batch finds warm leads';

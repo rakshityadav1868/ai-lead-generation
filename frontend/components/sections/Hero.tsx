@@ -109,7 +109,7 @@ export function Hero() {
         </motion.form>
       </motion.div>
 
-      {/* Dashboard mockup — grows to take over the viewport as it scrolls in */}
+      {/* Dashboard mockup - grows to take over the viewport as it scrolls in */}
       <motion.div
         ref={cardRef}
         className="mx-auto mt-16 w-full max-w-7xl px-4 sm:px-8"

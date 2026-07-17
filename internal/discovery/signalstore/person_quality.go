@@ -67,7 +67,7 @@ var nonPersonTitleAsName = []string{
 	"product",
 }
 
-// humanNameRe: 2–4 tokens, letters/hyphen/apostrophe only (allows "Mary-Jane O'Brien").
+// humanNameRe: 2-4 tokens, letters/hyphen/apostrophe only (allows "Mary-Jane O'Brien").
 var humanNameRe = regexp.MustCompile(`^[\p{L}][\p{L}'.-]{0,40}(?:\s+[\p{L}][\p{L}'.-]{0,40}){1,3}$`)
 
 // IsPlausiblePersonName rejects LinkedIn UI labels and non-human strings that
@@ -121,7 +121,7 @@ func IsPlausiblePersonName(name string) bool {
 			if p == "available" || p == "positions" || p == "expansion" || p == "rate" {
 				return false
 			}
-			// Prefer rejecting single-token unless very name-like — most real LinkedIn
+			// Prefer rejecting single-token unless very name-like - most real LinkedIn
 			// people have first+last. Drop single-token to cut false positives.
 			return false
 		}
@@ -191,7 +191,7 @@ func IsPlausiblePersonProfile(linkedinURL, publicID string) bool {
 // BlockedLeadVanities are known peer-company employees that must never promote
 // (title often omits employer brand). Keys are lowercase /in/ slug fragments.
 var BlockedLeadVanities = map[string]string{
-	"gtmabhisingh": "Factors.ai (peer product — not a buyer)",
+	"gtmabhisingh": "Factors.ai (peer product - not a buyer)",
 }
 
 // IsBlockedPeerLeadURL is true for hard-blocked competitor/peer employees.

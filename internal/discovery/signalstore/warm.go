@@ -9,21 +9,20 @@ import (
 func SignalLabel(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case KindCompetitorEngagement:
-		// Short Contacts label; proof link is the LinkedIn post (signals.url).
-		return "Just engaged with a LinkedIn post"
+		return "Competitor post reaction"
 	case KindPainPost:
-		// Buyer posted a problem in our space that we can solve (proof = post URL).
-		return "Pain post — problem we can solve"
+		// Not used in product mix (kept for legacy rows).
+		return "Pain post - problem we can solve"
 	case KindHiring:
-		// Prefer post-backed hiring; label stays short for Contacts.
-		return "Hiring post (we're hiring / open roles)"
+		// Free Clay people search has no job-post proof - show as ICP match, not "hiring".
+		return "Matches your ICP"
 	case KindJobChange:
-		// Geo-scoped LinkedIn ~90d filter and/or join language / insight.
 		return "Strategic window: job change under 150 days"
 	case KindFunding:
+		// Not used in product mix (kept for legacy rows).
 		return "Funding / news signal"
 	case KindICPMatch:
-		// Strong title + company ICP fit (e.g. CRO at Cresta) — not a 90d claim.
+		// Strong title + company ICP fit (e.g. CRO at Cresta) - not a 90d claim.
 		return "Matches your ICP"
 	default:
 		return "Intent signal"
@@ -31,7 +30,7 @@ func SignalLabel(kind string) string {
 }
 
 // IsCompetitorStaff is true when this person works *at* (or is branded as) the
-// competitor — employees, social team, etc. are NOT warm leads.
+// competitor - employees, social team, etc. are NOT warm leads.
 func IsCompetitorStaff(personTitle, personCompany, personName, competitorTarget string) bool {
 	return IsCompetitorStaffAny(personTitle, personCompany, personName, competitorTarget)
 }
@@ -173,7 +172,7 @@ func competitorTokens(raw string) []string {
 	return out
 }
 
-// interestPhrases — comment must hit at least one to count as product interest.
+// interestPhrases - comment must hit at least one to count as product interest.
 var interestPhrases = []string{
 	"interested", "interest", "how much", "pricing", "price", "cost",
 	"demo", "trial", "book a", "book time", "let's talk", "lets talk",
@@ -201,7 +200,7 @@ var noiseComment = []string{
 // when the comments API works.
 func CommentShowsInterest(commentText string) bool {
 	t := strings.TrimSpace(commentText)
-	// API often omits comment text but still returns a real commenter — keep them
+	// API often omits comment text but still returns a real commenter - keep them
 	// if they passed person-quality gates (staff filter runs separately).
 	if t == "" {
 		return true

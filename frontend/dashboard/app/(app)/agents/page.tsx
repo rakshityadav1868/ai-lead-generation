@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Agents — Scout" };
+export const metadata = { title: "Agents - Scout" };
 
 export default async function AgentsPage() {
   const agents = await getAgents();
@@ -13,7 +13,7 @@ export default async function AgentsPage() {
     <div className="space-y-8">
       <PageHeader
         title="Agents"
-        subtitle="Each agent prospects one ICP autonomously — discovering companies, qualifying people, and drafting outreach."
+        subtitle="Each agent prospects one ICP autonomously - discovering companies, qualifying people, and drafting outreach."
         action={
           <button
             type="button"

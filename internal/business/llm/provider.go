@@ -46,7 +46,7 @@ type CompletionResponse struct {
 }
 
 // Provider is the interface that all LLM backends must implement.
-// The engine never calls an LLM directly — it always goes through a Provider.
+// The engine never calls an LLM directly - it always goes through a Provider.
 type Provider interface {
 	// Complete sends a completion request to the provider API.
 	Complete(ctx context.Context, req CompletionRequest) (*CompletionResponse, error)

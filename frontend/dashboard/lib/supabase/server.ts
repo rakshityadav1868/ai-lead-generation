@@ -1,4 +1,4 @@
-// Server Supabase client — for Server Components, Server Actions, and
+// Server Supabase client - for Server Components, Server Actions, and
 // Route Handlers. Sessions live in httpOnly cookies managed by @supabase/ssr.
 
 import { cookies } from "next/headers";
@@ -20,7 +20,7 @@ export async function createClient() {
             cookieStore.set(name, value, options)
           );
         } catch {
-          // Called from a Server Component — safe to ignore because the
+          // Called from a Server Component - safe to ignore because the
           // middleware refreshes sessions before rendering.
         }
       },

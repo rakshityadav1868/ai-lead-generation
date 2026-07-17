@@ -27,12 +27,11 @@ import {
 } from "lucide-react";
 import { getAgentContacts, setLeadsSourcing } from "@/lib/api/agents";
 import { LinkedInSenderSettings } from "@/components/LinkedInSenderSettings";
+import { AgentOpsModules } from "@/components/agent/AgentOpsModules";
 import {
   type Agent,
   activities,
-  companies,
   contacts,
-  contactById,
   drafts,
   type Company,
   type Contact,
@@ -44,15 +43,12 @@ import { ContactsView } from "@/components/ContactsView";
 import {
   Avatar,
   Card,
-  FitBadge,
-  SignalPill,
   StatusBadge,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 const TABS = [
   "Overview",
-  "Discovery",
   "Contacts",
   "Queue",
   "Activity",
@@ -62,18 +58,18 @@ type Tab = (typeof TABS)[number];
 
 export function AgentWorkspace({
   agent,
-  initialCompanies,
   initialContacts,
   initialDrafts,
   initialActivities,
 }: {
   agent: Agent;
+  /** @deprecated Discovery tab removed - kept optional for call-site compat. */
   initialCompanies?: Company[];
   initialContacts?: Contact[];
   initialDrafts?: Draft[];
   initialActivities?: Activity[];
 }) {
-  // Default to Contacts — primary surface for unique ICP warm leads (not raw signal spam).
+  // Default to Contacts - primary surface for unique ICP warm leads (not raw signal spam).
   const [tab, setTab] = useState<Tab>("Contacts");
   const reduceMotion = useReducedMotion();
   const running = agent.status === "Running";
@@ -129,7 +125,6 @@ export function AgentWorkspace({
     return listContacts.find((c) => c.id === id);
   };
 
-  const agentCompanies = initialCompanies || companies.filter((c) => c.agentId === agent.id);
   const agentContacts = listContacts.filter((c) => !c.agentId || c.agentId === agent.id);
   const agentDrafts = initialDrafts || drafts.filter((d) => {
     const c = getContactById(d.contactId);
@@ -156,10 +151,13 @@ export function AgentWorkspace({
         <p className="mt-1 max-w-2xl text-[14px] text-mist">{agent.icp}</p>
         {listening && (
           <p className="mt-2 text-[12.5px] text-leaf-700">
-            Active · watching LinkedIn intent · matches appear one by one
+            Active · Lead discovery · LinkedIn for invites & messages only
           </p>
         )}
       </div>
+
+      {/* Live ops: next 14h discovery batch + LinkedIn auto-outreach (real DB state) */}
+      <AgentOpsModules agentId={agent.id} />
 
       {/* Tabs */}
       <div
@@ -208,7 +206,6 @@ export function AgentWorkspace({
           transition={{ duration: 0.25 }}
         >
           {tab === "Overview" && <Overview agent={agent} drafts={agentDrafts.length} />}
-          {tab === "Discovery" && <Discovery companies={agentCompanies} initialContacts={agentContacts} />}
           {tab === "Contacts" && (
             <ContactsView
               initialContacts={agentContacts}
@@ -335,7 +332,7 @@ function AgentStatusControl({ agent }: { agent: Agent }) {
 
           {!running && (
             <p className="px-2.5 pb-1 pt-2 text-[11px] text-mist">
-              Agent is paused — sourcing runs resume when the agent is running.
+              Agent is paused - sourcing runs resume when the agent is running.
             </p>
           )}
         </div>
@@ -469,7 +466,7 @@ function Overview({ agent, drafts: draftCount }: { agent: Agent; drafts: number 
           <h2 className="text-[15px] font-semibold text-ink">Needs your attention</h2>
           {actions.length === 0 ? (
             <p className="mt-3 text-[13px] text-mist">
-              Nothing right now — the agent is running smoothly.
+              Nothing right now - the agent is running smoothly.
             </p>
           ) : (
             <ul className="mt-4 space-y-3">
@@ -510,207 +507,6 @@ function Overview({ agent, drafts: draftCount }: { agent: Agent; drafts: number 
     </div>
   );
 }
-
-/* ---------- Discovery ---------- */
-
-function Discovery({
-  companies: list,
-  initialContacts,
-}: {
-  companies: Company[];
-  initialContacts?: Contact[];
-}) {
-  const listContacts = initialContacts || contacts;
-  const getContactById = (id: string) => {
-    return listContacts.find((c) => c.id === id);
-  };
-
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = list.find((c) => c.id === selectedId) ?? null;
-
-  const statusTone: Record<Company["status"], string> = {
-    Qualified: "border-leaf-200 bg-leaf-50 text-leaf-700",
-    Reviewing: "border-amber-100 bg-amber-50 text-amber-600",
-    "Not a fit": "border-ink/10 bg-paper text-mist",
-  };
-
-  return (
-    <div className="grid items-start gap-6 lg:grid-cols-[1fr_380px]">
-      <Card className="min-w-0">
-        <ul className="divide-y divide-ink/6">
-          {list.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                onClick={() => setSelectedId(c.id === selectedId ? null : c.id)}
-                aria-expanded={c.id === selectedId}
-                className={cn(
-                  "flex w-full items-center gap-3 px-4 py-4 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-leaf-500 focus-visible:ring-inset sm:px-5",
-                  c.id === selectedId ? "bg-leaf-50/60" : "hover:bg-cream",
-                )}
-              >
-                <Avatar
-                  initials={c.name[0]}
-                  tint={c.status === "Qualified" ? "leaf" : c.status === "Reviewing" ? "amber" : "violet"}
-                  className="rounded-xl"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-semibold text-ink">
-                    {c.name}
-                    <span className="ml-2 font-normal text-mist">{c.location}</span>
-                  </p>
-                  <p className="truncate text-[12px] text-mist">
-                    {c.domain} · {c.industry} · {c.discoveredAt}
-                  </p>
-                </div>
-                <div className="hidden md:block">
-                  <SignalPill>{c.signal}</SignalPill>
-                </div>
-                <span
-                  className={cn(
-                    "hidden rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap sm:inline-flex",
-                    statusTone[c.status],
-                  )}
-                >
-                  {c.status}
-                </span>
-                <FitBadge value={c.confidence} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Card>
-
-      {/* Company profile */}
-      <div className="min-w-0 lg:sticky lg:top-10">
-        {selected ? (
-          <Card className="p-6">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-[17px] font-semibold text-ink">{selected.name}</h3>
-                <p className="text-[13px] text-mist">
-                  {selected.domain} · {selected.location}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedId(null)}
-                aria-label="Close company profile"
-                className="flex size-8 items-center justify-center rounded-lg text-mist outline-none hover:bg-ink/4 hover:text-ink focus-visible:ring-2 focus-visible:ring-leaf-500"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <p className="mt-4 text-[13px] leading-relaxed text-ink-soft">
-              {selected.profile.description}
-            </p>
-
-            <ProfileSection title="Products">
-              <TagRow items={selected.profile.products} />
-            </ProfileSection>
-            <ProfileSection title="Technologies">
-              <TagRow items={selected.profile.technologies} />
-            </ProfileSection>
-
-            <ProfileSection title="Buying signals">
-              <ul className="space-y-2.5">
-                {selected.profile.signals.map((s) => (
-                  <li key={s.label} className="rounded-xl bg-amber-50 p-3">
-                    <p className="text-[13px] font-medium text-amber-600">
-                      {s.label}
-                      <span className="ml-2 font-normal text-mist">{s.when}</span>
-                    </p>
-                    <p className="mt-1 text-[12px] leading-snug text-ink-soft">
-                      {s.detail}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </ProfileSection>
-
-            <ProfileSection title="Timeline">
-              <ol className="space-y-2">
-                {selected.profile.timeline.map((t, i) => (
-                  <li key={i} className="flex gap-3 text-[12px]">
-                    <span className="w-16 shrink-0 text-mist">{t.when}</span>
-                    <span className="text-ink-soft">{t.event}</span>
-                  </li>
-                ))}
-              </ol>
-            </ProfileSection>
-
-            {selected.profile.decisionMakerIds.length > 0 && (
-              <ProfileSection title="Decision makers">
-                <ul className="space-y-2">
-                  {selected.profile.decisionMakerIds.map((id) => {
-                    const person = getContactById(id);
-                    if (!person) return null;
-                    return (
-                      <li key={id} className="flex items-center gap-3">
-                        <Avatar
-                          initials={person.initials}
-                          tint={person.tint}
-                          photoUrl={person.photoUrl}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[13px] font-medium text-ink">
-                            {person.name}
-                          </p>
-                          <p className="text-[12px] text-mist">{person.role}</p>
-                        </div>
-                        <StatusBadge status={person.status} />
-                      </li>
-                    );
-                  })}
-                </ul>
-              </ProfileSection>
-            )}
-          </Card>
-        ) : (
-          <Card className="flex min-h-40 items-center justify-center border-dashed p-6 text-center">
-            <p className="max-w-56 text-[13px] leading-relaxed text-mist">
-              Select a company to see its full profile, signals, and decision makers.
-            </p>
-          </Card>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ProfileSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="mt-5 border-t border-ink/6 pt-4">
-      <h4 className="text-[11px] font-semibold tracking-[0.08em] text-mist uppercase">
-        {title}
-      </h4>
-      <div className="mt-2.5">{children}</div>
-    </div>
-  );
-}
-
-function TagRow({ items }: { items: string[] }) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {items.map((item) => (
-        <span
-          key={item}
-          className="rounded-full border border-ink/8 bg-cream px-2.5 py-0.5 text-[12px] text-ink-soft"
-        >
-          {item}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 
 /* ---------- Queue ---------- */
 
@@ -949,8 +745,13 @@ function AgentSettings({ agent }: { agent: Agent }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-8">
-      {/* Senders live outside agent prefs form so Enter/Save cannot clobber LinkedIn. */}
+      {/* Senders: Connect LinkedIn here (not onboarding). Unipile is platform-only. */}
       <SettingSection title="Senders">
+        <p className="border-b border-ink/6 px-5 py-3 text-[12px] leading-relaxed text-ink-soft">
+          Connect your LinkedIn account to automate invites and messages. You only sign into
+          LinkedIn - no Unipile account, no cookies to copy. Safe caps: 10 invites/day, 11
+          messages/day, human-like pacing.
+        </p>
         <LinkedInSenderSettings
           compact
           initial={{
@@ -1175,15 +976,15 @@ function AgentSettings({ agent }: { agent: Agent }) {
         <div className="grid gap-1 px-5 py-4 text-[13px]">
           <p className="text-ink-soft">
             <span className="font-medium text-ink">Industries: </span>
-            {s.industries.join(", ") || "—"}
+            {s.industries.join(", ") || "-"}
           </p>
           <p className="text-ink-soft">
             <span className="font-medium text-ink">Decision makers: </span>
-            {s.decisionMakers.join(", ") || "—"}
+            {s.decisionMakers.join(", ") || "-"}
           </p>
           <p className="text-ink-soft">
             <span className="font-medium text-ink">Company size: </span>
-            {s.companySize || "—"}
+            {s.companySize || "-"}
           </p>
           <p className="mt-1 text-[12px] text-mist">
             Edit ICP in onboarding / campaign setup. Discovery uses these filters for leads.

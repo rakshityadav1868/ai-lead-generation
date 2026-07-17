@@ -10,7 +10,7 @@ import (
 // LinkedIn markup varies across logged-in Voyager JSON, logged-out server HTML,
 // and cached/AMP variants. Beyond Voyager (the primary source) two more
 // structured fallbacks materially improve recall on non-Voyager pages:
-// schema.org JSON-LD and OpenGraph meta tags. These are additive fallbacks —
+// schema.org JSON-LD and OpenGraph meta tags. These are additive fallbacks -
 // they only fill fields the primary extraction left empty.
 
 var (
@@ -114,7 +114,7 @@ func extractOpenGraph(rawHTML string) map[string]string {
 }
 
 // enrichFromFallbacks fills empty fields on e from schema.org JSON-LD and then
-// OpenGraph meta — never overwriting a value the primary extraction already
+// OpenGraph meta - never overwriting a value the primary extraction already
 // found. Returns true if any structured fallback contributed data (used to
 // raise parser certainty).
 func enrichFromFallbacks(e *CompanyEntity, rawHTML string) bool {

@@ -5,7 +5,7 @@
 //
 // All three finders take the same input (a LinkedIn profile URL) and answer with
 // email + status, so adding a fourth is a matter of implementing one more
-// waterfallStep — no caller changes.
+// waterfallStep - no caller changes.
 package emailfinder
 
 import (
@@ -22,7 +22,7 @@ import (
 )
 
 // step is one finder in the waterfall: given a LinkedIn URL, return a person if
-// found. ok=false (no error) means "no match" — try the next step.
+// found. ok=false (no error) means "no match" - try the next step.
 type step struct {
 	name string
 	find func(ctx context.Context, http *http.Client, linkedinURL string) (provider.Person, bool, error)

@@ -241,7 +241,7 @@ func (s *Store) RegisterWatcherJobsForCampaign(ctx context.Context, campaignID s
 }
 
 // ListUserLinkedInCookies returns at most ONE onboarding li_at (primary account).
-// Never all users — outreach/basic identity is a single LinkedIn account.
+// Never all users - outreach/basic identity is a single LinkedIn account.
 // Prefer PrimaryUserLinkedInCookie when you only need the string.
 func (s *Store) ListUserLinkedInCookies(ctx context.Context) ([]string, error) {
 	c, err := s.PrimaryUserLinkedInCookie(ctx)
@@ -283,7 +283,7 @@ func (s *Store) PrimaryUserLinkedInCookie(ctx context.Context) (string, error) {
 		order by updated_at desc nulls last
 		limit 1`).Scan(&liAt)
 	if err != nil {
-		// No row is fine — empty cookie.
+		// No row is fine - empty cookie.
 		if strings.Contains(err.Error(), "no rows") {
 			return "", nil
 		}

@@ -10,7 +10,7 @@ import (
 )
 
 // SaveDiscoveryGraph persists every candidate company in the Discovery
-// knowledge graph — companies, their evidence, their buying signals — plus the
+// knowledge graph - companies, their evidence, their buying signals - plus the
 // graph-level metadata. Companies UPSERT on (campaign_id, graph_node_id) so
 // incremental discovery runs refresh existing rows. Returns the number of
 // companies persisted.

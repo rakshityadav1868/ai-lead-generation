@@ -59,7 +59,7 @@ func (cb *CircuitBreaker) Wait(ctx context.Context) error {
 		case stateOpen:
 			remaining := time.Until(pauseUntil)
 			if remaining <= 0 {
-				// Cooldown expired — transition to probe mode.
+				// Cooldown expired - transition to probe mode.
 				cb.mu.Lock()
 				if cb.state == stateOpen {
 					cb.state = stateHalfOpen

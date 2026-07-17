@@ -14,7 +14,7 @@ import (
 )
 
 // DomainLimiter enforces per-domain minimum request intervals.
-// linkedin.com is paced conservatively (2–3 s); everything else gets a short
+// linkedin.com is paced conservatively (2-3 s); everything else gets a short
 // default cooldown (200 ms). Concurrent calls for the same domain are
 // serialised: each call reserves the next time-slot before releasing the lock,
 // so goroutines naturally queue rather than burst.

@@ -31,7 +31,7 @@ const steps = [
           </span>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          {["B2B SaaS · DevTools", "ICP: 11–200 eng teams", "Sells to: CTOs, VPs Eng", "vs. Legacy CI vendors"].map((chip) => (
+          {["B2B SaaS · DevTools", "ICP: 11-200 eng teams", "Sells to: CTOs, VPs Eng", "vs. Legacy CI vendors"].map((chip) => (
             <span
               key={chip}
               className="truncate rounded-lg bg-leaf-50 px-2.5 py-1.5 text-[11px] font-medium text-leaf-700"
@@ -51,7 +51,7 @@ const steps = [
     body: "Pick industries, company size, countries, buying signals, and the decision makers you want. Scout turns it into an intelligent search strategy with no Boolean strings or prompts.",
     visual: (
       <div className="flex flex-wrap gap-1.5">
-        {["SaaS", "Fintech", "11–50 employees", "🇺🇸 US", "🇩🇪 DACH", "Recently funded", "Hiring sales", "CTO / VP Eng"].map((chip, i) => (
+        {["SaaS", "Fintech", "11-50 employees", "🇺🇸 US", "🇩🇪 DACH", "Recently funded", "Hiring sales", "CTO / VP Eng"].map((chip, i) => (
           <span
             key={chip}
             className={`rounded-full px-3 py-1.5 text-[11px] font-medium ${
@@ -137,7 +137,7 @@ const steps = [
           QUALIFIED
         </span>
         <p className="mt-2 text-[12px] leading-relaxed text-leaf-900">
-          "Matches ICP: 11–50 employees, B2B SaaS, currently hiring React
+          "Matches ICP: 11-50 employees, B2B SaaS, currently hiring React
           developers, raised Series A three weeks ago."
         </p>
       </div>

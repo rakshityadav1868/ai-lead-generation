@@ -61,13 +61,13 @@ func Rank(pages []types.CrawlResult) []RankedPage {
 // computeRank calculates a composite rank from page type priority, the
 // crawler's importance score, and content quality signals.
 func computeRank(p types.CrawlResult) int {
-	// Page type contribution (0–100).
+	// Page type contribution (0-100).
 	typePriority := pageTypePriority[p.PageType]
 
-	// Crawler importance score (0–100).
+	// Crawler importance score (0-100).
 	importanceScore := p.ImportanceScore.Score
 
-	// Content quality bonus (0–20).
+	// Content quality bonus (0-20).
 	qualityBonus := 0
 	if p.QualityMetrics.WordCount > 200 {
 		qualityBonus += 5

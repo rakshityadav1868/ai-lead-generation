@@ -14,7 +14,7 @@ That centralizes risk: our machine / IP / multi-account thrash looks like a farm
 
 ```
 ┌──────────────────────────── USER MACHINE ────────────────────────────┐
-│  LINKEDIN_LI_AT  (env / browser only — NEVER uploaded)               │
+│  LINKEDIN_LI_AT  (env / browser only - NEVER uploaded)               │
 │  cmd/localagent                                                       │
 │       │                                                               │
 │       ├── GET  cloud /v1/local-agent/jobs     (what to search)        │
@@ -33,13 +33,13 @@ That centralizes risk: our machine / IP / multi-account thrash looks like a farm
 ## Run (user machine)
 
 ```bash
-# Server (cloud or localhost) — set a random token, NOT a LinkedIn cookie
+# Server (cloud or localhost) - set a random token, NOT a LinkedIn cookie
 export LOCAL_AGENT_TOKEN="$(openssl rand -hex 24)"
 go run ./cmd/server
 
-# User laptop — same token; cookie stays local
+# User laptop - same token; cookie stays local
 export LOCAL_AGENT_TOKEN=...   # same as server
-export LINKEDIN_LI_AT=...      # from browser DevTools — local only
+export LINKEDIN_LI_AT=...      # from browser DevTools - local only
 export GO_API_URL=http://localhost:8090
 go run ./cmd/localagent -once   # or without -once for continuous
 ```
@@ -48,8 +48,8 @@ go run ./cmd/localagent -once   # or without -once for continuous
 
 | Method | Path | Body / query | Cookie? |
 |--------|------|--------------|---------|
-| GET | `/v1/local-agent/campaign` | — | never |
-| GET | `/v1/local-agent/jobs?campaign_id=&limit=` | — | never |
+| GET | `/v1/local-agent/campaign` | - | never |
+| GET | `/v1/local-agent/jobs?campaign_id=&limit=` | - | never |
 | POST | `/v1/local-agent/findings` | findings JSON | **rejected** if `li_at` present |
 
 ## Product next steps
@@ -57,10 +57,10 @@ go run ./cmd/localagent -once   # or without -once for continuous
 1. Settings UI: “Download / run local agent” + generate `LOCAL_AGENT_TOKEN` per user  
 2. Stop saving `linkedin_li_at` in Postgres for discovery (email label only)  
 3. Optional: browser extension that does the same as `cmd/localagent`  
-4. Keep `cmd/voyagerwatcher` only for dry-run / legacy ops — not multi-tenant production  
+4. Keep `cmd/voyagerwatcher` only for dry-run / legacy ops - not multi-tenant production  
 
 ## Safety
 
-- Gaps 45–90s on local agent defaults  
+- Gaps 45-90s on local agent defaults  
 - One account per user machine  
 - Disclose: automation uses **their** LinkedIn session and can trigger restrictions  

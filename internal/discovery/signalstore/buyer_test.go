@@ -24,12 +24,12 @@ func TestEvaluateBuyerFiveSignals(t *testing.T) {
 	icp := salesICP()
 	comp := "https://www.linkedin.com/company/apolloio"
 
-	// One valid buyer per signal kind (real proof language — no filter free-pass).
+	// One valid buyer per signal kind (real proof language - no filter free-pass).
 	buyers := []struct {
 		kind, name, title, li, snip, company, source string
 	}{
 		{signalstore.KindCompetitorEngagement, "Alice Buyer", "VP Sales | B2B SaaS", "https://www.linkedin.com/in/alice-buyer-vp", "How much does this cost for our team?", "Acme SaaS", "https://www.linkedin.com/feed/update/urn:li:activity:1"},
-		{signalstore.KindPainPost, "Bob Pain", "Head of Sales | B2B SaaS", "https://www.linkedin.com/in/bob-pain-sales", "Struggling with sales prospecting tools for our team — any recommendations?", "Acme SaaS", "https://www.linkedin.com/feed/update/urn:li:activity:2"},
+		{signalstore.KindPainPost, "Bob Pain", "Head of Sales | B2B SaaS", "https://www.linkedin.com/in/bob-pain-sales", "Struggling with sales prospecting tools for our team - any recommendations?", "Acme SaaS", "https://www.linkedin.com/feed/update/urn:li:activity:2"},
 		{signalstore.KindHiring, "Cara Hire", "CRO at Scale SaaS", "https://www.linkedin.com/in/cara-hire-cro", "We're hiring AEs to grow our sales team", "Scale SaaS", "https://www.linkedin.com/feed/update/urn:li:activity:3"},
 		{signalstore.KindJobChange, "Dan Join", "Sales Director | B2B SaaS", "https://www.linkedin.com/in/dan-join-sales", "Excited to join Acme as Sales Director next month", "Acme SaaS", ""},
 		{signalstore.KindFunding, "Eve Raise", "Head of Growth | SaaS", "https://www.linkedin.com/in/eve-raise-growth", "We raised our Series A to grow GTM", "Start SaaS", "https://www.linkedin.com/feed/update/urn:li:activity:4"},
@@ -40,7 +40,7 @@ func TestEvaluateBuyerFiveSignals(t *testing.T) {
 			ct = comp
 		}
 		ev := signalstore.EvaluateBuyerWithSource(b.kind, b.name, b.title, b.company, b.li, "", b.snip, b.source, ct, "San Francisco Bay Area", icp)
-		// (location is campaign ICP geo — never cookie locality)
+		// (location is campaign ICP geo - never cookie locality)
 		if !ev.Match || !ev.Promote {
 			t.Fatalf("%s buyer should match+promote: %+v", b.kind, ev)
 		}
@@ -130,12 +130,12 @@ func TestShouldPromoteAllFiveKinds(t *testing.T) {
 
 func TestICPMatchPromotesStrongBuyerWithoutJobChange(t *testing.T) {
 	icp := salesICP()
-	// CRO at a SaaS company — not a 90d job-change, still a great ICP lead.
+	// CRO at a SaaS company - not a 90d job-change, still a great ICP lead.
 	ev := signalstore.EvaluateBuyerWithSource(
 		signalstore.KindICPMatch,
 		"Alex Cramer", "Chief Revenue Officer (CRO)", "Cresta",
 		"https://www.linkedin.com/in/alexcramer", "",
-		"Strong ICP fit: CRO at Cresta — title + company match your ICP",
+		"Strong ICP fit: CRO at Cresta - title + company match your ICP",
 		"",
 		"",
 		"San Francisco Bay Area",
@@ -160,7 +160,7 @@ func TestICPMatchPromotesStrongBuyerWithoutJobChange(t *testing.T) {
 
 func TestHiringRequiresPostProof(t *testing.T) {
 	icp := salesICP()
-	// People-search activelyHiring (even with geo) without a post URL — reject.
+	// People-search activelyHiring (even with geo) without a post URL - reject.
 	evGeo := signalstore.EvaluateBuyerWithSource(
 		signalstore.KindHiring,
 		"Drew Davis", "VP of Sales", "SomeCo SaaS",
@@ -175,7 +175,7 @@ func TestHiringRequiresPostProof(t *testing.T) {
 	if evGeo.Match || evGeo.Promote {
 		t.Fatalf("geo activelyHiring without post must NOT promote: %+v", evGeo)
 	}
-	// Junk voyager chrome snippet + profile — reject.
+	// Junk voyager chrome snippet + profile - reject.
 	evJunk := signalstore.EvaluateBuyerWithSource(
 		signalstore.KindHiring,
 		"Amanda P", "VP of Sales", "Fathom",
@@ -211,7 +211,7 @@ func TestJobChangeRejectsPathEvidenceAlone(t *testing.T) {
 	icp.Industries = signalstore.DefaultB2BICPIndustries()
 	icp.Locations = []string{"United States", "United Kingdom", "Canada", "Australia"}
 
-	// Bare filter WITHOUT geo — MUST NOT promote (India cookie free-pass bug).
+	// Bare filter WITHOUT geo - MUST NOT promote (India cookie free-pass bug).
 	ev := signalstore.EvaluateBuyer(
 		signalstore.KindJobChange,
 		"Dan Join", "Sales Director", "Acme SaaS",
@@ -225,7 +225,7 @@ func TestJobChangeRejectsPathEvidenceAlone(t *testing.T) {
 		t.Fatalf("bare filter without geo must NOT promote: %+v", ev)
 	}
 
-	// Geo-scoped search alone is shortlist only — must NOT promote without profile date.
+	// Geo-scoped search alone is shortlist only - must NOT promote without profile date.
 	evGeo := signalstore.EvaluateBuyerWithSource(
 		signalstore.KindJobChange,
 		"Dan Join", "Sales Director", "Acme SaaS",
@@ -246,7 +246,7 @@ func TestJobChangeRejectsPathEvidenceAlone(t *testing.T) {
 		signalstore.KindJobChange,
 		"Dan Join", "Sales Director", "Acme SaaS",
 		"https://www.linkedin.com/in/dan-join-sales", "",
-		"Current role started May 2026 (~60 days ago) — within 90-day strategic window · Sales Director at Acme SaaS",
+		"Current role started May 2026 (~60 days ago) - within 90-day strategic window · Sales Director at Acme SaaS",
 		"",
 		"",
 		"San Francisco Bay Area",

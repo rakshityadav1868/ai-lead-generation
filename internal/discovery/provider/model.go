@@ -23,7 +23,7 @@ import "time"
 // Every provider maps its raw payload into this shape. Identity is resolved on
 // Domain first (the most stable key), falling back to LinkedIn URL then name.
 //
-// The product surfaces PEOPLE, not companies — so a Company is primarily a join
+// The product surfaces PEOPLE, not companies - so a Company is primarily a join
 // key that carries the decision-makers found for it. Companies are deduplicated
 // by the orchestrator so the same org never appears twice.
 type Company struct {
@@ -68,7 +68,7 @@ type Person struct {
 	Title          string
 	Headline       string
 	CompanyDomain  string // real registrable domain when known (Apollo)
-	CompanyLinkedIn string // company LinkedIn URL when known (HarvestAPI) — a
+	CompanyLinkedIn string // company LinkedIn URL when known (HarvestAPI) - a
 	// second join key so a person from HarvestAPI (LinkedIn only) and one from
 	// Apollo (domain only) still resolve to the same Company.
 	CompanyName    string
@@ -95,7 +95,7 @@ const (
 	SignalNews       SignalKind = "news"
 	SignalPost       SignalKind = "post" // LinkedIn post / social engagement
 	SignalExpansion  SignalKind = "expansion"
-	// SignalJobChange marks a person who recently started a new role — a timing
+	// SignalJobChange marks a person who recently started a new role - a timing
 	// signal (new leaders re-tool and buy in their first quarter). This is intent,
 	// not just ICP fit.
 	SignalJobChange SignalKind = "job_change"

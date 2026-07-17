@@ -26,8 +26,8 @@ import (
 // A Firefox profile can only be opened by one running Firefox at a time (the
 // profile's .parentlock file), and a single WebDriver session drives one window
 // and is not safe for truly concurrent commands. To give the user ONE
-// persistent profile that is reused across runs — while still honouring the
-// engine's per-tab worker model — all FirefoxBrowser instances share a single
+// persistent profile that is reused across runs - while still honouring the
+// engine's per-tab worker model - all FirefoxBrowser instances share a single
 // Firefox process (firefoxSession) opened on a persistent profile directory.
 // The root browser owns the session; NewTab() opens a real Firefox tab and
 // returns a browser bound to that tab's window handle. Every operation switches

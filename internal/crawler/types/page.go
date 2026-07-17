@@ -44,7 +44,7 @@ type OpenGraphData struct {
 
 // SchemaOrgData preserves both the raw JSON-LD blobs and a lightweight
 // deterministic parse of @type → name mappings. No semantic reasoning
-// is performed — only standard JSON key extraction.
+// is performed - only standard JSON key extraction.
 type SchemaOrgData struct {
 	// RawBlocks contains the raw text content of every
 	// <script type="application/ld+json"> element found on the page.
@@ -76,7 +76,7 @@ type PageMetadata struct {
 	NavigationHierarchy []NavigationNode `json:"navigation_hierarchy,omitempty"`
 }
 
-// Heading represents a single heading element (h1–h6) extracted from the page
+// Heading represents a single heading element (h1-h6) extracted from the page
 // in DOM order.
 type Heading struct {
 	// Level is the heading level, 1 for <h1> through 6 for <h6>.
@@ -147,7 +147,7 @@ type CrawlResult struct {
 	CrawlDepth     int       `json:"crawl_depth"`
 	CrawlTimestamp time.Time `json:"crawl_timestamp"`
 
-	// Content — all three representations are stored so downstream modules
+	// Content - all three representations are stored so downstream modules
 	// never need to re-crawl the site.
 	RawHTML     string `json:"raw_html,omitempty"`
 	CleanedHTML string `json:"cleaned_html,omitempty"`

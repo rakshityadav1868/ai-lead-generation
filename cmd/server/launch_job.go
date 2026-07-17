@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
@@ -17,10 +19,9 @@ type launchRequest struct {
 	MaxDrafts  int    `json:"max_drafts"`
 }
 
-// handleAgentLaunch creates the campaign's autonomous agent and prepares the
-// outreach queue: the top qualified leads each get an AI-written first draft in
-// outreach_messages (pending approval), and the agent row's counters reflect
-// everything discovery persisted.
+// handleAgentLaunch creates the campaign agent, runs multi-signal people
+// discovery (no Voyager/Watcher/crawler), prepares outreach drafts.
+// LinkedIn is only used later for invite + message.
 func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 	var req launchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.CampaignID == "" {
@@ -35,42 +36,106 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 	}
 	stages := []store.JobStage{
 		{Key: "agent", Label: "Creating your agent"},
+		{Key: "clay_export", Label: "Building optimized ICP query"},
+		{Key: "clay_leads", Label: "Finding matching people"},
 		{Key: "queue", Label: "Preparing outreach queue"},
 		{Key: "drafts", Label: "Generating first drafts"},
-		{Key: "monitor", Label: "Starting monitoring"},
+		{Key: "monitor", Label: "Agent ready"},
 	}
 	jobID, err := s.runJob(req.UserID, req.CampaignID, "agent_launch", stages, 15*time.Minute,
 		func(ctx context.Context, jobID string) (any, error) {
-			s.stage(jobID, "agent", "Creating your agent…", 10)
+			s.stage(jobID, "agent", "Creating your agent…", 8)
 			if err := s.store.RefreshAgentStats(ctx, req.CampaignID, req.AgentName); err != nil {
 				return nil, err
 			}
 
-			s.stage(jobID, "queue", "Selecting top qualified leads…", 25)
+			// ── Clay-only discovery (all signal kinds Clay can return) ──────
+			clayIngested := 0
+			clayNote := ""
+			var clayExport *clay.ExportRequest
+
+			s.stage(jobID, "clay_export", "Building optimized ICP query…", 18)
+			cfg, profileID, cfgErr := s.store.GetCampaignConfig(ctx, req.CampaignID)
+			if cfgErr != nil {
+				clayNote = "campaign ICP load failed: " + cfgErr.Error()
+				s.logger.Warn("clay export skip", "error", cfgErr)
+			} else {
+				opt := clay.OptionsFromEnv()
+				// Target ~40–50 unique people per launch / discovery run.
+				if opt.MaxLeads < 40 {
+					opt.MaxLeads = 50
+				}
+				if opt.MaxLeads > 50 {
+					opt.MaxLeads = 50 // free people-search soft cap per run
+				}
+				// Prefer full geo + title facets for fill rate (US/UK/CA, etc.).
+				if opt.MaxRegions < 3 {
+					opt.MaxRegions = 3
+				}
+				if opt.MaxTitles < 10 {
+					opt.MaxTitles = 10
+				}
+				if opt.MaxIndustries < 4 {
+					opt.MaxIndustries = 4
+				}
+				// Product mode: multi-signal discovery (not job_change-only / not Watcher).
+				opt.JobChangeOnly = false
+				exp, err := clay.ExportOptimized(cfg, opt)
+				if err != nil {
+					clayNote = "ICP not ready for discovery: " + err.Error()
+					s.logger.Warn("clay export failed", "error", err)
+				} else {
+					clayExport = exp
+					s.stage(jobID, "clay_leads",
+						fmt.Sprintf("Searching for ≥%d matching people…", exp.MaxLeads),
+						30)
+
+					leads, findNote := s.fetchClayLeads(ctx, exp)
+					if findNote != "" {
+						clayNote = findNote
+					}
+					if len(leads) > 0 {
+						n, errs := s.store.IngestClayLeads(ctx, req.CampaignID, leads)
+						clayIngested = n
+						if len(errs) > 0 {
+							clayNote = strings.TrimSpace(clayNote + " ; ingest: " + errs[0].Error())
+						}
+						s.stageLabel(jobID,
+							fmt.Sprintf("%d contacts ready", clayIngested), 42)
+					} else if clayNote == "" {
+						clayNote = clay.ConfigHint()
+					}
+					_ = s.store.RefreshAgentStats(ctx, req.CampaignID, req.AgentName)
+				}
+			}
+			if clayNote == "" && clayIngested == 0 {
+				clayNote = "Discovery finished with 0 new leads"
+			}
+
+			s.stage(jobID, "queue", "Selecting top qualified leads…", 50)
 			leads, err := s.store.TopQualifiedLeads(ctx, req.CampaignID, req.MaxDrafts)
 			if err != nil {
 				return nil, err
 			}
 
 			profileBriefText := ""
-			if cfg, profileID, err := s.store.GetCampaignConfig(ctx, req.CampaignID); err == nil && profileID != "" {
+			if profileID != "" {
 				if profile, err := s.store.GetBusinessProfile(ctx, profileID); err == nil {
 					profileBriefText = profileBrief(profile)
 				}
-				_ = cfg
 			}
 
 			drafted := 0
 			for i, lead := range leads {
 				s.stage(jobID, "drafts",
 					fmt.Sprintf("Writing first drafts… %d of %d", i+1, len(leads)),
-					30+(60*(i+1))/max(len(leads), 1))
+					55+(35*(i+1))/max(len(leads), 1))
 
 				var draft struct {
 					Subject string `json:"subject"`
 					Body    string `json:"body"`
 				}
-				system := "You write concise, personalized B2B cold emails. Respond with a single JSON object only — no prose, no markdown."
+				system := "You write concise, personalized B2B cold emails. Respond with a single JSON object only - no prose, no markdown."
 				user := fmt.Sprintf(`Write the first cold email for this qualified lead.
 
 OUR BUSINESS:
@@ -79,7 +144,7 @@ OUR BUSINESS:
 LEAD:
 Company: %s (%s)
 About: %s
-Contact: %s — %s
+Contact: %s - %s
 Why qualified: %s
 Outreach angle: %s
 
@@ -99,17 +164,29 @@ Return JSON: {"subject": "...", "body": "..."}`,
 				drafted++
 			}
 
-			s.stage(jobID, "monitor", "Starting monitoring…", 95)
-			// Recompute counters so drafts_generated reflects the new queue.
+			s.stage(jobID, "monitor", "Agent ready - discovery on a 14h cadence…", 95)
 			if err := s.store.RefreshAgentStats(ctx, req.CampaignID, req.AgentName); err != nil {
 				return nil, err
 			}
 
-			return map[string]any{
+			result := map[string]any{
 				"agent_name":       req.AgentName,
 				"drafts_generated": drafted,
 				"leads_queued":     len(leads),
-			}, nil
+				"clay_ingested":    clayIngested,
+				"clay_note":        clayNote,
+				"discovery":        "clay_only",
+				"priority": []string{
+					"job_change", "hiring", // hiring = Matches your ICP
+				},
+			}
+			if clayExport != nil {
+				result["clay_max_leads"] = clayExport.MaxLeads
+				result["clay_titles"] = clayExport.Titles
+				result["clay_window_days"] = clayExport.JobChangeMaxDays
+				result["clay_optimized"] = clayExport.Optimized
+			}
+			return result, nil
 		})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start job: %v", err)
@@ -117,3 +194,33 @@ Return JSON: {"subject": "...", "body": "..."}`,
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
 }
+
+// fetchClayLeads pulls REAL people via Clay Public API (people search).
+// Soft-skips on auth errors so launch still completes with a clear clay_note.
+func (s *server) fetchClayLeads(ctx context.Context, exp *clay.ExportRequest) ([]clay.PersonLead, string) {
+	client := clay.NewEnvClient()
+	if !client.LiveConfigured() {
+		return nil, clay.ConfigHint()
+	}
+
+	// Prefer Public API path when key present - validate first for clear UI error.
+	if client.APIKey != "" {
+		pc := clay.NewPublicClient(client.APIKey)
+		if err := pc.Ping(ctx); err != nil {
+			s.logger.Info("clay public api auth failed", "error", err.Error())
+			return nil, err.Error()
+		}
+	}
+
+	found, err := client.FindLeads(ctx, exp)
+	if err != nil {
+		s.logger.Info("clay find failed", "error", err.Error())
+		return nil, "People search failed: " + err.Error()
+	}
+	if len(found) == 0 {
+		return nil, "No people found for this ICP - widen titles/regions or check search credits. " + clay.ConfigHint()
+	}
+	return clay.CapLeads(found, exp.MaxLeads), fmt.Sprintf("%d people found", len(found))
+}
+
+

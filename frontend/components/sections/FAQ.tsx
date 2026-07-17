@@ -24,7 +24,7 @@ const faqs = [
   },
   {
     q: "How does AI qualification work? Can I trust it?",
-    a: "No black-box scores. Every lead comes with a plain-English explanation, like \"Matches ICP: 11–50 employees, B2B SaaS, currently hiring React developers.\" Disqualifications are explained the same way, and you can override any decision with one click.",
+    a: "No black-box scores. Every lead comes with a plain-English explanation, like \"Matches ICP: 11-50 employees, B2B SaaS, currently hiring React developers.\" Disqualifications are explained the same way, and you can override any decision with one click.",
   },
   {
     q: "What exactly is a Lead Agent?",

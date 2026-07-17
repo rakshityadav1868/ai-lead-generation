@@ -1,4 +1,4 @@
-// Middleware Supabase client — refreshes the auth session on every request
+// Middleware Supabase client - refreshes the auth session on every request
 // and reports the current user so middleware.ts can enforce route access.
 
 import { createServerClient } from "@supabase/ssr";
@@ -35,7 +35,7 @@ export async function updateSession(
     },
   });
 
-  // getUser() validates the JWT against Supabase — do not trust getSession()
+  // getUser() validates the JWT against Supabase - do not trust getSession()
   // in middleware.
   const {
     data: { user },

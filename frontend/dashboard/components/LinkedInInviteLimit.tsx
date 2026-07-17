@@ -1,9 +1,7 @@
 "use client";
 
-// Weekly LinkedIn invitation cap control. The value can only be lowered — the
-// server action (and DB CHECK) reject anything above 150, the point past which
-// LinkedIn starts flagging accounts. Shows how much of the rolling-7-day budget
-// is already spent.
+// Weekly LinkedIn invitation cap (extra guardrail on top of 10/day + 11/24h).
+// UI max is MAX_WEEKLY_INVITES (product-safe).
 
 import { useState, useTransition } from "react";
 import { saveLinkedInInviteLimit } from "@/lib/onboarding/actions";

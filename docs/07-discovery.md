@@ -87,7 +87,7 @@ Queue Enrichment
 
 ---
 
-# Phase 1 — Source Strategy
+# Phase 1 - Source Strategy
 
 The Lead Search Plan is converted into source-specific searches.
 
@@ -109,7 +109,7 @@ The Discovery Engine does.
 
 ---
 
-# Phase 2 — Source Search
+# Phase 2 - Source Search
 
 Every source runs independently.
 
@@ -137,7 +137,7 @@ Workers execute in parallel.
 
 ---
 
-# Phase 3 — Company Parsing
+# Phase 3 - Company Parsing
 
 Every discovered company is normalized.
 
@@ -157,7 +157,7 @@ No enrichment.
 
 ---
 
-# Phase 4 — Deduplication
+# Phase 4 - Deduplication
 
 Multiple sources may return the same company.
 
@@ -177,7 +177,7 @@ One company should exist only once.
 
 ---
 
-# Phase 5 — Validation
+# Phase 5 - Validation
 
 Reject only invalid companies.
 
@@ -201,7 +201,7 @@ Qualification handles those later.
 
 ---
 
-# Phase 6 — Queue Enrichment
+# Phase 6 - Queue Enrichment
 
 Every valid company is queued.
 

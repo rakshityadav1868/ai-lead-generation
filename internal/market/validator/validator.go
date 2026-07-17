@@ -31,7 +31,7 @@ func Validate(g *graph.KnowledgeGraph) []ValidationIssue {
 	if len(g.GetNodesByType(graph.NodeTypeIndustry)) == 0 && len(g.GetNodesByType(graph.NodeTypeEvidence)) > 0 {
 		issues = append(issues, ValidationIssue{
 			Severity: "warning",
-			Message:  "market graph has no industry nodes — industry reasoner may have failed",
+			Message:  "market graph has no industry nodes - industry reasoner may have failed",
 		})
 	}
 

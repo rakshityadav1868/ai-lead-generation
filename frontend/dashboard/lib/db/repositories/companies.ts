@@ -3,7 +3,7 @@ import type { CompanyRow, CompanySignalRow } from "../types";
 
 export const CompanyRepository = {
   // All discovered companies with their qualification (when scored) joined in.
-  // Companies created only as stubs for people-matching still appear — they are
+  // Companies created only as stubs for people-matching still appear - they are
   // real pipeline output.
   async getAll(campaignId?: string): Promise<CompanyRow[]> {
     const sql = getSql();

@@ -21,7 +21,7 @@ const generateSystemPrompt = `You write concise, evidence-grounded B2B outreach 
 
 Rules:
 - Use ONLY the supplied research evidence. Never invent facts about the prospect.
-- Reference concrete observations (their hiring, posts, product, technology) naturally — no generic flattery.
+- Reference concrete observations (their hiring, posts, product, technology) naturally - no generic flattery.
 - "evidence_ids" must list the IDs of every evidence item your draft relies on. Drafts citing no evidence are discarded.
 - Keep the email under 150 words, the LinkedIn message under 80 words.
 - No pricing promises, no guarantees, no pressure tactics.
@@ -165,7 +165,7 @@ func verifyDraft(d *generatedDraft, report research.ResearchReport) ([]EvidenceR
 		refs = append(refs, EvidenceRef{EvidenceID: id, URL: rec.URL, Excerpt: excerpt})
 	}
 	if len(refs) == 0 {
-		return nil, "no verifiable evidence citations — draft discarded"
+		return nil, "no verifiable evidence citations - draft discarded"
 	}
 	return refs, ""
 }

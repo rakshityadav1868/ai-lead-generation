@@ -77,7 +77,7 @@ The AI should do the repetitive work.
 
 The human should make important decisions.
 
-The platform should reduce research time—not increase it.
+The platform should reduce research time-not increase it.
 
 Every recommendation should be explainable.
 
@@ -388,7 +388,7 @@ The product succeeds when users can:
 
 - Understand their business in under 20 seconds
 - Complete onboarding in under 5 minutes
-- Receive the first qualified leads within 2–3 minutes
+- Receive the first qualified leads within 2-3 minutes
 - Continuously receive new opportunities without manual work
 - Start LinkedIn outreach directly from the dashboard
 

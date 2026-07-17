@@ -1,4 +1,4 @@
--- 009_linkedin_signals.sql — Always-on Watcher signal store + job queue.
+-- 009_linkedin_signals.sql - Always-on Watcher signal store + job queue.
 --
 -- linkedin_signals: findings written the instant the Watcher sees them.
 --   icp_match is set at write-time by a cheap rule filter; only true rows

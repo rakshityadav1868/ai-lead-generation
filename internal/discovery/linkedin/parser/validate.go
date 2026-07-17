@@ -455,7 +455,7 @@ func detectBlockedPage(rawHTML string) (ParseErrorCode, bool) {
 
 // placeholderNames are non-company titles LinkedIn (or an interstitial) can
 // leave in the <title>/name slot. A parsed name matching any of these is
-// rejected — it is not a real company.
+// rejected - it is not a real company.
 var placeholderNames = map[string]bool{
 	"":                      true,
 	"linkedin":              true,

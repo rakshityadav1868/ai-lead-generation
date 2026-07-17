@@ -34,11 +34,21 @@ const (
 	CompanySizeEnterprise CompanySize = "Enterprise"
 )
 
+// DefaultJobChangeMaxDays is the strategic window for job-change intent
+// (aligned with VOYAGER_JOB_CHANGE_MAX_DAYS / product docs).
+const DefaultJobChangeMaxDays = 150
+
 // IdealCustomer represents target customer demographics.
+// For Clay / lead export, industries, concrete regions, buyer titles (on
+// CampaignConfig), and company size or employee band are required.
 type IdealCustomer struct {
 	Industries   []string      `json:"industries"`
 	Countries    []string      `json:"countries"`
 	CompanySizes []CompanySize `json:"company_sizes"`
+	// EmployeeMin/Max are numeric headcount bounds for Clay-style providers.
+	// Prefer these over vague size labels when both are set.
+	EmployeeMin int `json:"employee_min,omitempty"`
+	EmployeeMax int `json:"employee_max,omitempty"`
 }
 
 // SearchFilters represents search-specific parameters.
@@ -52,6 +62,7 @@ type SearchFilters struct {
 type BuyingSignal string
 
 const (
+	SignalJobChange             BuyingSignal = "job_change"
 	SignalRecentlyRaisedFunding BuyingSignal = "recent_funding"
 	SignalHiring                BuyingSignal = "hiring"
 	SignalProductLaunch         BuyingSignal = "product_launch"
@@ -65,10 +76,12 @@ const (
 	SignalNewExecutiveHired     BuyingSignal = "new_executive"
 	SignalRecentExpansion       BuyingSignal = "recent_expansion"
 	SignalTechnologyMigration   BuyingSignal = "tech_migration"
+	SignalCompetitorEngagement  BuyingSignal = "competitor_engagement"
 )
 
 // BuyingSignalLabels maps BuyingSignal IDs to their display labels.
 var BuyingSignalLabels = map[BuyingSignal]string{
+	SignalJobChange:             "Job change (≤150 days)",
 	SignalRecentlyRaisedFunding: "Recently raised funding",
 	SignalHiring:                "Hiring",
 	SignalProductLaunch:         "Product launch",
@@ -82,6 +95,7 @@ var BuyingSignalLabels = map[BuyingSignal]string{
 	SignalNewExecutiveHired:     "New executive hired",
 	SignalRecentExpansion:       "Recent expansion",
 	SignalTechnologyMigration:   "Technology migration",
+	SignalCompetitorEngagement:  "Competitor engagement",
 }
 
 // Exclusions contains targets that should be filtered out.
@@ -141,4 +155,9 @@ type CampaignConfig struct {
 	CommunicationStyle CommunicationStyle `json:"communication_style"`
 	ReferenceCompanies []string           `json:"reference_companies,omitempty"`
 	CustomInstructions string             `json:"custom_instructions,omitempty"`
+	// JobChangeMaxDays is the strategic job-change window (default 150).
+	// Used by Clay export and aligned with VOYAGER_JOB_CHANGE_MAX_DAYS.
+	JobChangeMaxDays int `json:"job_change_max_days,omitempty"`
+	// CompetitorURLs are LinkedIn company pages for competitor-engagement signals.
+	CompetitorURLs []string `json:"competitor_urls,omitempty"`
 }

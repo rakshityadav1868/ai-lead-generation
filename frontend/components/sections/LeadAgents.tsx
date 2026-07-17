@@ -148,7 +148,7 @@ export function LeadAgents() {
               </div>
 
               <div className="mt-5 flex flex-wrap gap-1.5">
-                {["B2B SaaS", "11–50 employees", "DACH + Nordics", "Funding events", "Sales hiring"].map((chip) => (
+                {["B2B SaaS", "11-50 employees", "DACH + Nordics", "Funding events", "Sales hiring"].map((chip) => (
                   <span
                     key={chip}
                     className="rounded-full border border-white/15 bg-white/8 px-3 py-1 text-[11px] font-medium text-white/80"

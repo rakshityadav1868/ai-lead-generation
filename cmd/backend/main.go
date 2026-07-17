@@ -105,7 +105,7 @@ func main() {
 			)
 		}
 	} else {
-		log.Info("voyagerwatcher skipped — no launched agent / no accounts",
+		log.Info("voyagerwatcher skipped - no launched agent / no accounts",
 			"hint", "sign up, complete onboarding Launch step, then re-run: go run ./cmd/backend",
 		)
 	}

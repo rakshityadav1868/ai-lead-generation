@@ -12,7 +12,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/people"
 )
 
-// This file implements Phase 5 — the AI Qualification stage that scores a
+// This file implements Phase 5 - the AI Qualification stage that scores a
 // company together with its discovered people, picks the best contact, and
 // produces outreach context. It reuses EvaluateCompany for the company
 // dimension and adds ONE budget-capped LLM call for the people dimension.
@@ -50,7 +50,7 @@ type LeadResult struct {
 	AISummary       string `json:"ai_summary"` // the summary the enrichment stage deliberately skipped
 
 	// Explanation is the structured reasoning bundle (spec §5). It is ALWAYS
-	// populated — the qualification stage never returns just a number.
+	// populated - the qualification stage never returns just a number.
 	Explanation *LeadExplanation `json:"explanation"`
 }
 
@@ -102,7 +102,7 @@ type peopleScoreResponse struct {
 }
 
 const peopleQualificationSystemPrompt = `You are the People Fit stage of an AI lead qualification engine.
-You are given: the user's business description, the Ideal Customer Profile, a target company, and a list of decision makers discovered at that company (with deterministically-scraped detail — no field was AI-generated).
+You are given: the user's business description, the Ideal Customer Profile, a target company, and a list of decision makers discovered at that company (with deterministically-scraped detail - no field was AI-generated).
 
 Your job is to judge how good these PEOPLE are as a route into the account, and to pick the single best contact to reach out to.
 
@@ -158,7 +158,7 @@ func (l *LeadQualificationEngine) EvaluateLead(ctx context.Context, input LeadIn
 
 // ScoreLead blends an already-computed company qualification with the people
 // dimension. The streaming pipeline uses this (rather than EvaluateLead) so it
-// can gate people discovery + people scoring behind the company qualification —
+// can gate people discovery + people scoring behind the company qualification -
 // never spending that budget on a rejected company. companyResult must be the
 // result of EvaluateCompany for the same company.
 func (l *LeadQualificationEngine) ScoreLead(ctx context.Context, companyResult *QualificationResult, input LeadInput) *LeadResult {
@@ -169,7 +169,7 @@ func (l *LeadQualificationEngine) ScoreLead(ctx context.Context, companyResult *
 	}
 
 	// Don't spend the people-scoring budget on companies that failed the gate.
-	// It still gets a structured explanation — never just a number (§5).
+	// It still gets a structured explanation - never just a number (§5).
 	if !companyResult.ShouldResearch() {
 		res.OverallScore = companyResult.QualificationScore
 		res.Explanation = buildExplanation(res, input, peopleScoreResponse{})

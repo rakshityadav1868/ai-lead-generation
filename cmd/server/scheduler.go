@@ -11,14 +11,21 @@ import (
 const sourcingInterval = 14 * time.Hour
 
 // sourcingSweepEvery is how often the scheduler wakes up to look for agents that
-// have come due. It only checks the DB — the actual interval a given agent runs
+// have come due. It only checks the DB - the actual interval a given agent runs
 // on is sourcingInterval, enforced via each agent's next_run_at.
 const sourcingSweepEvery = 15 * time.Minute
 
+// messageDispatchEvery is how often the message dispatcher scans for accepted
+// invites whose humanized 5-10 minute delay has elapsed. Every minute keeps
+// the send close to the scheduled moment without hammering the DB.
+const messageDispatchEvery = time.Minute
+
 // startSourcingScheduler runs a background loop that, every sourcingSweepEvery,
-// re-runs discovery for each running agent that has lead sourcing enabled and is
-// due (next_run_at passed). Turning the switch off, or pausing the agent, stops
-// the agent from being picked up. The loop exits when ctx is cancelled.
+// (1) runs the 14h mixed discovery batch for each due agent with lead sourcing
+// on, (2) runs the 24h invite window for each due agent with auto-invite on,
+// and (3) probes pending invitations for accepts. Turning the switches off, or
+// pausing the agent, stops the agent from being picked up. The loop exits when
+// ctx is cancelled.
 func (s *server) startSourcingScheduler(ctx context.Context) {
 	// A short initial delay lets the server finish booting before the first sweep.
 	timer := time.NewTimer(30 * time.Second)
@@ -30,7 +37,75 @@ func (s *server) startSourcingScheduler(ctx context.Context) {
 			return
 		case <-timer.C:
 			s.sweepSourcing(ctx)
+			s.sweepInviteWindows(ctx)
+			s.sweepAcceptChecks(ctx)
 			timer.Reset(sourcingSweepEvery)
+		}
+	}
+}
+
+// startMessageDispatcher runs the once-a-minute approved-draft sender. It is
+// the only goroutine that sends first messages, so the rolling 11/24h message
+// cap is checked race-free.
+func (s *server) startMessageDispatcher(ctx context.Context) {
+	timer := time.NewTimer(time.Minute)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			s.dispatchDueMessages(ctx)
+			timer.Reset(messageDispatchEvery)
+		}
+	}
+}
+
+// sweepInviteWindows starts the daily invite window for each due agent.
+// The window slot is claimed (next_invite_window_at += 24h) before the job
+// starts, so a slow run can never double-fire inside one day.
+func (s *server) sweepInviteWindows(ctx context.Context) {
+	due, err := s.store.AgentsDueForInviteWindow(ctx)
+	if err != nil {
+		s.logger.Warn("invite window scheduler: query due agents failed", "error", err)
+		return
+	}
+	for _, agent := range due {
+		next := time.Now().Add(inviteWindowInterval)
+		if err := s.store.MarkInviteWindow(ctx, agent.AgentID, next); err != nil {
+			s.logger.Warn("invite window scheduler: mark window failed", "agent", agent.AgentID, "error", err)
+			continue
+		}
+		jobID, err := s.startInviteWindowJob(agent.UserID, agent.CampaignID, agent.DryRun)
+		if err != nil {
+			s.logger.Error("invite window scheduler: start job failed",
+				"agent", agent.AgentID, "campaign", agent.CampaignID, "error", err)
+			continue
+		}
+		s.logger.Info("invite window scheduled",
+			"agent", agent.AgentID, "campaign", agent.CampaignID, "job", jobID,
+			"dry_run", agent.DryRun, "next_window_at", next.Format(time.RFC3339))
+	}
+}
+
+// sweepAcceptChecks probes pending invitations for campaigns running the
+// outbound loop. Each pending invite is re-probed at most every
+// acceptRecheckAfter, so a sweep with nothing due opens no browser at all.
+func (s *server) sweepAcceptChecks(ctx context.Context) {
+	campaigns, err := s.store.CampaignsWithPendingAccepts(ctx)
+	if err != nil {
+		s.logger.Warn("accept watcher: query campaigns failed", "error", err)
+		return
+	}
+	for _, c := range campaigns {
+		accepted, checked, err := s.checkAccepts(ctx, c.UserID, c.CampaignID)
+		if err != nil {
+			s.logger.Warn("accept watcher: check failed", "campaign", c.CampaignID, "error", err)
+			continue
+		}
+		if checked > 0 {
+			s.logger.Info("accept watcher: sweep done",
+				"campaign", c.CampaignID, "checked", checked, "accepted", accepted)
 		}
 	}
 }
@@ -67,16 +142,17 @@ func (s *server) sweepSourcing(ctx context.Context) {
 			continue
 		}
 
-		jobID, err := s.startDiscoveryJob(discoveryRequest{
-			UserID:     agent.UserID,
-			CampaignID: agent.CampaignID,
-		})
+		// The scheduled 14h run is the MIXED batch: ~50 leads split across
+		// job_change (Clay) / hiring / competitor / pain - not the full
+		// company-discovery crawl, which stays available via the manual
+		// "Run discovery" endpoint.
+		jobID, err := s.startMixedDiscoveryJob(agent.UserID, agent.CampaignID)
 		if err != nil {
-			s.logger.Error("sourcing scheduler: start discovery failed",
+			s.logger.Error("sourcing scheduler: start mixed batch failed",
 				"agent", agent.AgentID, "campaign", agent.CampaignID, "error", err)
 			continue
 		}
-		s.logger.Info("sourcing scheduler: discovery scheduled",
+		s.logger.Info("sourcing scheduler: mixed discovery batch scheduled",
 			"agent", agent.AgentID, "campaign", agent.CampaignID,
 			"job", jobID, "next_run_at", next.Format(time.RFC3339))
 	}

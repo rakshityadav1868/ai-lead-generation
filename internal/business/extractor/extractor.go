@@ -1,5 +1,5 @@
 // Package extractor provides the Extractor interface and concrete extractors
-// for each business entity type. Every extractor is independent — it reads
+// for each business entity type. Every extractor is independent - it reads
 // only from crawler output pages and never depends on another extractor's
 // result.
 package extractor
@@ -58,7 +58,7 @@ type Entity struct {
 	Value string `json:"value"`
 	// Properties holds additional typed attributes.
 	Properties map[string]string `json:"properties,omitempty"`
-	// Confidence is the extraction confidence (0–100).
+	// Confidence is the extraction confidence (0-100).
 	Confidence int `json:"confidence"`
 	// Evidence traces this entity back to source pages.
 	Evidence []graph.Evidence `json:"evidence"`

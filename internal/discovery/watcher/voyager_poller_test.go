@@ -185,7 +185,7 @@ func TestVoyagerPollerJobChangeDoesNotForgeSnippet(t *testing.T) {
 }
 
 // TestVoyagerPollerFundingDoesNotForgeSnippet: funding Poll must not invent
-// "Series raise" language when Voyager body has none — and must NOT promote
+// "Series raise" language when Voyager body has none - and must NOT promote
 // raw title matches (people free-pass removed).
 func TestVoyagerPollerFundingDoesNotForgeSnippet(t *testing.T) {
 	// Content searches return entity people cards without funding words.

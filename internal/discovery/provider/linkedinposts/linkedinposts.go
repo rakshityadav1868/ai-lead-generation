@@ -1,5 +1,5 @@
 // Package linkedinposts adapts HarvestAPI's LinkedIn post actors on Apify into
-// the provider interface, serving FindLinkedInSignals — the two intent signals a
+// the provider interface, serving FindLinkedInSignals - the two intent signals a
 // static database cannot provide:
 //
 //   - Competitor post engagement: people who liked/commented on a competitor's
@@ -12,7 +12,7 @@
 //     becomes a Person carrying SignalPost.
 //
 // Auth is the same single Apify API token (APIFY_TOKEN) the harvest/hiring
-// providers use — no LinkedIn credential, so no ban risk on our side. The actor
+// providers use - no LinkedIn credential, so no ban risk on our side. The actor
 // slugs default to the (verified) harvestapi post actors and are overridable via
 // APIFY_COMPANY_POSTS_ACTOR / APIFY_POST_SEARCH_ACTOR.
 package linkedinposts
@@ -33,7 +33,7 @@ import (
 const (
 	defaultBase = "https://api.apify.com/v2"
 
-	// Default actor slugs — verified to exist on the Apify store (harvestapi
+	// Default actor slugs - verified to exist on the Apify store (harvestapi
 	// family, "No Cookies"). Override with the env vars if a slug ever changes.
 	defaultCompanyPostsActor = "harvestapi~linkedin-company-posts"
 	defaultPostSearchActor   = "harvestapi~linkedin-post-search"
@@ -106,7 +106,7 @@ func (p *Provider) Capabilities() []provider.Capability {
 
 // Fetch runs both post signal flows and returns the union of engagers + pain-post
 // authors, each carrying a SignalPost. A provider that isn't configured (no token)
-// contributes nothing rather than erroring — it's a best-effort source.
+// contributes nothing rather than erroring - it's a best-effort source.
 func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (provider.FetchResult, error) {
 	if req.Capability != provider.FindLinkedInSignals {
 		return provider.FetchResult{}, provider.ErrUnsupported
@@ -177,7 +177,7 @@ func (p *Provider) painPostAuthors(ctx context.Context, icp provider.ICP) ([]pro
 	items, err := p.runActor(ctx, p.postSearchActor, map[string]any{
 		"searchQueries": queries,
 		"maxPosts":      maxPainPosts,
-		"postedLimit":   "month", // keep it fresh — recent pain is live intent
+		"postedLimit":   "month", // keep it fresh - recent pain is live intent
 		"sortBy":        "date",
 	})
 	if err != nil {

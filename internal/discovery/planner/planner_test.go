@@ -109,6 +109,6 @@ func TestPlannerPromptRequestsBreadth(t *testing.T) {
 	}
 	// The mock-test key phrase must remain stable.
 	if !strings.HasPrefix(plannerSystemPrompt, "You are a Senior B2B Go-to-Market (GTM) SDR Lead, Sales Architect") {
-		t.Error("planner prompt opening phrase changed — this breaks mock-keyed tests")
+		t.Error("planner prompt opening phrase changed - this breaks mock-keyed tests")
 	}
 }

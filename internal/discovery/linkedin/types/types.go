@@ -3,7 +3,7 @@ package types
 import "time"
 
 // ---------------------------------------------------------------------------
-// PageKind — explicit entity classification for every LinkedIn URL / page.
+// PageKind - explicit entity classification for every LinkedIn URL / page.
 // ---------------------------------------------------------------------------
 
 // PageKind identifies the entity type of a LinkedIn page.  Every collected
@@ -20,7 +20,7 @@ const (
 	PageKindPost    PageKind = "post"    // /posts/…, /company/<slug>/posts tab
 	PageKindArticle PageKind = "article" // /pulse/<slug>
 
-	// Non-company pages — rejected before CandidateCompany creation.
+	// Non-company pages - rejected before CandidateCompany creation.
 	PageKindPerson     PageKind = "person"     // /in/<slug>
 	PageKindEvent      PageKind = "event"      // /events/<id>
 	PageKindGroup      PageKind = "group"      // /groups/<id>
@@ -33,7 +33,7 @@ const (
 )
 
 // ---------------------------------------------------------------------------
-// ResolutionMethod — how a company was resolved from a LinkedIn post.
+// ResolutionMethod - how a company was resolved from a LinkedIn post.
 // ---------------------------------------------------------------------------
 
 // ResolutionMethod describes which extraction signal was used to resolve a
@@ -41,22 +41,22 @@ const (
 type ResolutionMethod string
 
 const (
-	// Direct LinkedIn URL or author URN — highest confidence.
+	// Direct LinkedIn URL or author URN - highest confidence.
 	ResolvedByCompanyURL    ResolutionMethod = "company_url"    // confidence 100
 	ResolvedByAuthorCompany ResolutionMethod = "author_company" // confidence 100
 
-	// Embedded structured identifiers — very high confidence.
+	// Embedded structured identifiers - very high confidence.
 	ResolvedByOrgURN        ResolutionMethod = "org_urn"        // confidence 95
 	ResolvedByTaggedCompany ResolutionMethod = "tagged_company" // confidence 95
 
-	// Heuristic extraction + LinkedIn search — moderate confidence.
+	// Heuristic extraction + LinkedIn search - moderate confidence.
 	ResolvedByCompanyMention ResolutionMethod = "company_mention" // confidence 70
 
-	// Domain or LLM-based — lower confidence.
+	// Domain or LLM-based - lower confidence.
 	ResolvedByWebsite ResolutionMethod = "website" // confidence 60
 	ResolvedByLLM     ResolutionMethod = "llm"     // confidence 60
 
-	// Sentinel — no company resolved.
+	// Sentinel - no company resolved.
 	ResolvedByNone ResolutionMethod = "none" // confidence 0
 )
 
@@ -80,11 +80,11 @@ func ResolutionConfidence(m ResolutionMethod) int {
 }
 
 // ---------------------------------------------------------------------------
-// PostEvidence — structured evidence record from a LinkedIn post.
+// PostEvidence - structured evidence record from a LinkedIn post.
 // ---------------------------------------------------------------------------
 
 // PostEvidence is attached to a CandidateCompany as a structured record of
-// the LinkedIn post that surfaced it.  The post is evidence for the company —
+// the LinkedIn post that surfaced it.  The post is evidence for the company -
 // it must never become the company's identity.
 type PostEvidence struct {
 	ID               string           `json:"id"` // stable hash of URL
@@ -100,7 +100,7 @@ type PostEvidence struct {
 }
 
 // ---------------------------------------------------------------------------
-// Original URL / page types — Type field kept as string for JSON compat.
+// Original URL / page types - Type field kept as string for JSON compat.
 // ---------------------------------------------------------------------------
 
 type DiscoveredURL struct {
@@ -223,7 +223,7 @@ type DiscoveryDimensions struct {
 // ICPProfile is the rich, structured Ideal Customer Profile produced by the
 // Discovery Planner. It is the canonical buying model the platform reasons
 // over; downstream engines consume it read-only. Every field is optional so
-// the profile degrades gracefully when the planner cannot infer a dimension —
+// the profile degrades gracefully when the planner cannot infer a dimension -
 // absence is never fabricated. The Planner is the only component allowed to
 // generate this profile (per PRD).
 type ICPProfile struct {

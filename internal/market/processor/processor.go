@@ -1,5 +1,5 @@
 // Package processor implements a six-stage evidence ranking pipeline.
-// It is entirely deterministic — no LLM calls — so it is fast and zero-cost.
+// It is entirely deterministic - no LLM calls - so it is fast and zero-cost.
 //
 // Pipeline:
 //  1. Normalize URLs        (strip tracking params, lowercase)
@@ -192,7 +192,7 @@ type scoredEvidence struct {
 	total     float64 // weighted composite [0, 1]
 }
 
-// Weight constants — must sum to 1.0.
+// Weight constants - must sum to 1.0.
 const (
 	wAuthority = 0.30
 	wRelevance = 0.40
@@ -203,18 +203,18 @@ const (
 func scoreEvidence(p *evidence.Evidence, signals, queries []string) scoredEvidence {
 	se := scoredEvidence{index: 0}
 
-	// Authority — from the evidence package's lookup table.
+	// Authority - from the evidence package's lookup table.
 	se.authority = evidence.AuthorityScore(p.Domain)
 
-	// Relevance — keyword overlap between page content and signals+queries.
+	// Relevance - keyword overlap between page content and signals+queries.
 	body := strings.ToLower(p.Markdown + " " + p.Title + " " + p.Snippet)
 	se.relevance = scoreRelevance(body, signals, queries)
 
-	// Freshness — prefer pages retrieved more recently (all are "now" in practice,
+	// Freshness - prefer pages retrieved more recently (all are "now" in practice,
 	// but we also reward pages whose content mentions recent years).
 	se.freshness = scoreFreshness(p)
 
-	// Content richness — penalise very short or very long pages.
+	// Content richness - penalise very short or very long pages.
 	se.richness = scoreRichness(p.Markdown)
 
 	se.total = wAuthority*se.authority +
@@ -308,7 +308,7 @@ func scoreRichness(md string) float64 {
 
 	score := 0.0
 
-	// Length score: ideal range is 1 000–6 000 chars.
+	// Length score: ideal range is 1 000-6 000 chars.
 	length := float64(len(md))
 	switch {
 	case length < 200:

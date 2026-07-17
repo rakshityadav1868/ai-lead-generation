@@ -1,7 +1,6 @@
 "use client";
 
-// Wizard rail — reflects the six onboarding stages. The current stage comes
-// from the URL; completion state comes from the database via the layout.
+// Wizard rail - four onboarding stages (plan is auto-built from ICP).
 
 import { usePathname } from "next/navigation";
 import { Check } from "lucide-react";
@@ -11,8 +10,6 @@ const STEPS = [
   { slug: "business", label: "Business" },
   { slug: "goals", label: "Goals" },
   { slug: "icp", label: "ICP" },
-  { slug: "plan", label: "Plan" },
-  { slug: "linkedin", label: "LinkedIn" },
   { slug: "launch", label: "Launch" },
 ] as const;
 

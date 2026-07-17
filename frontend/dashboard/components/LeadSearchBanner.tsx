@@ -1,6 +1,6 @@
 "use client";
 
-// LeadSearchBanner — calm top toast while the agent is listening for intent
+// LeadSearchBanner - calm top toast while the agent is listening for intent
 // signals. Copy avoids "this is taking too long"; matches stream in 1-by-1.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -52,7 +52,7 @@ export function LeadSearchBanner({
 
   const name = (status.agentName || "").trim();
   const label = name
-    ? `${name} is watching for intent signals`
+    ? `${name} is sourcing leads`
     : "Watching for intent signals";
 
   return (

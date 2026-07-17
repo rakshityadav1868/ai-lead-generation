@@ -209,7 +209,7 @@ func synthesizeEvidence(p Person) []PersonEvidence {
 			Source:        s,
 			Type:          evidenceTypeLabel(s),
 			URL:           p.Website,
-			MatchedText:   strings.TrimSpace(p.Name + " — " + p.Title),
+			MatchedText:   strings.TrimSpace(p.Name + " - " + p.Title),
 			Confidence:    baseConfidence(s),
 			ParserVersion: ParserVersion,
 			ExtractedAt:   now,
@@ -219,7 +219,7 @@ func synthesizeEvidence(p Person) []PersonEvidence {
 		out = append(out, PersonEvidence{
 			Source:        "unknown",
 			Type:          "Unknown",
-			MatchedText:   strings.TrimSpace(p.Name + " — " + p.Title),
+			MatchedText:   strings.TrimSpace(p.Name + " - " + p.Title),
 			Confidence:    baseConfidence(""),
 			ParserVersion: ParserVersion,
 			ExtractedAt:   now,

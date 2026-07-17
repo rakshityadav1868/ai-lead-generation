@@ -6,7 +6,7 @@
 //   - linkedin-profile-search  → SearchPeople (find people by ICP filters)
 //   - linkedin-profile-scraper → EnrichPerson / EnrichEmail (URL/handle → detail)
 //
-// No LinkedIn account or cookie is required — HarvestAPI runs the scraping
+// No LinkedIn account or cookie is required - HarvestAPI runs the scraping
 // infrastructure, so there is zero ban risk on our side. Auth is a single Apify
 // API token (APIFY_TOKEN), never a LinkedIn credential.
 package harvest
@@ -29,7 +29,7 @@ const (
 	profileSearchActorID = "harvestapi~linkedin-profile-search"
 	profileScraperActorID = "harvestapi~linkedin-profile-scraper"
 	// companyDetailActorID scrapes a company's LinkedIn page (no cookies, bulk) to
-	// backfill website/industry/description — the firmographics profile-search omits.
+	// backfill website/industry/description - the firmographics profile-search omits.
 	companyDetailActorID = "harvestapi~linkedin-company"
 	// maxCompanyEnrich caps the bulk company scrape so one discovery can't blow the
 	// Apify budget on a huge people set.
@@ -65,7 +65,7 @@ func WithBaseURL(u string) Option { return func(p *Provider) { p.baseURL = u } }
 func WithHTTPClient(c *http.Client) Option { return func(p *Provider) { p.http = c } }
 
 // WithSearchActor / WithScraperActor override the Apify actor IDs (in case the
-// vendor renames a slug — no redeploy needed, just config).
+// vendor renames a slug - no redeploy needed, just config).
 func WithSearchActor(id string) Option {
 	return func(p *Provider) {
 		if strings.TrimSpace(id) != "" {
@@ -148,7 +148,7 @@ func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (provid
 // input schema, returning canonical people.
 func (p *Provider) searchPeople(ctx context.Context, icp provider.ICP) (provider.FetchResult, error) {
 	// The Apify linkedin-profile-search actor expects a SHORT, job-title style
-	// searchQuery (e.g. "Head of Growth" or "CTO SaaS") — NOT planner sentences.
+	// searchQuery (e.g. "Head of Growth" or "CTO SaaS") - NOT planner sentences.
 	// icp.Keywords are the full planner query strings (too long, causes 0 results
 	// or was hitting the 300-char 400 error). Use only Titles here; the
 	// structured filters (currentJobTitles, locations, industries) are passed
@@ -281,7 +281,7 @@ func (p *Provider) enrichPeople(ctx context.Context, icp provider.ICP, withEmail
 
 // runActor invokes Apify's run-sync-get-dataset-items endpoint: it starts the
 // actor, waits for it to finish, and returns the dataset rows as raw JSON
-// objects. This is the simplest correct integration — one blocking call.
+// objects. This is the simplest correct integration - one blocking call.
 func (p *Provider) runActor(ctx context.Context, actorID string, input map[string]any) ([]map[string]any, error) {
 	body, err := json.Marshal(input)
 	if err != nil {

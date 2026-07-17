@@ -2,7 +2,7 @@
 // Discovery Engine's handoff to Research: metadata completeness, evidence-aware
 // confidence, a blended candidate quality score, pre-graph validation
 // (dedupe + invalid-entity rejection + quality threshold), and validation
-// reports. Everything here is pure Go — no LLM, no network — so it is fully
+// reports. Everything here is pure Go - no LLM, no network - so it is fully
 // unit-testable and cheap to run over thousands of candidates.
 package quality
 
@@ -84,7 +84,7 @@ func evidenceCount(c merge.CandidateCompany) int {
 // is a weighted blend of metadata completeness, evidence quality (best tier +
 // volume), source verification (website present), and signal richness. Missing
 // metadata lowers confidence but never zeroes it when strong external evidence
-// exists — Discovery is recall-first.
+// exists - Discovery is recall-first.
 func DeriveConfidence(c merge.CandidateCompany) (int, []string) {
 	completeness, _ := Completeness(c)
 	bestEv := bestEvidenceConfidence(c)

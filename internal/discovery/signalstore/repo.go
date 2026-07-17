@@ -23,7 +23,7 @@ type Repository interface {
 	// Memory tracks uniqueness in-process; Postgres checks people.linkedin_url.
 	PromoteWarmLead(ctx context.Context, s Signal) (isNew bool, err error)
 	// KnownWarmLinkedInURLs returns lowercased /in/ profile URLs already in Contacts
-	// for this campaign — used to skip duplicate people-search faces mid-poll.
+	// for this campaign - used to skip duplicate people-search faces mid-poll.
 	KnownWarmLinkedInURLs(ctx context.Context, campaignID string) (map[string]struct{}, error)
 	// CountWarmLeads is unique LinkedIn profiles already in Contacts for campaignID.
 	// Empty campaignID counts all warm leads the store tracks (batch restart progress).

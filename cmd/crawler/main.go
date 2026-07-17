@@ -60,7 +60,7 @@ func main() {
 
 	// --- Storage ---
 	if *databaseURL == "" {
-		logger.Warn("no database URL provided — results will not be persisted")
+		logger.Warn("no database URL provided - results will not be persisted")
 	}
 
 	var store storage.Store

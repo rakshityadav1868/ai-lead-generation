@@ -1,4 +1,4 @@
-// Database client — the dashboard's single connection point to PostgreSQL
+// Database client - the dashboard's single connection point to PostgreSQL
 // (Supabase). Server-side only: UI components never import this; they go
 // through lib/api → repositories → here.
 
@@ -42,7 +42,7 @@ function resolveDatabaseUrl(): string | null {
         if (value) return value;
       }
     } catch {
-      // unreadable file — try the next candidate
+      // unreadable file - try the next candidate
     }
   }
   return null;

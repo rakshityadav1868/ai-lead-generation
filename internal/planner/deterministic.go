@@ -73,7 +73,7 @@ func (p *Planner) assembleDeterministic(profile *business.BusinessProfile, cfg *
 	// no region filter so Discovery searches everywhere).
 	plan.SearchRegions = normalizedRegions(cfg.IdealCustomer.Countries)
 
-	// WHAT: industries — union of campaign ICP industries and business profile
+	// WHAT: industries - union of campaign ICP industries and business profile
 	// target industries (the campaign takes precedence but the profile fills
 	// gaps when the user left it broad).
 	industries := newSet()
@@ -83,7 +83,7 @@ func (p *Planner) assembleDeterministic(profile *business.BusinessProfile, cfg *
 	}
 	plan.TargetIndustries = industries.sorted()
 
-	// WHAT: company sizes — campaign first, profile as fallback.
+	// WHAT: company sizes - campaign first, profile as fallback.
 	sizes := newSet()
 	for _, s := range cfg.IdealCustomer.CompanySizes {
 		sizes.add(string(s))
@@ -104,7 +104,7 @@ func (p *Planner) assembleDeterministic(profile *business.BusinessProfile, cfg *
 	// post-observable (which is the common case).
 	plan.SearchSources = selectSources(cfg.BuyingSignals)
 
-	// Exclusions — copied straight through (already normalized by the campaign
+	// Exclusions - copied straight through (already normalized by the campaign
 	// layer), with company sizes stringified.
 	plan.ExcludedIndustries = dedupeStrings(cfg.Exclusions.Industries)
 	plan.ExcludedCompanies = mergeExcludedCompanies(cfg.Exclusions)
@@ -123,7 +123,7 @@ func (p *Planner) assembleDeterministic(profile *business.BusinessProfile, cfg *
 	plan.MaxCompanies = p.cfg.MaxCompanies
 	plan.MaxContacts = p.cfg.MaxContacts
 
-	// Prioritization rules and qualification hints — deterministic base set.
+	// Prioritization rules and qualification hints - deterministic base set.
 	plan.PrioritizationRules = basePrioritizationRules(cfg)
 	plan.QualificationHints = baseQualificationHints(profile, cfg)
 

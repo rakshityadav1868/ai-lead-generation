@@ -19,7 +19,7 @@ func TestCompetitorPollUsesCommentsNotEmployees(t *testing.T) {
 	commentsBody := `{
 	  "elements": [
 	    {
-	      "commentary": "Interested — does this integrate with Salesforce?",
+	      "commentary": "Interested - does this integrate with Salesforce?",
 	      "commenter": {
 	        "firstName": "Alice",
 	        "lastName": "Buyer",

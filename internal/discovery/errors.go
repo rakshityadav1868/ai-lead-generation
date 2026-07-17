@@ -87,7 +87,7 @@ func classifyError(err error, html string) ErrorClass {
 
 	errStr := strings.ToLower(err.Error())
 
-	// Check recoverable signals first — they take precedence.
+	// Check recoverable signals first - they take precedence.
 	for _, sig := range recoverableErrSignals {
 		if strings.Contains(errStr, sig) {
 			return Recoverable

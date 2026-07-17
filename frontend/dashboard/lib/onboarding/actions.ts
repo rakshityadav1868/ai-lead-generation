@@ -1,6 +1,6 @@
 "use server";
 
-// Onboarding server actions — every step reads/writes PostgreSQL and starts
+// Onboarding server actions - every step reads/writes PostgreSQL and starts
 // backend jobs on the Go pipeline server. The UI never owns data.
 
 import { revalidatePath } from "next/cache";
@@ -34,7 +34,7 @@ async function startGoJob(path: string, body: unknown): Promise<JobStart> {
   }
 }
 
-// ─── Step 1 — Business understanding ─────────────────────────────────────────
+// ─── Step 1 - Business understanding ─────────────────────────────────────────
 
 export async function startBusinessAnalysis(websiteUrl: string): Promise<JobStart> {
   const ctx = await getOnboardingContext();
@@ -185,7 +185,7 @@ export async function saveBusinessProfile(
   return { ok: true };
 }
 
-// ─── Step 2 — Campaign goals ─────────────────────────────────────────────────
+// ─── Step 2 - Campaign goals ─────────────────────────────────────────────────
 
 export async function startCampaignSuggestion(): Promise<JobStart> {
   const ctx = await getOnboardingContext();
@@ -294,11 +294,11 @@ export async function getCampaignStrategy(): Promise<Record<string, unknown> | n
   return row.strategy as Record<string, unknown>;
 }
 
-// ─── Step 3 — ICP ────────────────────────────────────────────────────────────
+// ─── Step 3 - ICP ────────────────────────────────────────────────────────────
 
 export async function startICPGeneration(): Promise<JobStart> {
   const ctx = await getOnboardingContext();
-  if (!ctx?.campaignId) return { error: "No campaign yet — finish the goals step." };
+  if (!ctx?.campaignId) return { error: "No campaign yet - finish the goals step." };
   return startGoJob("/v1/icp/generate", {
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
@@ -316,7 +316,62 @@ export type ICPDraft = {
   competitors: string[];
   keywords: string[];
   buying_signals: string[];
+  /** Numeric headcount band for discovery providers (preferred over vague size alone). */
+  employee_min?: number;
+  employee_max?: number;
+  /** Strategic job-change window; product default 150 days. */
+  job_change_max_days?: number;
 };
+
+const VAGUE_REGIONS = new Set([
+  "global",
+  "worldwide",
+  "anywhere",
+  "all",
+  "world",
+  "international",
+  "",
+]);
+
+/** Client-side ICP gate aligned with campaign.Validate (discovery-ready). */
+function validateICPDraft(icp: ICPDraft): string | null {
+  if (!icp.job_titles?.length) {
+    return "Add at least one buyer job title (required for job-change leads).";
+  }
+  if (!icp.industries?.length) {
+    return "Add at least one industry.";
+  }
+  if (!icp.regions?.length) {
+    return "Add at least one concrete region (e.g. United States) - not empty.";
+  }
+  const onlyVague = icp.regions.every((r) =>
+    VAGUE_REGIONS.has(String(r).trim().toLowerCase())
+  );
+  if (onlyVague) {
+    return "Regions must be concrete countries (e.g. United States), not only Global.";
+  }
+  const hasSizes = (icp.company_sizes?.length ?? 0) > 0;
+  const hasBand =
+    (icp.employee_min != null && icp.employee_min > 0) ||
+    (icp.employee_max != null && icp.employee_max > 0);
+  if (!hasSizes && !hasBand) {
+    return "Add company size labels or an employee min/max band.";
+  }
+  if (
+    icp.employee_min != null &&
+    icp.employee_max != null &&
+    icp.employee_min > 0 &&
+    icp.employee_max > 0 &&
+    icp.employee_min > icp.employee_max
+  ) {
+    return "employee_min cannot exceed employee_max.";
+  }
+  const days = icp.job_change_max_days ?? 150;
+  if (days < 1 || days > 365) {
+    return "job_change_max_days must be between 1 and 365 (default 150).";
+  }
+  return null;
+}
 
 export async function getICPDraft(): Promise<ICPDraft | null> {
   const ctx = await getOnboardingContext();
@@ -341,39 +396,110 @@ export async function saveICP(
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return { error: "No campaign yet." };
 
+  // Harden ICP before discovery use (titles, geo, size, 150d window).
+  const normalized: ICPDraft = {
+    ...icp,
+    job_change_max_days: icp.job_change_max_days ?? 150,
+    employee_min: icp.employee_min ?? undefined,
+    employee_max: icp.employee_max ?? undefined,
+    buying_signals:
+      icp.buying_signals?.length > 0
+        ? icp.buying_signals
+        : ["job_change", "hiring"],
+  };
+  const gate = validateICPDraft(normalized);
+  if (gate) return { error: gate };
+
   const sql = getSql();
   await sql`
     update campaigns set
-      icp = ${JSON.stringify(icp)},
-      industries = ${icp.industries},
-      countries = ${icp.regions},
-      company_sizes = ${icp.company_sizes},
-      decision_maker_roles = ${icp.job_titles},
-      buying_signals = ${icp.buying_signals},
+      icp = ${JSON.stringify(normalized)},
+      industries = ${normalized.industries},
+      countries = ${normalized.regions},
+      company_sizes = ${normalized.company_sizes},
+      decision_maker_roles = ${normalized.job_titles},
+      buying_signals = ${normalized.buying_signals},
       -- Positive intent-signal seeds: competitor LinkedIn pages whose post
       -- engagers are high-intent leads, and pain-point phrases whose public
       -- posters are high-intent leads. (Competitors are ALSO kept in exclusions
       -- below so they're never contacted as buyers.)
-      competitor_urls = ${icp.competitors},
-      pain_keywords = ${icp.keywords},
+      competitor_urls = ${normalized.competitors},
+      pain_keywords = ${normalized.keywords},
       exclusions = ${JSON.stringify({
-        companies: icp.competitors,
-        keywords: icp.exclusions,
+        companies: normalized.competitors,
+        keywords: normalized.exclusions,
       })}
     where id = ${ctx.campaignId}`;
 
-  // ICP saved — immediately kick off the Lead Planner backend.
-  const job = await startGoJob("/v1/plan/generate", {
+  // Clear stale discovery preview so launch starts clean (before new jobs).
+  await sql`delete from onboarding_jobs where campaign_id = ${ctx.campaignId}`;
+  await sql`delete from qualifications where campaign_id = ${ctx.campaignId}`;
+  await sql`delete from people where campaign_id = ${ctx.campaignId}`;
+  await sql`delete from companies where campaign_id = ${ctx.campaignId}`;
+
+  // Auto-build search plan from ICP (no separate Plan review step).
+  const roles = normalized.job_titles.map((title) => ({ title, priority: "high" }));
+  const signals = (normalized.buying_signals ?? []).map((label) => ({
+    label,
+    weight: 70,
+  }));
+  const exclusions = {
+    companies: normalized.competitors ?? [],
+    keywords: normalized.exclusions ?? [],
+  };
+  const rawPlan = {
+    target_industries: normalized.industries,
+    search_regions: normalized.regions,
+    target_company_sizes: normalized.company_sizes,
+    decision_maker_roles: roles,
+    buying_signals: signals,
+    excluded_companies: exclusions.companies,
+    excluded_keywords: exclusions.keywords,
+  };
+  try {
+    await sql`
+      insert into lead_search_plans (
+        campaign_id, plan_key, generator, strategy,
+        search_regions, target_industries, target_company_sizes,
+        decision_maker_roles, buying_signals, exclusions, raw
+      ) values (
+        ${ctx.campaignId},
+        'icp-auto',
+        'icp',
+        'Search plan from your ICP',
+        ${normalized.regions},
+        ${normalized.industries},
+        ${normalized.company_sizes},
+        ${sql.json(roles)},
+        ${sql.json(signals)},
+        ${sql.json(exclusions)},
+        ${sql.json(rawPlan)}
+      )
+      on conflict (campaign_id, plan_key) do update set
+        strategy = excluded.strategy,
+        search_regions = excluded.search_regions,
+        target_industries = excluded.target_industries,
+        target_company_sizes = excluded.target_company_sizes,
+        decision_maker_roles = excluded.decision_maker_roles,
+        buying_signals = excluded.buying_signals,
+        exclusions = excluded.exclusions,
+        raw = excluded.raw,
+        updated_at = now()`;
+  } catch (err: any) {
+    return { error: `Could not build search plan from ICP: ${err.message}` };
+  }
+
+  // Optional AI plan enrichment in the background (does not block the user).
+  void startGoJob("/v1/plan/generate", {
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
   });
-  if (job.error) return { error: job.error };
 
-  await setOnboardingStep(ctx.dbUserId, "plan");
-  return { jobId: job.job_id };
+  await setOnboardingStep(ctx.dbUserId, "launch");
+  return {};
 }
 
-// ─── Step 4 — Lead planner ───────────────────────────────────────────────────
+// ─── Step 4 - Lead planner ───────────────────────────────────────────────────
 
 export type PlanDraft = {
   id: string;
@@ -496,7 +622,7 @@ export async function savePlan(
     return { error: `Could not load the plan: ${err.message}` };
   }
   if (!planRow) {
-    return { error: "Plan not found — regenerate it from the ICP step." };
+    return { error: "Plan not found - regenerate it from the ICP step." };
   }
 
   let rawObj: any = {};
@@ -541,13 +667,14 @@ export async function savePlan(
     return { error: `Could not save the plan: ${err.message}` };
   }
 
-  // Plan approved — delete old jobs and leads to trigger a fresh preview run
+  // Plan approved - delete old jobs and leads to trigger a fresh preview run
   await sql`delete from onboarding_jobs where campaign_id = ${ctx.campaignId}`;
   await sql`delete from qualifications where campaign_id = ${ctx.campaignId}`;
   await sql`delete from people where campaign_id = ${ctx.campaignId}`;
   await sql`delete from companies where campaign_id = ${ctx.campaignId}`;
 
-  await setOnboardingStep(ctx.dbUserId, "linkedin");
+  // Skip LinkedIn cookie step - go straight to launch.
+  await setOnboardingStep(ctx.dbUserId, "launch");
   return {};
 }
 
@@ -563,7 +690,7 @@ function normalizeLinkedInCookie(raw: string): string {
   if (/^li_at\s*=/i.test(v)) {
     v = v.replace(/^li_at\s*=/i, "").trim();
   }
-  // Bad multi-line paste from DevTools — keep token only.
+  // Bad multi-line paste from DevTools - keep token only.
   v = v.replace(/\s+/g, "");
   return v;
 }
@@ -578,14 +705,14 @@ function maskCookieHint(liAt: string): string {
 function validateLinkedInCookie(liAt: string): string | null {
   const v = normalizeLinkedInCookie(liAt);
   if (!v) return "Paste your LinkedIn li_at cookie.";
-  if (v.length < 40) return "That li_at value looks too short — paste the full cookie.";
+  if (v.length < 40) return "That li_at value looks too short - paste the full cookie.";
   // Real LinkedIn li_at cookies are long base64-ish tokens (often start with AQED…).
   if (/\s/.test(v)) return "li_at should be a single cookie value with no spaces.";
   return null;
 }
 
 // connectLinkedInAccount saves the user's single LinkedIn session (li_at) and
-// advances to launch. No discovery preview job is started — the Watcher picks
+// advances to launch. No discovery preview job is started - the Watcher picks
 // up watcher_jobs registered at launch (docs/new_arc.md).
 export async function connectLinkedInAccount(input: {
   liAt?: string;
@@ -627,26 +754,95 @@ export async function connectLinkedInAccount(input: {
 export type LinkedInSenderStatus = {
   connected: boolean;
   email: string;
-  /** Masked cookie preview when connected (never full secret). */
+  /** Masked account hint when connected (never full secret / Unipile id). */
   cookieHint: string;
+  /** True when connected via platform Unipile Hosted Auth (preferred). */
+  viaUnipile?: boolean;
 };
 
-/** Workspace LinkedIn sender status (settings + agent settings). */
+/** Agent Settings LinkedIn status - Hosted Auth preferred over legacy cookie. */
 export async function getLinkedInSenderStatus(): Promise<LinkedInSenderStatus> {
   const empty: LinkedInSenderStatus = { connected: false, email: "", cookieHint: "" };
   try {
     const ctx = await getOnboardingContext();
     if (!ctx?.dbUserId) return empty;
     const sql = getSql();
-    const [row] = await sql<{ linkedin_li_at: string | null; linkedin_email: string | null }[]>`
-      select linkedin_li_at, linkedin_email from onboarding_states
+    const [row] = await sql<{
+      linkedin_li_at: string | null;
+      linkedin_email: string | null;
+      unipile_account_id: string | null;
+    }[]>`
+      select linkedin_li_at, linkedin_email, unipile_account_id from onboarding_states
       where user_id = ${ctx.dbUserId}::uuid`;
     const liAt = (row?.linkedin_li_at ?? "").trim();
     const email = (row?.linkedin_email ?? "").trim();
+    const unipile = (row?.unipile_account_id ?? "").trim();
+    if (unipile) {
+      const hint =
+        unipile.length > 6 ? `${unipile.slice(0, 3)}…${unipile.slice(-3)}` : "••••";
+      return { connected: true, email, cookieHint: hint, viaUnipile: true };
+    }
     if (!liAt) return { connected: false, email, cookieHint: "" };
-    return { connected: true, email, cookieHint: maskCookieHint(liAt) };
+    return { connected: true, email, cookieHint: maskCookieHint(liAt), viaUnipile: false };
   } catch {
     return empty;
+  }
+}
+
+/**
+ * Start platform Unipile Hosted Auth - user only logs into LinkedIn.
+ * They never create a Unipile account or paste API keys.
+ */
+export async function startLinkedInConnect(opts?: {
+  successPath?: string;
+  failurePath?: string;
+  /** IANA timezone from the user's browser (required for per-user work hours). */
+  timezone?: string;
+  /** Optional ISO-3166 alpha-2 for Unipile residential proxy near the user. */
+  country?: string;
+}): Promise<{ ok: boolean; url?: string; error?: string }> {
+  const ctx = await getOnboardingContext();
+  if (!ctx?.dbUserId) return { ok: false, error: "Not signed in." };
+
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "").replace(/\/$/, "");
+  const success =
+    opts?.successPath?.startsWith("http")
+      ? opts.successPath
+      : `${appUrl}${opts?.successPath || "/agents?linkedin=connected"}`;
+  const failure =
+    opts?.failurePath?.startsWith("http")
+      ? opts.failurePath
+      : `${appUrl}${opts?.failurePath || "/agents?linkedin=failed"}`;
+
+  try {
+    const res = await fetch(`${GO_API_URL}/v1/linkedin/connect/link`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: ctx.dbUserId,
+        success_url: success || undefined,
+        failure_url: failure || undefined,
+        // Per-user only - never a global product timezone.
+        timezone: (opts?.timezone || "").trim() || undefined,
+        country: (opts?.country || "").trim().toUpperCase().slice(0, 2) || undefined,
+      }),
+      cache: "no-store",
+    });
+    const data = (await res.json()) as { url?: string; error?: string };
+    if (!res.ok || !data.url) {
+      return {
+        ok: false,
+        error:
+          data.error ||
+          "Could not start LinkedIn connect. Ensure the server has UNIPILE_API_KEY + UNIPILE_DSN.",
+      };
+    }
+    return { ok: true, url: data.url };
+  } catch {
+    return {
+      ok: false,
+      error: "Pipeline backend unreachable. Start with `go run ./cmd/server`.",
+    };
   }
 }
 
@@ -684,7 +880,7 @@ export async function updateLinkedInAccount(input: {
     select linkedin_li_at from onboarding_states
     where user_id = ${ctx.dbUserId}::uuid`;
   if (!existing) {
-    return { ok: false, error: "Onboarding row missing — refresh and try again." };
+    return { ok: false, error: "Onboarding row missing - refresh and try again." };
   }
   const haveCookie = !!(existing.linkedin_li_at ?? "").trim();
 
@@ -704,7 +900,7 @@ export async function updateLinkedInAccount(input: {
       returning linkedin_li_at, linkedin_email`;
     saved = rows[0];
   } else if (haveCookie) {
-    // Email-only update — keep existing session cookie.
+    // Email-only update - keep existing session cookie.
     const rows = await sql<{ linkedin_li_at: string | null; linkedin_email: string | null }[]>`
       update onboarding_states set
         linkedin_email = ${email},
@@ -720,7 +916,7 @@ export async function updateLinkedInAccount(input: {
   }
 
   if (!saved) {
-    return { ok: false, error: "Save failed — no row updated. Refresh and try again." };
+    return { ok: false, error: "Save failed - no row updated. Refresh and try again." };
   }
 
   const savedLi = (saved.linkedin_li_at ?? "").trim();
@@ -728,13 +924,13 @@ export async function updateLinkedInAccount(input: {
   if (savedEmail.toLowerCase() !== email) {
     return {
       ok: false,
-      error: "Email did not persist — please try again.",
+      error: "Email did not persist - please try again.",
     };
   }
   if (liAt && savedLi !== liAt) {
     return {
       ok: false,
-      error: "Cookie did not persist — please paste li_at again.",
+      error: "Cookie did not persist - please paste li_at again.",
     };
   }
 
@@ -755,15 +951,30 @@ export async function updateLinkedInAccount(input: {
   };
 }
 
-/** Disconnect LinkedIn session (stops user-cookie discovery until reconnected). */
+/** Disconnect LinkedIn (clears Unipile binding + legacy cookie). */
 export async function disconnectLinkedInAccount(): Promise<{ ok: boolean; error?: string }> {
   const ctx = await getOnboardingContext();
   if (!ctx?.dbUserId) return { ok: false, error: "Not signed in." };
+
+  // Prefer Go path so unipile_account_id is cleared with the same code as the API.
+  try {
+    await fetch(`${GO_API_URL}/v1/linkedin/disconnect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: ctx.dbUserId }),
+      cache: "no-store",
+    });
+  } catch {
+    /* fall through to local SQL */
+  }
+
   const sql = getSql();
   const rows = await sql`
     update onboarding_states set
       linkedin_li_at = null,
       linkedin_email = null,
+      unipile_account_id = null,
+      unipile_connected_at = null,
       updated_at = now()
     where user_id = ${ctx.dbUserId}::uuid
     returning user_id`;
@@ -777,8 +988,8 @@ export async function disconnectLinkedInAccount(): Promise<{ ok: boolean; error?
   return { ok: true };
 }
 
-// registerWatcherJobs seeds watcher_jobs from campaign competitor_urls +
-// pain_keywords + titles so the always-on Watcher can start immediately.
+// registerWatcherJobs seeds watcher_jobs from campaign ICP (legacy path).
+// Discovery at launch already seeds job-change + Matches your ICP.
 export async function registerWatcherJobs(): Promise<{ count: number; error?: string }> {
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return { count: 0, error: "No campaign yet." };
@@ -789,14 +1000,38 @@ export async function registerWatcherJobs(): Promise<{ count: number; error?: st
       competitor_urls: string[] | null;
       pain_keywords: string[] | null;
       decision_maker_roles: string[] | null;
+      industries: string[] | null;
+      countries: string[] | null;
+      company_sizes: string[] | null;
+      icp: unknown;
     }[]
   >`
-    select competitor_urls, pain_keywords, decision_maker_roles
+    select competitor_urls, pain_keywords, decision_maker_roles,
+           industries, countries, company_sizes, icp
     from campaigns where id = ${ctx.campaignId}`;
 
   const competitors = camp?.competitor_urls ?? [];
-  const keywords = camp?.pain_keywords ?? [];
-  const titles = camp?.decision_maker_roles ?? [];
+  const keywords = (camp?.pain_keywords ?? []).slice(0, 5); // cap for cost/volume
+  const titles = (camp?.decision_maker_roles ?? []).slice(0, 6);
+  const industries = camp?.industries ?? [];
+  const locations = camp?.countries ?? [];
+  const sizes = camp?.company_sizes ?? [];
+
+  let jobChangeDays = 150;
+  if (camp?.icp && typeof camp.icp === "object" && camp.icp !== null) {
+    const d = camp.icp as { job_change_max_days?: number };
+    if (d.job_change_max_days && d.job_change_max_days > 0) {
+      jobChangeDays = d.job_change_max_days;
+    }
+  }
+
+  const payload = {
+    icp_titles: titles,
+    icp_industries: industries,
+    icp_locations: locations,
+    icp_sizes: sizes,
+    job_change_max_days: jobChangeDays,
+  };
 
   // Clear prior pending jobs for this campaign so re-launch is idempotent-ish.
   await sql`
@@ -804,7 +1039,39 @@ export async function registerWatcherJobs(): Promise<{ count: number; error?: st
     where campaign_id = ${ctx.campaignId} and status in ('pending', 'active')`;
 
   let count = 0;
-  for (const u of competitors) {
+
+  // 1) Job change - one job per top title (discovery already seeded a batch at launch).
+  for (const title of titles.slice(0, 4)) {
+    if (!title?.trim()) continue;
+    await sql`
+      insert into watcher_jobs (campaign_id, job_kind, target_keyword, status, payload)
+      values (
+        ${ctx.campaignId},
+        'job_change',
+        ${title.trim()},
+        'pending',
+        ${JSON.stringify(payload)}
+      )`;
+    count++;
+  }
+
+  // 2) Hiring
+  for (const title of titles.slice(0, 3)) {
+    if (!title?.trim()) continue;
+    await sql`
+      insert into watcher_jobs (campaign_id, job_kind, target_keyword, status, payload)
+      values (
+        ${ctx.campaignId},
+        'hiring',
+        ${title.trim()},
+        'pending',
+        ${JSON.stringify(payload)}
+      )`;
+    count++;
+  }
+
+  // 3) Competitor engagement (cap 3 company pages)
+  for (const u of competitors.slice(0, 3)) {
     if (!u?.trim()) continue;
     await sql`
       insert into watcher_jobs (campaign_id, job_kind, target_url, status, payload)
@@ -813,11 +1080,13 @@ export async function registerWatcherJobs(): Promise<{ count: number; error?: st
         'competitor_posts',
         ${u.trim()},
         'pending',
-        ${JSON.stringify({ icp_titles: titles })}
+        ${JSON.stringify(payload)}
       )`;
     count++;
   }
-  for (const kw of keywords) {
+
+  // Optional pain keywords (secondary volume)
+  for (const kw of keywords.slice(0, 3)) {
     if (!kw?.trim()) continue;
     await sql`
       insert into watcher_jobs (campaign_id, job_kind, target_keyword, status, payload)
@@ -826,24 +1095,15 @@ export async function registerWatcherJobs(): Promise<{ count: number; error?: st
         'pain_keywords',
         ${kw.trim()},
         'pending',
-        ${JSON.stringify({ icp_titles: titles })}
+        ${JSON.stringify(payload)}
       )`;
     count++;
   }
-  // Hiring only — job_change disabled (was dumping non-ICP feed people into Contacts).
-  await sql`
-    insert into watcher_jobs (campaign_id, job_kind, status, payload)
-    values (
-      ${ctx.campaignId},
-      'hiring',
-      'pending',
-      ${JSON.stringify({ icp_titles: titles })}
-    )`;
-  count++;
+
   return { count };
 }
 
-/** @deprecated discovery preview removed — kept as alias for any stale imports */
+/** @deprecated discovery preview removed - kept as alias for any stale imports */
 export async function enableOutreachAndPreview(): Promise<{
   jobId?: string;
   error?: string;
@@ -855,7 +1115,7 @@ export async function enableOutreachAndPreview(): Promise<{
 
 
 
-// Re-runs the fast preview pass — used to recover from a failed preview without
+// Re-runs the fast preview pass - used to recover from a failed preview without
 // walking back through the plan + LinkedIn steps.
 export async function startPreviewDiscovery(): Promise<JobStart> {
   const ctx = await getOnboardingContext();
@@ -902,22 +1162,22 @@ export async function resumeDiscoveryIfNeeded(): Promise<JobStart> {
     limit 1`;
 
   if (existing?.status === "done") {
-    // Full discovery already completed — no need to re-run.
+    // Full discovery already completed - no need to re-run.
     return { job_id: existing.id };
   }
   if (existing?.status === "running") {
-    // Already in progress — return the running job so the widget can track it.
+    // Already in progress - return the running job so the widget can track it.
     return { job_id: existing.id };
   }
 
-  // No full run yet — fire one now with all queries.
+  // No full run yet - fire one now with all queries.
   return startGoJob("/v1/discovery/run", {
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
   });
 }
 
-// ─── Step 5 — Discovery review ───────────────────────────────────────────────
+// ─── Step 5 - Discovery review ───────────────────────────────────────────────
 
 export type DiscoveryReview = {
   summary: { companies: number; people: number; qualified: number; hot_leads: number };
@@ -950,37 +1210,20 @@ type PersonSignal = {
   Text?: string;
 };
 
-// Derive the clean, standardized SIGNAL label shown in discovery — the same two
+// Derive the clean, standardized SIGNAL label shown in discovery - the same two
 // framings the dashboard uses. Gated on the contact's REAL signals:
-//   • verified recent job change (join language / LinkedIn 90d insight)
+//   • verified recent job change (join language / role-start window)
 //   • otherwise an ICP-matched, active contact → LinkedIn activity
 function deriveContactSignal(signals: unknown): string {
   const list: PersonSignal[] = Array.isArray(signals) ? signals : [];
   const find = (kind: string) =>
     list.find((s) => (s?.kind ?? s?.Kind) === kind);
-  const text = (s: PersonSignal | undefined) =>
-    (s?.label ?? s?.Label ?? s?.text ?? s?.Text ?? "").trim();
 
-  // Priority: real buying triggers first (freshest intent), then generic fit.
+  // Priority: real buying triggers first (freshest intent), then Matches your ICP.
   const jc = find("job_change");
-  if (jc) return "Strategic window: job change under 90 days";
-  const hiring = find("hiring");
-  if (hiring) return "Hiring signal (actively hiring)";
-  const icp = find("icp_match");
-  if (icp) return "Matches your ICP";
-  const ce = find("competitor_engagement");
-  if (ce) return "Just engaged with a LinkedIn post";
-  const post = find("post");
-  if (post) {
-    const lbl = text(post);
-    if (lbl && /competitor post engagement/i.test(lbl)) {
-      return "Just engaged with a LinkedIn post";
-    }
-    return lbl || "Just engaged with a LinkedIn post";
-  }
-  const funding = find("funding");
-  if (funding) return text(funding) || "Recently funded";
-  return "Top 5% most active in your ICP (LinkedIn)";
+  if (jc) return "Strategic window: job change under 150 days";
+  if (find("hiring") || find("icp_match")) return "Matches your ICP";
+  return "Matches your ICP";
 }
 
 export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | null> {
@@ -1001,7 +1244,7 @@ export async function getDiscoveryReview(limit = 4): Promise<DiscoveryReview | n
         where campaign_id = ${ctx.campaignId} and upper(decision) = 'HOT_LEAD') as hot_leads`;
 
   // distinct on (company): keep the single best qualification per company so the
-  // same company (and its contact) never appears twice — even if both the preview
+  // same company (and its contact) never appears twice - even if both the preview
   // and full run produced a qualification row for it. Then take the top N.
   const rows = await sql<
     (Omit<DiscoveryReview["opportunities"][number], "signal"> & {
@@ -1072,26 +1315,43 @@ export async function finishDiscoveryStep(): Promise<{ ok: boolean }> {
   return { ok: true };
 }
 
-// ─── Step 6 — Agent launch ───────────────────────────────────────────────────
+// ─── Step 4 - Agent launch ───────────────────────────────────────────────────
 
-export async function startAgentLaunch(agentName: string): Promise<JobStart> {
+export async function startAgentLaunch(
+  agentName: string
+): Promise<JobStart & { agentId?: string }> {
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return { error: "No campaign yet." };
   const sql = getSql();
+  const name = agentName.trim() || "GTM Agent";
   await sql`update campaigns set status = 'active' where id = ${ctx.campaignId}`;
 
-  // Register Watcher work items before agent launch so the first signal pass
-  // can begin as soon as voyagerwatcher is running.
-  const jobs = await registerWatcherJobs();
-  if (jobs.error) {
-    return { error: jobs.error };
-  }
+  // Create/refresh the agent row immediately so the UI can open the workspace
+  // while discovery continues in the background.
+  const [agent] = await sql<{ id: string }[]>`
+    insert into agents (
+      campaign_id, name, status, last_run_at,
+      companies_processed, contacts_found, qualified_count,
+      drafts_generated, replies_count, meetings_count
+    ) values (
+      ${ctx.campaignId}, ${name}, 'running', now(),
+      0, 0, 0, 0, 0, 0
+    )
+    on conflict (campaign_id) do update set
+      name = excluded.name,
+      status = 'running',
+      last_run_at = now()
+    returning id`;
 
-  return startGoJob("/v1/agent/launch", {
+  // Discovery-only path - do not seed Voyager/Watcher jobs.
+  // LinkedIn is only used later for invite + message (Agent Settings connect).
+  const job = await startGoJob("/v1/agent/launch", {
     user_id: ctx.dbUserId,
     campaign_id: ctx.campaignId,
-    agent_name: agentName,
+    agent_name: name,
   });
+  if (job.error) return { error: job.error };
+  return { ...job, agentId: agent?.id };
 }
 
 export async function completeOnboarding(): Promise<{ ok: boolean }> {
@@ -1146,7 +1406,7 @@ export async function getJob(jobId: string): Promise<JobView | null> {
   };
 }
 
-// Latest job of a kind for the current user — lets a refreshed page resume
+// Latest job of a kind for the current user - lets a refreshed page resume
 // polling a still-running backend task.
 export async function getLatestJob(kind: string): Promise<JobView | null> {
   const ctx = await getOnboardingContext();
@@ -1200,13 +1460,15 @@ export async function getLinkedInInviteSettings(): Promise<LinkedInInviteSetting
         and sent_at > now() - interval '7 days'`;
     usedThisWeek = usedRow?.n ?? 0;
   }
+  const raw = limitRow?.linkedin_weekly_invite_limit ?? MAX_WEEKLY_INVITES;
   return {
-    limit: limitRow?.linkedin_weekly_invite_limit ?? MAX_WEEKLY_INVITES,
+    // Clamp legacy rows that still have 150 so the UI stays under the product max.
+    limit: Math.min(Math.max(raw, 1), MAX_WEEKLY_INVITES),
     usedThisWeek,
   };
 }
 
-// Persists the weekly invitation cap. The cap can only be lowered — anything
+// Persists the weekly invitation cap. The cap can only be lowered - anything
 // above 150 is rejected, matching LinkedIn's safe ceiling (and the DB CHECK).
 export async function saveLinkedInInviteLimit(
   value: number
@@ -1229,9 +1491,10 @@ export async function saveLinkedInInviteLimit(
 }
 
 export async function goBackToPlan(): Promise<void> {
+  // Plan step removed - send user back to ICP.
   const ctx = await getOnboardingContext();
   if (!ctx) return;
-  await setOnboardingStep(ctx.dbUserId, "plan");
+  await setOnboardingStep(ctx.dbUserId, "icp");
 }
 
 export async function cancelJob(jobId: string): Promise<{ ok: boolean; error?: string }> {

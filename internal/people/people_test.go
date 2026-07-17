@@ -27,7 +27,7 @@ func (f *fakeFetcher) Fetch(_ context.Context, pageURL string) (*gather.FetchedP
 func teamPageMarkdown() string {
 	return strings.Join([]string{
 		"# Our Team",
-		"Jane Founder — Co-Founder & CEO",
+		"Jane Founder - Co-Founder & CEO",
 		"Building payment infrastructure. We use Go and Kubernetes on AWS.",
 		"John Smith, CTO",
 		"We're hiring engineers as we expand into new markets.",

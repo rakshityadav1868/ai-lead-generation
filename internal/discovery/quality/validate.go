@@ -13,7 +13,7 @@ import (
 )
 
 // RejectReason is a machine-readable reason a candidate was blocked from the
-// graph. Every rejection carries one — Discovery never silently drops a
+// graph. Every rejection carries one - Discovery never silently drops a
 // candidate.
 type RejectReason string
 
@@ -38,7 +38,7 @@ type RejectedCandidate struct {
 
 // Thresholds configures the quality gate. A candidate below MinQuality is
 // rejected UNLESS it carries strong external evidence (best evidence
-// confidence >= StrongEvidence) — Discovery is recall-first and lets strong
+// confidence >= StrongEvidence) - Discovery is recall-first and lets strong
 // evidence rescue thin metadata.
 type Thresholds struct {
 	MinQuality     int
@@ -98,7 +98,7 @@ func ValidateCandidates(cands []merge.CandidateCompany, th Thresholds) (accepted
 	sort.SliceStable(ordered, func(i, j int) bool {
 		qi, qj := QualityScore(ordered[i]), QualityScore(ordered[j])
 		if qi != qj {
-			return qi > qj // higher quality first — becomes the dedup winner
+			return qi > qj // higher quality first - becomes the dedup winner
 		}
 		return strings.ToLower(ordered[i].Name) < strings.ToLower(ordered[j].Name)
 	})
@@ -206,7 +206,7 @@ func ValidateGraphIntegrity(g *graph.KnowledgeGraph) ValidationReport {
 	compNodes := g.GetNodesByType(graph.NodeTypeCandidateCompany)
 	evNodes := g.GetNodesByType(graph.NodeTypeEvidence)
 
-	// STEP 7 — Before Validation
+	// STEP 7 - Before Validation
 	fmt.Printf("[BEFORE VALIDATION]\nCompanies: %d\nEvidence Nodes: %d\nRelationships: %d\n\n", len(compNodes), len(evNodes), len(g.Relationships))
 	for _, comp := range compNodes {
 		fmt.Printf("Company:\n%s\nEvidenceIDs:\n%d\nRelationships:\n%d\n\n", comp.ID, len(comp.EvidenceIDs), len(comp.Relationships))

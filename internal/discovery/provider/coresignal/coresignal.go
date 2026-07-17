@@ -1,14 +1,14 @@
 // Package coresignal adapts Coresignal's Company Data API (cdapi v2) to the
 // provider interface. Coresignal runs its own data-collection infrastructure and
-// exposes it as a plain REST API, so — like the harvest/hiring providers — there
+// exposes it as a plain REST API, so - like the harvest/hiring providers - there
 // is no LinkedIn account or cookie involved and zero ban risk on our side. Auth
 // is a single API key (CORESIGNAL_API_KEY) sent in the `apikey` header.
 //
 // Every capability is a TWO-STEP call, which is how cdapi v2 works:
 //
-//  1. SEARCH   POST .../{dataset}/search/es_dsl   — an Elasticsearch DSL body →
+//  1. SEARCH   POST .../{dataset}/search/es_dsl   - an Elasticsearch DSL body →
 //     returns a bare JSON array of record IDs.
-//  2. COLLECT  GET  .../{dataset}/collect/{id}     — one call per ID → the full
+//  2. COLLECT  GET  .../{dataset}/collect/{id}     - one call per ID → the full
 //     record. Each collect spends a credit, so the number of collects is hard-
 //     capped by the ICP's MaxPeople / MaxCompanies to protect the budget.
 //
@@ -44,11 +44,11 @@ const (
 	employeeDataset = "employee_multi_source"
 	companyDataset  = "company_multi_source"
 
-	// jobChangeWindowDays bounds "recently changed jobs" — the buying window a new
+	// jobChangeWindowDays bounds "recently changed jobs" - the buying window a new
 	// leader re-tools in. Matches the harvest provider's 90-day window.
 	jobChangeWindowDays = 90
 
-	// fundingWindowDays bounds "recently funded" — fresh capital = fresh budget.
+	// fundingWindowDays bounds "recently funded" - fresh capital = fresh budget.
 	fundingWindowDays = 180
 
 	// maxCollectHardCap is an absolute ceiling on collect calls per Fetch, a final
@@ -123,8 +123,8 @@ func New(apiKey string, opts ...Option) *Provider {
 func (p *Provider) Name() string { return "coresignal" }
 
 // Capabilities: Coresignal is kept ONLY for job-change people while a cheaper
-// replacement for that one signal is built. FindFunding is dropped — the free
-// `news` RSS provider already covers funding — and EnrichPerson/FindEmails move
+// replacement for that one signal is built. FindFunding is dropped - the free
+// `news` RSS provider already covers funding - and EnrichPerson/FindEmails move
 // to the `emailfinder` waterfall (see internal/discovery/provider/emailfinder),
 // which costs a fraction of a Coresignal collect credit per email.
 func (p *Provider) Capabilities() []provider.Capability {

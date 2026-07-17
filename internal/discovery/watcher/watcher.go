@@ -126,7 +126,7 @@ func New(repo signalstore.Repository, pool *voyager.Pool, poller Poller, log *sl
 // RunOnce processes at most one poll per ready account.
 //
 // Invariant: NEVER claim a job unless an account is ready to poll immediately.
-// That kills the claim→release→reclaim spam loop (the old "release job — no ready
+// That kills the claim→release→reclaim spam loop (the old "release job - no ready
 // account" thrash).
 func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err error) {
 	now := time.Now()
@@ -141,11 +141,11 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 		if w.pool.Len() == 0 {
 			return 0, 0, nil
 		}
-		// Single check + optional short sleep — NEVER claim while cooling.
+		// Single check + optional short sleep - NEVER claim while cooling.
 		// Do not loop forever here (that hung tests and delayed cancels).
 		wait := w.pool.SoonestWait(now)
 		if wait < 0 {
-			w.log.Info("no usable LinkedIn account — idle tick")
+			w.log.Info("no usable LinkedIn account - idle tick")
 			return 0, 0, nil
 		}
 		if wait > 0 {
@@ -153,14 +153,14 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 			if sleepFor > 15*time.Second {
 				sleepFor = 15 * time.Second
 			}
-			w.log.Info("account gap — sleeping (no job claim)", "wait", sleepFor.String())
+			w.log.Info("account gap - sleeping (no job claim)", "wait", sleepFor.String())
 			select {
 			case <-ctx.Done():
 				return 0, 0, ctx.Err()
 			case <-time.After(sleepFor):
 			}
 			// One re-check after sleep. If still cooling (partial 15s cap, clock skew),
-			// leave without claiming — next RunOnce will wait again. No claim/release spin.
+			// leave without claiming - next RunOnce will wait again. No claim/release spin.
 			now = time.Now()
 			wait = w.pool.SoonestWait(now)
 			if wait != 0 {
@@ -172,7 +172,7 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 	// Only claim as many jobs as we have ready accounts *right now*.
 	ready := w.countReadyAccounts(now)
 	if w.RequireAccount && ready == 0 {
-		// Race: became unready between SoonestWait and here — do not claim.
+		// Race: became unready between SoonestWait and here - do not claim.
 		return 0, 0, nil
 	}
 	limit := w.JobsPerTick
@@ -212,13 +212,13 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 		if w.pool.HasCampaignBindings() {
 			acct = w.pool.ForCampaignReady(job.CampaignID, now)
 			if acct == nil {
-				// Owner cookie cooling, exhausted, or unbound — release this job only.
+				// Owner cookie cooling, exhausted, or unbound - release this job only.
 				_ = w.repo.ReleaseJob(ctx, job.ID)
 				if bound := w.pool.ForCampaign(job.CampaignID); bound == nil {
-					w.log.Warn("no LinkedIn cookie bound for campaign — job released",
+					w.log.Warn("no LinkedIn cookie bound for campaign - job released",
 						"job", job.ID, "campaign", job.CampaignID)
 				} else {
-					w.log.Info("campaign cookie not ready — job released for later",
+					w.log.Info("campaign cookie not ready - job released for later",
 						"job", job.ID, "campaign", job.CampaignID, "account", bound.ID)
 				}
 				continue
@@ -229,10 +229,10 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 		if acct == nil {
 			if w.RequireAccount {
 				// Rare after pre-wait (e.g. soft-disable mid-batch). Release ALL
-				// remaining claims so they are free immediately — never leave them
+				// remaining claims so they are free immediately - never leave them
 				// stuck until StaleAfter, and never re-claim/release in a tight loop.
 				w.releaseJobs(ctx, jobs[i:])
-				w.log.Info("account not ready after claim — released remaining, ending tick",
+				w.log.Info("account not ready after claim - released remaining, ending tick",
 					"job", job.ID, "kind", job.JobKind, "released", len(jobs)-i)
 				return processed, written, nil
 			}
@@ -256,7 +256,7 @@ func (w *Watcher) RunOnce(ctx context.Context) (processed int, written int, err 
 			"target", firstNonEmpty(job.TargetURL, job.TargetKeyword),
 		)
 		findings, pollErr := w.poller.Poll(ctx, acct, job)
-		// Pacing is per-HTTP inside HTTPClient.GetJSON — do NOT RecordSuccess here
+		// Pacing is per-HTTP inside HTTPClient.GetJSON - do NOT RecordSuccess here
 		// (that double-counted and made job-level gaps while GETs still burst).
 		if pollErr != nil {
 			w.log.Warn("watcher poll failed", "job", job.ID, "kind", job.JobKind, "account", acct.ID, "err", pollErr)
@@ -298,7 +298,7 @@ func zeroFindingsHint(kind string) string {
 	case signalstore.JobFunding:
 		return "no posts with real funding language"
 	default:
-		return "poll returned empty — check cookie, geo, ICP titles, daily search budget"
+		return "poll returned empty - check cookie, geo, ICP titles, daily search budget"
 	}
 }
 
@@ -331,7 +331,7 @@ func (w *Watcher) persistFindings(ctx context.Context, job signalstore.WatcherJo
 			Sizes:       job.ICPSizes,
 			Locations:   job.ICPLocations,
 		}
-		// Never evaluate without geo allowlist — cookie locale would slip through.
+		// Never evaluate without geo allowlist - cookie locale would slip through.
 		if len(icp.Locations) == 0 {
 			icp.Locations = []string{"United States", "United Kingdom", "Canada", "Australia"}
 		}
@@ -464,7 +464,7 @@ func (w *Watcher) RunBatch(ctx context.Context, targetLeads int, maxDur time.Dur
 
 	// Resume from DB for this campaign only (not global leftover contacts).
 	if n, err := w.repo.CountWarmLeads(ctx, w.CampaignID); err != nil {
-		w.log.Warn("count existing warm leads failed — starting from 0", "err", err)
+		w.log.Warn("count existing warm leads failed - starting from 0", "err", err)
 	} else if n > 0 {
 		res.LeadsWritten = n
 		w.log.Info("batch resume from existing contacts",
@@ -486,7 +486,7 @@ func (w *Watcher) RunBatch(ctx context.Context, targetLeads int, maxDur time.Dur
 			res.Duration = time.Since(start)
 			w.log.Info("batch stopped (interrupt/cancel)",
 				"leads", res.LeadsWritten, "target", targetLeads, "duration", res.Duration.String(),
-				"note", "contacts are saved — re-run -batch to continue from leads_so_far")
+				"note", "contacts are saved - re-run -batch to continue from leads_so_far")
 			return res, ctx.Err()
 		}
 		if time.Now().After(deadline) {

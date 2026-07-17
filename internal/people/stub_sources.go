@@ -87,7 +87,7 @@ func (s *linkedinEmployeesSource) Find(ctx context.Context, c CompanyInput, role
 					Source:        s.Name(),
 					Type:          evidenceTypeLabel(s.Name()),
 					URL:           r.URL,
-					MatchedText:   r.Title + " — " + r.Snippet,
+					MatchedText:   r.Title + " - " + r.Snippet,
 					Confidence:    baseConfidence(s.Name()),
 					ParserVersion: ParserVersion,
 					ExtractedAt:   now,
@@ -170,7 +170,7 @@ func (s *linkedinSearchSource) Find(ctx context.Context, c CompanyInput, roles [
 					Source:        s.Name(),
 					Type:          evidenceTypeLabel(s.Name()),
 					URL:           r.URL,
-					MatchedText:   r.Title + " — " + r.Snippet,
+					MatchedText:   r.Title + " - " + r.Snippet,
 					Confidence:    baseConfidence(s.Name()),
 					ParserVersion: ParserVersion,
 					ExtractedAt:   now,
@@ -570,7 +570,7 @@ func parseLinkedInProfile(r search.Result, companyName string) (name, title stri
 	}
 	
 	parts := strings.FieldsFunc(t, func(rn rune) bool {
-		return rn == '-' || rn == '—' || rn == '|'
+		return rn == '-' || rn == '-' || rn == '|'
 	})
 	if len(parts) == 0 {
 		return "", "", false

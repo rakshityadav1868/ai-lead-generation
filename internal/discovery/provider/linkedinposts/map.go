@@ -11,7 +11,7 @@ import (
 // mapEngager converts one company-posts dataset row into a canonical Person when
 // the row represents an ENGAGER (a reaction or a comment), attaching a SignalPost
 // that records which competitor they engaged with. The competitor's own post rows
-// (type == "post" with no reaction) are skipped — we want the audience, not the
+// (type == "post" with no reaction) are skipped - we want the audience, not the
 // author.
 //
 // Row shapes (harvestapi):
@@ -22,7 +22,7 @@ func mapEngager(raw map[string]any, competitor string) (provider.Person, bool) {
 	typ := strings.ToLower(firstStr(raw, "type"))
 	_, isReaction := raw["reactionType"]
 
-	// Skip the competitor's own post rows — only engagers are leads.
+	// Skip the competitor's own post rows - only engagers are leads.
 	if typ == "post" && !isReaction {
 		return provider.Person{}, false
 	}
@@ -113,7 +113,7 @@ func mapAuthor(raw map[string]any) (provider.Person, bool) {
 
 // gateByICP applies a lenient ICP title filter to raw engagers/authors: a person
 // whose headline/title matches any ICP target title is kept; a person with no
-// title information is also kept (never dropped for lacking data — same philosophy
+// title information is also kept (never dropped for lacking data - same philosophy
 // as the rest of the discovery layer). When the ICP carries no titles, everyone
 // passes.
 func gateByICP(people []provider.Person, icp provider.ICP) []provider.Person {

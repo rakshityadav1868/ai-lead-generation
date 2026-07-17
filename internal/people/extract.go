@@ -29,10 +29,10 @@ var roleKeywords = []string{
 }
 
 // extractPeopleFromPage scans one fetched page's markdown for decision makers.
-// It pairs a name line with an adjacent title line (either "Name — Title",
+// It pairs a name line with an adjacent title line (either "Name - Title",
 // "Name, Title", or a name followed by a title on the next non-empty line) and
 // keeps the person when the title looks like a role (either a target ICP role or
-// a generic decision-maker keyword). This is a heuristic — deterministic and
+// a generic decision-maker keyword). This is a heuristic - deterministic and
 // AI-free by design.
 func extractPeopleFromPage(page *gather.FetchedPage, roles []string, companyName string) []scrapedPerson {
 	if page == nil || strings.TrimSpace(page.Markdown) == "" {
@@ -66,7 +66,7 @@ func extractPeopleFromPage(page *gather.FetchedPage, roles []string, companyName
 	}
 
 	for i, line := range lines {
-		// Inline "Name — Title" / "Name, Title" / "Name | Title".
+		// Inline "Name - Title" / "Name, Title" / "Name | Title".
 		if name, title, ok := splitNameTitle(line, companyName); ok {
 			emit(name, title, line)
 			continue
@@ -75,7 +75,7 @@ func extractPeopleFromPage(page *gather.FetchedPage, roles []string, companyName
 		if looksLikeName(line, companyName) && i+1 < len(lines) {
 			next := strings.TrimSpace(lines[i+1])
 			if hasRoleKeyword(next) || roleMatch(next, roles) {
-				emit(line, next, line+" — "+next)
+				emit(line, next, line+" - "+next)
 			}
 		}
 	}
@@ -83,7 +83,7 @@ func extractPeopleFromPage(page *gather.FetchedPage, roles []string, companyName
 }
 
 // scrapedPerson is a raw name/title pair recovered from a page, pre-dedup.
-// Matched is the verbatim line(s) that produced the match — the raw evidence
+// Matched is the verbatim line(s) that produced the match - the raw evidence
 // text attached to the person.
 type scrapedPerson struct {
 	Name    string
@@ -91,7 +91,7 @@ type scrapedPerson struct {
 	Matched string
 }
 
-var nameTitleSep = regexp.MustCompile(`\s*[—\-–|,:]\s+`)
+var nameTitleSep = regexp.MustCompile(`\s*[-\--|,:]\s+`)
 
 // splitNameTitle splits an inline "Name <sep> Title" line, returning ok only
 // when the left side parses as a name.

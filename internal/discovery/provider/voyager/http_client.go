@@ -46,7 +46,7 @@ func NewHTTPClient(account *Account, transport http.RoundTripper) *HTTPClient {
 	c := &http.Client{
 		Timeout: 45 * time.Second,
 		Jar:     jar,
-		// Never auto-follow redirects for API calls — LinkedIn uses 302 → login
+		// Never auto-follow redirects for API calls - LinkedIn uses 302 → login
 		// when the session/CSRF is wrong; we need to see that status.
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -94,11 +94,11 @@ func (c *HTTPClient) EnsureSession(ctx context.Context) error {
 		},
 	}
 
-	// Bootstrap = one human-like open of /feed (NOT a 1s multi-hit burst — flag risk).
-	// Full 45–90s safe pace applies here and to every real API GetJSON after.
+	// Bootstrap = one human-like open of /feed (NOT a 1s multi-hit burst - flag risk).
+	// Full 45-90s safe pace applies here and to every real API GetJSON after.
 	slog.Info("voyager session bootstrap",
 		"account", c.account.ID,
-		"note", "single /feed open for CSRF — safe pace, no rapid login spam",
+		"note", "single /feed open for CSRF - safe pace, no rapid login spam",
 	)
 
 	if err := c.account.Pace(ctx, rand.New(rand.NewSource(time.Now().UnixNano()))); err != nil {
@@ -140,7 +140,7 @@ func (c *HTTPClient) EnsureSession(ctx context.Context) error {
 		csrf = fmt.Sprintf("ajax:%d", time.Now().UnixNano()/1e6)
 		slog.Info("voyager bootstrap using synthetic csrf",
 			"account", c.account.ID,
-			"note", "no JSESSIONID from /feed — ajax token fallback (no extra hits)",
+			"note", "no JSESSIONID from /feed - ajax token fallback (no extra hits)",
 		)
 	}
 
@@ -256,7 +256,7 @@ func (c *HTTPClient) GetJSON(ctx context.Context, path string) (status int, loca
 		c.account.RecordSuccess(time.Now())
 	}
 	if resp.StatusCode == 302 || resp.StatusCode == 303 || resp.StatusCode == 307 {
-		// Likely expired session — clear CSRF; after 2× 302 soft-disable (don't burn day).
+		// Likely expired session - clear CSRF; after 2× 302 soft-disable (don't burn day).
 		c.mu.Lock()
 		c.bootstraped = false
 		c.consecutive302++
@@ -358,7 +358,7 @@ func SearchPostsPath(keyword string) string {
 		enc + ",flagshipSearchIntent:SEARCH_SRP,queryParameters:(resultType:List(CONTENT)),includeFiltersInResponse:false)&count=10&start=0"
 }
 
-// SearchPeoplePath is a people type search (use sparingly — one page only).
+// SearchPeoplePath is a people type search (use sparingly - one page only).
 func SearchPeoplePath(keyword string) string {
 	return SearchPeoplePathPaged(keyword, "", 0, 5, nil)
 }

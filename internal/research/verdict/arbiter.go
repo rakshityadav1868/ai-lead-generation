@@ -71,7 +71,7 @@ type DimensionClaim struct {
 	EvidenceIDs []string `json:"evidence_ids"`
 }
 
-// Arbiter is the committee seam — the only per-company LLM call.
+// Arbiter is the committee seam - the only per-company LLM call.
 type Arbiter interface {
 	Assess(ctx context.Context, d research.CompanyDossier, icp ltypes.PlannerStrategy,
 		findings []research.Finding, topEvidence []research.EvidenceRecord) (*Assessment, error)
@@ -169,7 +169,7 @@ func slimDossier(d research.CompanyDossier) research.CompanyDossier {
 }
 
 // RankEvidence orders evidence best-first (tier, then richer content) and
-// returns at most k records — the committee's token budget.
+// returns at most k records - the committee's token budget.
 func RankEvidence(ev []research.EvidenceRecord, k int) []research.EvidenceRecord {
 	sorted := make([]research.EvidenceRecord, len(ev))
 	copy(sorted, ev)

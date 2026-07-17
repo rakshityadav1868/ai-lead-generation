@@ -1,16 +1,13 @@
 import { redirect } from "next/navigation";
-import { LinkedinStep } from "@/components/onboarding/LinkedinStep";
-import { getOnboardingContext } from "@/lib/onboarding/state";
-import { getSql } from "@/lib/db/client";
+import { getOnboardingContext, setOnboardingStep } from "@/lib/onboarding/state";
 
-export default async function LinkedinPage() {
+// LinkedIn cookie step removed - discovery does not need the user's li_at.
+// Anyone on this URL (bookmark / old session) is advanced to launch.
+export default async function LinkedInPage() {
   const ctx = await getOnboardingContext();
   if (!ctx) redirect("/");
-  if (!ctx.campaignId) redirect("/onboarding/goals");
-
-  const sql = getSql();
-  const [row] = await sql<{ linkedin_li_at: string | null }[]>`
-    select linkedin_li_at from onboarding_states where user_id = ${ctx.dbUserId}`;
-
-  return <LinkedinStep initialConnected={Boolean(row?.linkedin_li_at)} />;
+  if (ctx.campaignId) {
+    await setOnboardingStep(ctx.dbUserId, "launch");
+  }
+  redirect("/onboarding/launch");
 }

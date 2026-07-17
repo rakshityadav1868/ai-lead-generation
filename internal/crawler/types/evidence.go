@@ -16,11 +16,11 @@ type EvidenceAnchor struct {
 	PageType PageType `json:"page_type"`
 
 	// NearestHeading is the text content of the nearest heading element
-	// (h1–h6) that appears before this content in the DOM. Empty if no
+	// (h1-h6) that appears before this content in the DOM. Empty if no
 	// heading precedes this content.
 	NearestHeading string `json:"nearest_heading,omitempty"`
 
-	// HeadingLevel is the level (1–6) of the NearestHeading. 0 if none.
+	// HeadingLevel is the level (1-6) of the NearestHeading. 0 if none.
 	HeadingLevel int `json:"heading_level,omitempty"`
 
 	// HeadingAnchor is the id attribute of the NearestHeading element,

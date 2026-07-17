@@ -63,7 +63,7 @@ const (
 	NodeTypeContact     NodeType = "contact"
 	NodeTypeOutreach    NodeType = "outreach"
 
-	// People Graph Nodes (People stage — first-class decision-maker graph).
+	// People Graph Nodes (People stage - first-class decision-maker graph).
 	NodeTypePerson NodeType = "person"
 	NodeTypeRole   NodeType = "role"
 	NodeTypeSignal NodeType = "signal"

@@ -10,7 +10,7 @@ import (
 
 // NormalizeEntities performs Pass 1 of the reasoning pipeline. It normalizes
 // entity names (case, whitespace, common abbreviations, URL→brand conversion)
-// and applies type-specific quality filters. This pass is purely deterministic —
+// and applies type-specific quality filters. This pass is purely deterministic -
 // no AI.
 func NormalizeEntities(entities []extractor.Entity) []extractor.Entity {
 	// Collect all company names first so the technology filter can reference them.
@@ -86,13 +86,13 @@ func normalizeEntityValue(value string, nodeType graph.NodeType) string {
 	// Apply common abbreviation normalization (AI, API, SaaS, etc.).
 	value = applyAbbreviations(value)
 
-	// Apply singular normalization — strip trailing "s" for multi-word terms.
+	// Apply singular normalization - strip trailing "s" for multi-word terms.
 	// Only for feature and use_case nodes where plural variants are common.
 	if nodeType == graph.NodeTypeFeature || nodeType == graph.NodeTypeUseCase {
 		value = singularize(value)
 	}
 
-	// Normalize punctuation — trim leading/trailing hyphens and underscores.
+	// Normalize punctuation - trim leading/trailing hyphens and underscores.
 	value = strings.Trim(value, "-_")
 	value = strings.TrimSpace(value)
 
@@ -153,7 +153,7 @@ func urlToBrandName(raw string) string {
 	// Split by dots and common TLDs.
 	knownTLDs := map[string]bool{
 		"com": true, "io": true, "co": true, "net": true, "org": true,
-		"ai": false, // "ai" kept — it's meaningful (Parallel AI, etc.)
+		"ai": false, // "ai" kept - it's meaningful (Parallel AI, etc.)
 		"design": false, "app": false, "dev": false, "cloud": false,
 	}
 
@@ -195,14 +195,14 @@ func singularize(value string) string {
 		!strings.HasSuffix(last, "us") &&
 		!strings.HasSuffix(last, "is") &&
 		!strings.HasSuffix(last, "ies") { // already singular form
-		// Simple strip — handles "Refinements" → "Refinement", "Integrations" → "Integration"
+		// Simple strip - handles "Refinements" → "Refinement", "Integrations" → "Integration"
 		words[len(words)-1] = last[:len(last)-1]
 	}
 	return strings.Join(words, " ")
 }
 
 // isValidTechnology returns false for technology entities that are clearly not
-// technologies — e.g. company names, bare URLs, or blocklisted generic terms.
+// technologies - e.g. company names, bare URLs, or blocklisted generic terms.
 func isValidTechnology(value string, companyNames map[string]bool) bool {
 	lower := strings.ToLower(value)
 
@@ -266,7 +266,7 @@ func isValidCustomer(e extractor.Entity) bool {
 		return false
 	}
 
-	// Reject very short values — likely noise.
+	// Reject very short values - likely noise.
 	if len(strings.TrimSpace(e.Value)) < 3 {
 		return false
 	}
@@ -302,7 +302,7 @@ func isValidCompetitor(value string) bool {
 		}
 	}
 
-	// Reject very short values — likely noise.
+	// Reject very short values - likely noise.
 	if len(strings.TrimSpace(value)) < 3 {
 		return false
 	}

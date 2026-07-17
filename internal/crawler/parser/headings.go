@@ -7,7 +7,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/types"
 )
 
-// extractHeadings returns all h1–h6 elements in DOM order, preserving their
+// extractHeadings returns all h1-h6 elements in DOM order, preserving their
 // level, trimmed text content, and id attribute (anchor).
 func extractHeadings(doc *goquery.Document) []types.Heading {
 	var headings []types.Heading
@@ -117,7 +117,7 @@ func nearestHeadingContext(sel *goquery.Selection, pageURL string, pageType type
 	return anchor
 }
 
-// isHeadingTag returns true for h1–h6 tag names.
+// isHeadingTag returns true for h1-h6 tag names.
 func isHeadingTag(tagName string) bool {
 	switch tagName {
 	case "h1", "h2", "h3", "h4", "h5", "h6":

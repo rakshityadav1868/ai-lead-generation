@@ -6,7 +6,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 )
 
-// ParseOutcome records the result of parsing one collected page — success or a
+// ParseOutcome records the result of parsing one collected page - success or a
 // typed rejection code. It lets the parser report quantify success rate and
 // invalid-page reasons without coupling to the parser package.
 type ParseOutcome struct {

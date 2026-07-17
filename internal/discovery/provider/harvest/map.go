@@ -27,7 +27,7 @@ func mapProfile(raw map[string]any) (provider.Person, bool) {
 		return provider.Person{}, false
 	}
 
-	// Company link — take the current position's company. HarvestAPI does not
+	// Company link - take the current position's company. HarvestAPI does not
 	// return a real website domain, but it returns the company's canonical
 	// LinkedIn URL, which is a stable join key that merges with Apollo's org
 	// LinkedIn URL.
@@ -37,7 +37,7 @@ func mapProfile(raw map[string]any) (provider.Person, bool) {
 
 	// Job-change signal (the intent layer). If the person started their current
 	// role within the last 90 days, they are in the "new leader re-tools and buys"
-	// window — a timing signal, not just ICP fit. This is additive: it tags the
+	// window - a timing signal, not just ICP fit. This is additive: it tags the
 	// person so new-in-role buyers surface; nobody is dropped for lacking it.
 	if days := currentTenureDays(raw); days >= 0 && days <= jobChangeWindowDays {
 		p.Signals = append(p.Signals, provider.Signal{
@@ -63,7 +63,7 @@ func mapProfile(raw map[string]any) (provider.Person, bool) {
 }
 
 // jobChangeWindowDays is the tenure ceiling (in days) under which a person counts
-// as "recently changed jobs" — the strategic buying window.
+// as "recently changed jobs" - the strategic buying window.
 const jobChangeWindowDays = 90
 
 // jobChangeText renders a human-readable job-change signal label.
@@ -83,7 +83,7 @@ func jobChangeText(title string, days int) string {
 // ("Present") role, or -1 when it cannot be determined. It reads the startDate of
 // the experience entry marked Present, falling back to currentPosition. HarvestAPI
 // reports dates as a {year, month, text} object, so a missing month is treated as
-// January (a conservative upper bound on tenure — never over-flags someone as new).
+// January (a conservative upper bound on tenure - never over-flags someone as new).
 func currentTenureDays(raw map[string]any) int {
 	start := func(m map[string]any) (int, bool) {
 		sd, ok := m["startDate"].(map[string]any)
@@ -181,7 +181,7 @@ func currentCompany(raw map[string]any) (name, companyLinkedIn string) {
 				return name, companyLinkedIn
 			}
 		}
-		// No "Present" role — fall back to the first experience entry.
+		// No "Present" role - fall back to the first experience entry.
 		if len(exps) > 0 {
 			if m, ok := exps[0].(map[string]any); ok {
 				take(m)

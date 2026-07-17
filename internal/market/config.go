@@ -23,7 +23,7 @@ type Config struct {
 	// MaxPages is the hard budget on total external pages downloaded.
 	// This caps the total evidence collection cost.
 	MaxPages int
-	// MinConfidence is the minimum confidence score (0–100) for a node to be
+	// MinConfidence is the minimum confidence score (0-100) for a node to be
 	// written into the Market Knowledge Graph.
 	MinConfidence int
 	// TargetDomain is the company's own domain. Pages from this domain are

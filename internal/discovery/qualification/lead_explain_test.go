@@ -8,7 +8,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 )
 
-// §5 — AI qualification never returns only a number: a qualified lead carries a
+// §5 - AI qualification never returns only a number: a qualified lead carries a
 // full structured explanation combining deterministic signals + LLM reasoning.
 func TestExplanation_PopulatedForQualifiedLead(t *testing.T) {
 	res, err := New(newLeadMock()).EvaluateLead(context.Background(), leadInput())
@@ -41,7 +41,7 @@ func TestExplanation_PopulatedForQualifiedLead(t *testing.T) {
 	}
 }
 
-// §5 — even a rejected lead gets a structured explanation (risk factors, missing
+// §5 - even a rejected lead gets a structured explanation (risk factors, missing
 // info), never just a number, and people scoring is skipped.
 func TestExplanation_PopulatedForRejectedLead(t *testing.T) {
 	m := llm.NewMockProvider()

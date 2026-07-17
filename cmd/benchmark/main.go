@@ -22,7 +22,7 @@ func main() {
 
 	var (
 		providerFlag = flag.String("provider", "openrouter", "LLM provider: openrouter | gemini")
-		modelFlag    = flag.String("model", "deepseek/deepseek-chat", "LLM model name")
+		modelFlag    = flag.String("model", "deepseek/deepseek-v4-flash", "LLM model name")
 	)
 	flag.Parse()
 

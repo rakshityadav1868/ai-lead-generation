@@ -41,7 +41,7 @@ type Memory struct {
 
 // LoadMemory opens (or initializes) the memory store rooted at stateDir. When
 // the on-disk cache was written under a different CacheVersion (or is a legacy
-// unversioned file), it is discarded — cache invalidation on upgrade — so a
+// unversioned file), it is discarded - cache invalidation on upgrade - so a
 // schema change never serves stale-shaped artifacts.
 func LoadMemory(stateDir string) *Memory {
 	m := &Memory{stateDir: stateDir, Entries: make(map[string]memoryEntry)}
@@ -82,7 +82,7 @@ func Fingerprint(in CompanyInput) string {
 
 // Lookup returns the remembered result when it is still fresh. A result is stale
 // (cache miss) when: the fingerprint changed (inputs differ), the TTL elapsed, or
-// it was produced by a different ParserVersion — so a parser upgrade forces a
+// it was produced by a different ParserVersion - so a parser upgrade forces a
 // re-discovery even within the TTL.
 func (m *Memory) Lookup(in CompanyInput, ttl time.Duration, now time.Time) (CompanyPeople, bool) {
 	m.mu.Lock()
@@ -106,7 +106,7 @@ func (m *Memory) Lookup(in CompanyInput, ttl time.Duration, now time.Time) (Comp
 }
 
 // LoadArtifact returns a company's last persisted people result regardless of
-// freshness or fingerprint — used by the incremental merge so a re-discovery
+// freshness or fingerprint - used by the incremental merge so a re-discovery
 // preserves confirmed people (stable IDs + CreatedAt) and only inserts the
 // delta. Returns ok=false when nothing was cached.
 func (m *Memory) LoadArtifact(companyID string) (CompanyPeople, bool) {

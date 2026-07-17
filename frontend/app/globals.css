@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  /* Palette — warm paper base, botanical greens, muted violet, soft amber */
+  /* Palette - warm paper base, botanical greens, muted violet, soft amber */
   --color-cream: #faf9f5;
   --color-paper: #f4f2ec;
   --color-ink: #17201a;

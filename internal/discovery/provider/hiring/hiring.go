@@ -1,11 +1,11 @@
 // Package hiring adapts a LinkedIn Jobs actor on Apify into the provider
 // interface, serving the FindHiringSignals capability. It turns "who is hiring
-// salespeople right now" into companies carrying a SignalHiring — the strongest
+// salespeople right now" into companies carrying a SignalHiring - the strongest
 // buying-intent signal for a lead-generation product: a company building an
 // outbound team needs pipeline, which is exactly what we sell.
 //
 // Unlike ICP title-search (which returns whoever *matches a title*), this source
-// returns whoever is *doing something that implies intent* — it is additive to
+// returns whoever is *doing something that implies intent* - it is additive to
 // the normal people search, not a replacement.
 //
 // Auth is the same single Apify API token (APIFY_TOKEN) the harvest provider
@@ -34,7 +34,7 @@ const (
 	// Override with APIFY_JOBS_ACTOR for a different actor.
 	defaultJobsActor = "curious_coder~linkedin-jobs-scraper"
 	// defaultHiringRoles are the roles whose hiring implies the company is building
-	// outbound / sales capacity — i.e. is in-market for lead generation.
+	// outbound / sales capacity - i.e. is in-market for lead generation.
 	defaultHiringRoles = "SDR, BDR, Sales Development Representative, Account Executive"
 	// maxRows caps the job pull so one discovery can't blow the Apify budget.
 	maxRows = 100
@@ -107,7 +107,7 @@ func (p *Provider) Fetch(ctx context.Context, req provider.FetchRequest) (provid
 		return provider.FetchResult{}, provider.ErrUnsupported
 	}
 	if p.token == "" || p.actor == "" {
-		return provider.FetchResult{}, nil // not configured — silently contribute nothing
+		return provider.FetchResult{}, nil // not configured - silently contribute nothing
 	}
 
 	title := strings.Join(p.roles, " OR ")

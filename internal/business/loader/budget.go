@@ -46,7 +46,7 @@ func (cb *ContextBuilder) SelectPages(pages []RankedPage) []RankedPage {
 			selected = append(selected, p)
 			remaining -= p.EstimatedTokens
 		} else if remaining > 500 {
-			// Page is too large but we have budget left — it will be chunked.
+			// Page is too large but we have budget left - it will be chunked.
 			selected = append(selected, p)
 			break
 		}

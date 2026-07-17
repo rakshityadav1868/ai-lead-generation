@@ -1,4 +1,4 @@
-# Product Requirements Document — AI Lead Generation
+# Product Requirements Document - AI Lead Generation
 
 **Product:** AI Customer Discovery Platform (`ai-lead-generation`)
 **Document type:** Consolidated PRD (single-file)
@@ -14,7 +14,7 @@
 
 ### 1.1 One-line summary
 
-An AI platform that takes a single website URL, automatically understands the business behind it, discovers potential customers, deeply researches each one, aggressively disqualifies poor fits, and recommends only the companies that deserve the user's time — with evidence for every recommendation.
+An AI platform that takes a single website URL, automatically understands the business behind it, discovers potential customers, deeply researches each one, aggressively disqualifies poor fits, and recommends only the companies that deserve the user's time - with evidence for every recommendation.
 
 ### 1.2 The core question
 
@@ -24,7 +24,7 @@ The platform exists to answer one question better than any existing software:
 
 ### 1.3 Positioning
 
-Most sales tools optimize for **more leads**. We optimize for **better decisions**. Lead quantity is a commodity; understanding *which* companies are worth contacting — and being able to justify it — is the real bottleneck we remove.
+Most sales tools optimize for **more leads**. We optimize for **better decisions**. Lead quantity is a commodity; understanding *which* companies are worth contacting - and being able to justify it - is the real bottleneck we remove.
 
 ---
 
@@ -38,7 +38,7 @@ Modern founders and sales teams waste enormous time on manual pre-outreach resea
 - Identify decision makers
 - Draft outreach
 
-This is repetitive, shallow, and unscalable. The bottleneck is **not finding companies** — lists are cheap. The bottleneck is **understanding which companies are actually worth contacting**, and doing it consistently across hundreds of candidates.
+This is repetitive, shallow, and unscalable. The bottleneck is **not finding companies** - lists are cheap. The bottleneck is **understanding which companies are actually worth contacting**, and doing it consistently across hundreds of candidates.
 
 ### 2.1 Who has this problem
 
@@ -57,14 +57,14 @@ This is repetitive, shallow, and unscalable. The bottleneck is **not finding com
 1. Reduce user input to a **single website URL**.
 2. Automate the entire path from business understanding → qualified, ranked recommendations.
 3. Make **every recommendation evidence-backed and explainable**.
-4. Prefer **"Unknown"** over hallucination — never invent facts.
+4. Prefer **"Unknown"** over hallucination - never invent facts.
 5. Disqualify aggressively; a short list of great fits beats a long list of maybes.
 
 ### 3.2 Non-Goals (v1)
 
 - Not a CRM. We recommend; we don't replace pipeline management.
 - Not a mass-email / spam engine. Outreach is approved-only and citation-verified.
-- Not a data reseller — we synthesize from public sources, we don't sell raw lists.
+- Not a data reseller - we synthesize from public sources, we don't sell raw lists.
 - No autonomous sending of outreach without human approval.
 
 ---
@@ -82,9 +82,9 @@ This is repetitive, shallow, and unscalable. The bottleneck is **not finding com
 
 ## 5. Users & Personas
 
-- **Primary — The Founder/Operator:** Provides a URL, wants a ranked shortlist with reasons, has minutes not hours.
-- **Secondary — The SDR/Sales rep:** Wants consistent qualification and ready decision-maker context.
-- **Tertiary — The Agency:** Runs the platform per client; needs repeatable, auditable output.
+- **Primary - The Founder/Operator:** Provides a URL, wants a ranked shortlist with reasons, has minutes not hours.
+- **Secondary - The SDR/Sales rep:** Wants consistent qualification and ready decision-maker context.
+- **Tertiary - The Agency:** Runs the platform per client; needs repeatable, auditable output.
 
 ---
 

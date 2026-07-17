@@ -14,12 +14,20 @@ func TestDefaultConfig(t *testing.T) {
 		t.Errorf("expected default goal %q, got %q", GoalFindNewCustomers, cfg.Goal)
 	}
 
-	if len(cfg.BuyingSignals) != 2 {
-		t.Errorf("expected 2 default buying signals, got %d", len(cfg.BuyingSignals))
+	if len(cfg.BuyingSignals) != 3 {
+		t.Errorf("expected 3 default buying signals, got %d", len(cfg.BuyingSignals))
 	}
 
-	if cfg.BuyingSignals[0] != SignalRecentlyRaisedFunding || cfg.BuyingSignals[1] != SignalHiring {
-		t.Errorf("expected default signals to be funding and hiring, got %v", cfg.BuyingSignals)
+	if cfg.BuyingSignals[0] != SignalJobChange || cfg.BuyingSignals[1] != SignalHiring || cfg.BuyingSignals[2] != SignalCompetitorEngagement {
+		t.Errorf("expected job_change, hiring, competitor_engagement, got %v", cfg.BuyingSignals)
+	}
+
+	if cfg.JobChangeMaxDays != DefaultJobChangeMaxDays {
+		t.Errorf("expected job_change_max_days %d, got %d", DefaultJobChangeMaxDays, cfg.JobChangeMaxDays)
+	}
+
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("DefaultConfig should be Clay-ready: %v", err)
 	}
 
 	if cfg.CommunicationStyle != StyleProfessional {
@@ -28,6 +36,34 @@ func TestDefaultConfig(t *testing.T) {
 
 	if cfg.Metadata.Version != "1.0.0" {
 		t.Errorf("expected default version '1.0.0', got %q", cfg.Metadata.Version)
+	}
+}
+
+func TestValidation_RejectsIncompleteICP(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.DecisionMakerRoles = nil
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error for empty titles")
+	}
+
+	cfg = DefaultConfig()
+	cfg.IdealCustomer.Countries = []string{"Global", "Worldwide"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error for Global-only regions")
+	}
+
+	cfg = DefaultConfig()
+	cfg.IdealCustomer.CompanySizes = nil
+	cfg.IdealCustomer.EmployeeMin = 0
+	cfg.IdealCustomer.EmployeeMax = 0
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error without size or employee band")
+	}
+
+	cfg = DefaultConfig()
+	cfg.IdealCustomer.Industries = nil
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error without industries")
 	}
 }
 
@@ -147,6 +183,7 @@ func TestNormalize(t *testing.T) {
 func TestValidation_Limits(t *testing.T) {
 	// 1. Industries Limit
 	cfg := DefaultConfig()
+	cfg.IdealCustomer.Industries = nil
 	for i := 0; i < 11; i++ {
 		cfg.IdealCustomer.Industries = append(cfg.IdealCustomer.Industries, fmt.Sprintf("Industry %d", i))
 	}
@@ -156,6 +193,7 @@ func TestValidation_Limits(t *testing.T) {
 
 	// 2. Countries Limit
 	cfg = DefaultConfig()
+	cfg.IdealCustomer.Countries = nil
 	for i := 0; i < 21; i++ {
 		cfg.IdealCustomer.Countries = append(cfg.IdealCustomer.Countries, fmt.Sprintf("Country %d", i))
 	}
@@ -165,6 +203,7 @@ func TestValidation_Limits(t *testing.T) {
 
 	// 3. Roles Limit
 	cfg = DefaultConfig()
+	cfg.DecisionMakerRoles = nil
 	for i := 0; i < 11; i++ {
 		cfg.DecisionMakerRoles = append(cfg.DecisionMakerRoles, fmt.Sprintf("Role %d", i))
 	}
@@ -205,6 +244,7 @@ func TestSaveAndLoad_Refined(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Goal = GoalSellProduct
 	cfg.IdealCustomer.Industries = []string{"healthcare"} // will normalize to Healthcare
+	// Keep roles/geo/size from DefaultConfig so Validate passes.
 
 	if err := SaveToFile(&cfg, filePath); err != nil {
 		t.Fatalf("failed to save: %v", err)

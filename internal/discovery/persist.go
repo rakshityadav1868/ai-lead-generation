@@ -1,7 +1,7 @@
 package discovery
 
 // Graph-persistence business logic for discovered/merged companies. This lived in
-// the old browser-crawler engine but is not crawler code — the provider-based
+// the old browser-crawler engine but is not crawler code - the provider-based
 // pipeline still calls PersistCandidate to write each qualified company (plus its
 // evidence and buying-signal sub-graph) into the knowledge graph. It was lifted
 // out intact when the browser crawler was removed; the only thing dropped was the
@@ -187,7 +187,7 @@ func PersistBatch(g *graph.KnowledgeGraph, batch DiscoveryBatch) {
 }
 
 // PruneEmptyCompanyNodes removes candidate company nodes that have zero evidence
-// IDs — placeholder nodes created but never enriched. Returns the pruned count.
+// IDs - placeholder nodes created but never enriched. Returns the pruned count.
 func PruneEmptyCompanyNodes(g *graph.KnowledgeGraph) int {
 	if g == nil {
 		return 0
@@ -204,7 +204,7 @@ func PruneEmptyCompanyNodes(g *graph.KnowledgeGraph) int {
 
 // AttachEvidence creates (or reuses) an evidence node for one field value and
 // links the company to it with a HAS_EVIDENCE relationship. Returns the evidence
-// node ID. This is the cleaned version of the crawler's helper — the graph writes
+// node ID. This is the cleaned version of the crawler's helper - the graph writes
 // are identical; only the dev-time debug logging, diagnostic counters, and
 // panic-based self-checks were removed.
 func AttachEvidence(g *graph.KnowledgeGraph, compNode *graph.Node, field string, value string, prov parser.FieldProvenance) string {

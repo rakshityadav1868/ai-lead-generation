@@ -21,19 +21,19 @@ type AccountLimits struct {
 	DailyReads int
 	// DailySearches caps people/content search endpoints per day (free CUL).
 	DailySearches int
-	// MonthlySearches caps search endpoints per calendar month (free ~250–300 CUL).
+	// MonthlySearches caps search endpoints per calendar month (free ~250-300 CUL).
 	MonthlySearches int
 	// MinGap / MaxGap bound the inter-GET delay.
 	MinGap time.Duration
 	MaxGap time.Duration
 	// BurstWindow + BurstCap cap GETs in a sliding window.
-	// BurstCap high enough that normal 20–35s pacing never forces multi-minute waits.
+	// BurstCap high enough that normal 20-35s pacing never forces multi-minute waits.
 	BurstWindow time.Duration
 	BurstCap    int
 }
 
 // DefaultAccountLimits returns conservative per-account ceilings for user-cookie mode.
-// Gaps ~20–35s: faster than 45–90 (bad UX) but not 1s bursts (flag risk).
+// Gaps ~20-35s: faster than 45-90 (bad UX) but not 1s bursts (flag risk).
 func DefaultAccountLimits() AccountLimits {
 	return AccountLimits{
 		DailyReads:      120,
@@ -206,7 +206,7 @@ func (a *Account) SampleGap(rng *rand.Rand) time.Duration {
 
 // WaitDuration is how long to sleep before the next call is allowed (gap + burst).
 // Returns 0 if ready now; negative if permanently unavailable today.
-// Uses nextAllowed set at RecordSuccess — does NOT re-roll a random gap each call
+// Uses nextAllowed set at RecordSuccess - does NOT re-roll a random gap each call
 // (re-rolling caused false "account not ready" skips).
 func (a *Account) WaitDuration(now time.Time, rng *rand.Rand) time.Duration {
 	_ = rng
@@ -270,7 +270,7 @@ func (a *Account) RecordSuccessWithRNG(now time.Time, rng *rand.Rand) {
 // or ctx is cancelled. Call once before every LinkedIn HTTP request.
 //
 // When wait > 2s, logs once so operators do not think the process hung
-// (people-search log prints before GetJSON, which then paces 45–90s).
+// (people-search log prints before GetJSON, which then paces 45-90s).
 func (a *Account) Pace(ctx context.Context, rng *rand.Rand) error {
 	if a == nil {
 		return fmt.Errorf("voyager: nil account")
@@ -292,15 +292,15 @@ func (a *Account) Pace(ctx context.Context, rng *rand.Rand) error {
 			return nil
 		}
 		if wait == 0 {
-			// Available false but WaitDuration 0 — brief yield (burst edge).
+			// Available false but WaitDuration 0 - brief yield (burst edge).
 			wait = 200 * time.Millisecond
 		}
 		if !logged && wait > 2*time.Second {
 			logged = true
-			slog.Info("voyager safe pace — waiting before next LinkedIn call",
+			slog.Info("voyager safe pace - waiting before next LinkedIn call",
 				"account", a.ID,
 				"wait", wait.Round(time.Second).String(),
-				"note", "not stuck; ban-safe gap (usually 20–35s)",
+				"note", "not stuck; ban-safe gap (usually 20-35s)",
 			)
 		}
 		// Slice long waits so context cancel is responsive.

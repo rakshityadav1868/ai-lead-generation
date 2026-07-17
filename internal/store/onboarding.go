@@ -137,16 +137,21 @@ func (s *Store) GetCampaignConfig(ctx context.Context, campaignID string) (*camp
 		sizes, roles, signals    []string
 		filtersJSON, exclJSON    []byte
 		businessProfileID        *string
+		icpJSON                  []byte
+		competitorURLs           []string
 	)
 	err := s.pool.QueryRow(ctx, `
 		select name, goal, industries, countries, company_sizes,
 		       decision_maker_roles, buying_signals,
 		       search_filters, exclusions,
 		       coalesce(communication_style, ''), coalesce(custom_instructions, ''),
-		       business_profile_id
+		       business_profile_id,
+		       coalesce(icp, '{}'::jsonb),
+		       coalesce(competitor_urls, '{}')
 		from campaigns where id = $1`, campaignID,
 	).Scan(&name, &goal, &industries, &countries, &sizes,
-		&roles, &signals, &filtersJSON, &exclJSON, &style, &instr, &businessProfileID)
+		&roles, &signals, &filtersJSON, &exclJSON, &style, &instr, &businessProfileID,
+		&icpJSON, &competitorURLs)
 	if err != nil {
 		return nil, "", fmt.Errorf("store: get campaign %s: %w", campaignID, err)
 	}
@@ -167,12 +172,75 @@ func (s *Store) GetCampaignConfig(ctx context.Context, campaignID string) (*camp
 	_ = json.Unmarshal(exclJSON, &cfg.Exclusions)
 	cfg.CommunicationStyle = campaign.CommunicationStyle(style)
 	cfg.CustomInstructions = instr
+	cfg.CompetitorURLs = competitorURLs
+	cfg.JobChangeMaxDays = campaign.DefaultJobChangeMaxDays
+	// Overlay employee band + job_change window from stored icp JSON when present.
+	applyICPJSONOverlay(&cfg, icpJSON)
 
 	profileID := ""
 	if businessProfileID != nil {
 		profileID = *businessProfileID
 	}
 	return &cfg, profileID, nil
+}
+
+// LoadCampaignConfig is used by Clay HTTP handlers (config only).
+func (s *Store) LoadCampaignConfig(ctx context.Context, campaignID string) (*campaign.CampaignConfig, error) {
+	cfg, _, err := s.GetCampaignConfig(ctx, campaignID)
+	return cfg, err
+}
+
+// applyICPJSONOverlay merges employee_min/max, job_change_max_days, and job_titles
+// from the onboarding icp jsonb blob onto CampaignConfig when columns are sparse.
+func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
+	if cfg == nil || len(raw) == 0 {
+		return
+	}
+	var draft struct {
+		JobTitles        []string `json:"job_titles"`
+		Industries       []string `json:"industries"`
+		CompanySizes     []string `json:"company_sizes"`
+		Regions          []string `json:"regions"`
+		EmployeeMin      int      `json:"employee_min"`
+		EmployeeMax      int      `json:"employee_max"`
+		JobChangeMaxDays int      `json:"job_change_max_days"`
+		Competitors      []string `json:"competitors"`
+		BuyingSignals    []string `json:"buying_signals"`
+	}
+	if err := json.Unmarshal(raw, &draft); err != nil {
+		return
+	}
+	if draft.EmployeeMin > 0 {
+		cfg.IdealCustomer.EmployeeMin = draft.EmployeeMin
+	}
+	if draft.EmployeeMax > 0 {
+		cfg.IdealCustomer.EmployeeMax = draft.EmployeeMax
+	}
+	if draft.JobChangeMaxDays > 0 {
+		cfg.JobChangeMaxDays = draft.JobChangeMaxDays
+	}
+	if len(cfg.DecisionMakerRoles) == 0 && len(draft.JobTitles) > 0 {
+		cfg.DecisionMakerRoles = draft.JobTitles
+	}
+	if len(cfg.IdealCustomer.Industries) == 0 && len(draft.Industries) > 0 {
+		cfg.IdealCustomer.Industries = draft.Industries
+	}
+	if len(cfg.IdealCustomer.Countries) == 0 && len(draft.Regions) > 0 {
+		cfg.IdealCustomer.Countries = draft.Regions
+	}
+	if len(cfg.IdealCustomer.CompanySizes) == 0 && len(draft.CompanySizes) > 0 {
+		for _, sz := range draft.CompanySizes {
+			cfg.IdealCustomer.CompanySizes = append(cfg.IdealCustomer.CompanySizes, campaign.CompanySize(sz))
+		}
+	}
+	if len(cfg.CompetitorURLs) == 0 && len(draft.Competitors) > 0 {
+		cfg.CompetitorURLs = draft.Competitors
+	}
+	if len(cfg.BuyingSignals) == 0 && len(draft.BuyingSignals) > 0 {
+		for _, sg := range draft.BuyingSignals {
+			cfg.BuyingSignals = append(cfg.BuyingSignals, campaign.BuyingSignal(sg))
+		}
+	}
 }
 
 // SetCampaignStrategy stores the AI-generated campaign strategy bundle.
@@ -228,7 +296,7 @@ func (s *Store) GetLatestLeadSearchPlan(ctx context.Context, campaignID string) 
 
 // GetSignalInputs returns the campaign's intent-signal seeds: competitor LinkedIn
 // URLs (for the competitor-post-engagement signal) and pain-point keywords (for
-// the public-pain-post signal). Both are best-effort — a campaign with neither
+// the public-pain-post signal). Both are best-effort - a campaign with neither
 // returns empty slices, and discovery simply skips those two signals.
 func (s *Store) GetSignalInputs(ctx context.Context, campaignID string) (competitorURLs, painKeywords []string, err error) {
 	err = s.pool.QueryRow(ctx, `

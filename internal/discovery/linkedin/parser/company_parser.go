@@ -57,7 +57,7 @@ type FieldProvenance struct {
 
 // ParseCompany parses a collected LinkedIn company page into a CompanyEntity.
 // It rejects non-company kinds and interstitial/anti-bot pages with a typed
-// *ParseError — such pages never become candidate companies.
+// *ParseError - such pages never become candidate companies.
 func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 	url := page.URL
 	kind := classifier.ClassifyURL(url)

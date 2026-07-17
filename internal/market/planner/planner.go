@@ -1,5 +1,5 @@
-// Package planner generates structured Research Tasks — each with a goal and
-// targeted sub-queries — from a Business Knowledge Graph using a single LLM call.
+// Package planner generates structured Research Tasks - each with a goal and
+// targeted sub-queries - from a Business Knowledge Graph using a single LLM call.
 //
 // Pipeline:
 //
@@ -26,14 +26,14 @@ You receive a Business Knowledge Graph summary for a company. Your task is to ge
 Each Research Task has:
 - name: short label (e.g. "Competitor Analysis")
 - goal: one sentence describing what we want to learn
-- queries: 2–4 specific DuckDuckGo search queries that address this task
+- queries: 2-4 specific DuckDuckGo search queries that address this task
 
 Research Task categories you MUST cover:
-1. COMPETITOR INTELLIGENCE — How do competitors position? What are their weaknesses? Where do customers switch from?
-2. ICP DISCOVERY — What kinds of companies use this product category? What are their characteristics?
-3. BUYING TRIGGERS — What events or signals cause a company to urgently need this product?
-4. PAIN SIGNALS — What frustrations or failures push companies to look for a solution?
-5. TECHNOLOGY SIGNALS — What tech stack signals indicate a company is a good fit?
+1. COMPETITOR INTELLIGENCE - How do competitors position? What are their weaknesses? Where do customers switch from?
+2. ICP DISCOVERY - What kinds of companies use this product category? What are their characteristics?
+3. BUYING TRIGGERS - What events or signals cause a company to urgently need this product?
+4. PAIN SIGNALS - What frustrations or failures push companies to look for a solution?
+5. TECHNOLOGY SIGNALS - What tech stack signals indicate a company is a good fit?
 
 RULES:
 - Output ONLY valid JSON. No markdown, no explanation.

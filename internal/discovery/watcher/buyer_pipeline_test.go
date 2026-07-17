@@ -43,7 +43,7 @@ func (multiKindStub) Poll(ctx context.Context, account *voyager.Account, job sig
 			PersonLinkedInURL: "https://www.linkedin.com/in/cara-hire-cro",
 			CompanyName:       "ScaleSaaS",
 			PersonLocation:    "Austin, Texas",
-			TextSnippet:       "We're hiring AEs — building out the AE org",
+			TextSnippet:       "We're hiring AEs - building out the AE org",
 			SourceURL:         "https://www.linkedin.com/feed/update/urn:li:activity:hire1",
 		},
 		signalstore.JobJobChange: {
@@ -163,6 +163,6 @@ func TestFiveSignalBuyerPipelinePromotesOnlyRealBuyers(t *testing.T) {
 		}
 	}
 	if !staffSeen {
-		t.Log("staff finding may have been dropped before insert — ok if EvaluateBuyer rejects before insert? Actually we still insert with match=false")
+		t.Log("staff finding may have been dropped before insert - ok if EvaluateBuyer rejects before insert? Actually we still insert with match=false")
 	}
 }

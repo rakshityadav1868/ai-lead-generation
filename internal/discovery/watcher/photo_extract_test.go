@@ -52,7 +52,7 @@ func TestExtractProfilePhotoURLEmpty(t *testing.T) {
 }
 
 // Dash people-search cards often ship rootUrl="" and a full https URL in the
-// artifact segment — this is what production LinkedIn returns (hiring flood).
+// artifact segment - this is what production LinkedIn returns (hiring flood).
 func TestExtractProfilePhotoURLAbsoluteArtifactSegment(t *testing.T) {
 	full := "https://media.licdn.com/dms/image/v2/D5603AQEJtest/profile-displayphoto-scale_100_100/0/1?e=1"
 	m := map[string]any{

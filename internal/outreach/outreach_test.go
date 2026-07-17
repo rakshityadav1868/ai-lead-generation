@@ -56,8 +56,8 @@ func contactFor(companyID, name, role string) contacts.Contact {
 func draftJSON(evidenceIDs ...string) string {
 	d := generatedDraft{
 		Subject:         "Scaling your growth team",
-		EmailBody:       "Saw you're hiring a Head of Growth — worth a chat.",
-		LinkedInMessage: "Congrats on the growth hiring — quick question.",
+		EmailBody:       "Saw you're hiring a Head of Growth - worth a chat.",
+		LinkedInMessage: "Congrats on the growth hiring - quick question.",
 		FollowUps:       []string{"Bumping this", "Last note"},
 		EvidenceIDs:     evidenceIDs,
 	}
@@ -156,7 +156,7 @@ func TestEngineEndToEndAndIdempotency(t *testing.T) {
 		t.Errorf("expected 2 verified citations, got %d", len(d.Evidence))
 	}
 
-	// Second run: draft exists — no new LLM calls (idempotent generation).
+	// Second run: draft exists - no new LLM calls (idempotent generation).
 	engine2, err := NewEngine(cfg, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +219,7 @@ func TestReviewFlow(t *testing.T) {
 		t.Errorf("approval audit trail incomplete: %+v", approved)
 	}
 
-	// Double review must fail — decisions are final.
+	// Double review must fail - decisions are final.
 	if _, err := store.Review(d.ID, false, "changed my mind"); err == nil {
 		t.Error("reviewing an already-reviewed draft must fail")
 	}

@@ -3,7 +3,7 @@
 // companies, grounds every draft in cited research evidence (verified
 // deterministically against the Research Report), and holds all drafts in
 // pending_approval until a human approves them. The engine never sends
-// anything — sending is an integration concern behind the human-approval
+// anything - sending is an integration concern behind the human-approval
 // boundary the PRD mandates.
 package outreach
 

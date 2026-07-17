@@ -29,7 +29,7 @@ func TestGeoIDsForLocations(t *testing.T) {
 func TestLocationICPFitRejectsIndiaLocal(t *testing.T) {
 	allow := []string{"United States", "United Kingdom", "Canada", "Australia"}
 
-	// Cookie-local Jaipur suggestion — the production bug.
+	// Cookie-local Jaipur suggestion - the production bug.
 	ok, why := signalstore.LocationICPFit("Jaipur", "VP Sales", "Some Co", allow)
 	if ok {
 		t.Fatalf("Jaipur must be rejected: %s", why)

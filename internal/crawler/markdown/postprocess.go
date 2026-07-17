@@ -87,7 +87,7 @@ func removeTrailingHRs(s string) string {
 // marker syntax. Some converters produce separator rows without the required
 // minimum dashes, which breaks rendering.
 //
-// This is a best-effort fix — it ensures each cell in a separator row has
+// This is a best-effort fix - it ensures each cell in a separator row has
 // at least "---" content.
 var tableSepRow = regexp.MustCompile(`\|([|\s:-]+)\|`)
 var cellContent = regexp.MustCompile(`[^|]+`)

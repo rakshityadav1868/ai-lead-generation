@@ -125,7 +125,7 @@ func extractLinks(
 
 		// Check if same domain
 		if isSameHost(resolved.Host, baseHost) {
-			// Internal link — attach evidence anchor
+			// Internal link - attach evidence anchor
 			evCtx := nearestHeadingContext(s, pageURL, pageType)
 			internal = append(internal, types.InternalLink{
 				TargetURL:  targetStr,
@@ -133,7 +133,7 @@ func extractLinks(
 				Source:     evCtx,
 			})
 		} else if resolved.Host != "" {
-			// External link — just record the URL
+			// External link - just record the URL
 			external = append(external, targetStr)
 		}
 	})

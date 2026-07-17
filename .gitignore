@@ -4,10 +4,10 @@
 .env.*.local
 .DS_Store
 
-# Secrets / auth material — never commit
+# Secrets / auth material - never commit
 cookies.txt
 
-# ── Compiled binaries (clone killers — never commit) ─────────────────────────
+# ── Compiled binaries (clone killers - never commit) ─────────────────────────
 /main
 /business
 /qualify

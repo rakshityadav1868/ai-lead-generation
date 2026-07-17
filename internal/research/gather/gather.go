@@ -40,7 +40,7 @@ type Outcome struct {
 	CacheHits int
 }
 
-// Executor runs planned research tasks. It executes ONLY the given tasks —
+// Executor runs planned research tasks. It executes ONLY the given tasks -
 // there is no discretionary searching.
 type Executor struct {
 	Fetcher         Fetcher
@@ -137,7 +137,7 @@ func (e *Executor) executeSearchTask(
 
 		tier := TierFor(d.WebsiteDomain, res.URL)
 		if tier == research.Tier1 && budget.Allow() {
-			// Own-domain or LinkedIn hit — worth a full fetch.
+			// Own-domain or LinkedIn hit - worth a full fetch.
 			if page, fErr := e.Fetcher.Fetch(ctx, res.URL); fErr == nil {
 				rec := NewEvidenceRecord(d.WebsiteDomain, task.ID, page.URL, page.Title, res.Snippet, page.Markdown,
 					research.EvidenceRecord{RetrievedAt: time.Now().UTC()})

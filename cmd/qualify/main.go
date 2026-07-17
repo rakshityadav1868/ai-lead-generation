@@ -45,8 +45,8 @@ func main() {
 		provider = llm.NewGeminiProvider("", *modelFlag)
 	case "deepseek", "openrouter":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
-			modelName = "deepseek/deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-v4-flash" {
+			modelName = "deepseek/deepseek-v4-flash"
 		}
 		provider = llm.NewOpenRouterProvider("", modelName)
 	default:

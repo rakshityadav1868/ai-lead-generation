@@ -64,7 +64,7 @@ func TestOrchestrator_DedupesCompaniesAndMergesPeople(t *testing.T) {
 		t.Fatalf("expected 2 deduped people (Ada+Grace), got %d: %+v", len(c.People), c.People)
 	}
 
-	// Find Ada — she was returned by both providers, so both sources must be
+	// Find Ada - she was returned by both providers, so both sources must be
 	// present and her Title (only harvest had it) must have merged in.
 	var ada *Person
 	for i := range c.People {

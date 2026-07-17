@@ -49,7 +49,7 @@ func NewEngine(cfg Config, logger *slog.Logger, fetcher gather.Fetcher) (*Engine
 
 // ResolveInputs joins the qualification output with the research graph to
 // produce the company records the engine works on. Only opportunities whose
-// next action is contact_discovery are taken — the engine never spends budget
+// next action is contact_discovery are taken - the engine never spends budget
 // on companies the pipeline has not cleared.
 func ResolveInputs(opps []qualify.Opportunity, g *graph.KnowledgeGraph) []CompanyInput {
 	var inputs []CompanyInput
@@ -207,7 +207,7 @@ func (e *Engine) discoverOne(ctx context.Context, in CompanyInput, targets Targe
 	return cc
 }
 
-// sortContacts orders decision makers first, then by confidence, then name —
+// sortContacts orders decision makers first, then by confidence, then name -
 // deterministic output for identical inputs.
 func sortContacts(cs []Contact) {
 	rank := map[BuyingInfluence]int{

@@ -16,7 +16,7 @@ import (
 func richTeamPage() string {
 	return strings.Join([]string{
 		"# Our Team",
-		"Jane Founder — Co-Founder & CEO",
+		"Jane Founder - Co-Founder & CEO",
 		"Email: jane@acme.com",
 		"https://www.linkedin.com/in/janefounder",
 		"We build payment infrastructure on Go and Kubernetes.",

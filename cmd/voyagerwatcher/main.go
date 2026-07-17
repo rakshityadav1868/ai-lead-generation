@@ -2,7 +2,7 @@
 //
 // Production model (user-cookie isolation):
 //   - Each campaign runs only on its owner's onboarding li_at
-//   - Per-HTTP pacing (default 45–90s) + daily GET budget (default 80)
+//   - Per-HTTP pacing (default 45-90s) + daily GET budget (default 80)
 //   - Scale = more users with their own sessions, never zero gap on one login
 //   - Platform BACKUP cookies are opt-in only (VOYAGER_USE_ENV_COOKIES=1)
 //
@@ -93,7 +93,7 @@ func main() {
 		log.Info("using postgres signal store")
 	} else {
 		repo = signalstore.NewMemory()
-		log.Info("DATABASE_URL unset — using in-memory signal store")
+		log.Info("DATABASE_URL unset - using in-memory signal store")
 	}
 
 	// Batch profile: slightly higher budget, still human-like gaps.
@@ -122,13 +122,13 @@ func main() {
 		log.Info("dry poller active")
 		poller = watcher.DryPoller{}
 	case pool.Len() == 0:
-		log.Warn("no LinkedIn cookies — connect LinkedIn in onboarding")
+		log.Warn("no LinkedIn cookies - connect LinkedIn in onboarding")
 		poller = watcher.DryPoller{}
 	default:
 		log.Info("voyager HTTP poller active")
 		maxPosts := intEnv("VOYAGER_MAX_POSTS", 2)
 		if maxPosts > 4 {
-			maxPosts = 4 // hard cap — more posts = more GETs = more ban risk
+			maxPosts = 4 // hard cap - more posts = more GETs = more ban risk
 		}
 		// Skip already-in-Contacts profiles during people-title fallback so we
 		// page for new faces instead of re-logging Vishnu/Vikrant forever.
@@ -232,7 +232,7 @@ func main() {
 			"note", "safe pace is slow by design; UI streams matches 1-by-1",
 		)
 		if pool.Len() < 1 && !forceDry {
-			log.Warn("no user LinkedIn cookies — connect LinkedIn in onboarding")
+			log.Warn("no user LinkedIn cookies - connect LinkedIn in onboarding")
 		}
 
 		res, err := w.RunBatch(ctx, tgt, maxDur)
@@ -247,9 +247,9 @@ func main() {
 			log.Error("batch failed", "err", err)
 			os.Exit(1)
 		}
-		// Ctrl+C / SIGTERM: contacts are already in DB — exit 0 and re-run later.
+		// Ctrl+C / SIGTERM: contacts are already in DB - exit 0 and re-run later.
 		if ctx.Err() != nil {
-			log.Info("batch interrupted — contacts saved; re-run the same command to continue",
+			log.Info("batch interrupted - contacts saved; re-run the same command to continue",
 				"leads_in_contacts", res.LeadsWritten,
 				"target", tgt,
 				"still_need", max(0, tgt-res.LeadsWritten),
@@ -268,14 +268,14 @@ func main() {
 		)
 		if !res.HitTarget {
 			if res.LeadsWritten == 0 {
-				log.Warn("batch finished with 0 leads — check logs for '0 findings this job' + poll failures",
+				log.Warn("batch finished with 0 leads - check logs for '0 findings this job' + poll failures",
 					"leads", 0, "target", tgt, "jobs", res.JobsProcessed, "ticks", res.Ticks,
 					"priority", "job_change(≤150d) → hiring → competitor → pain → funding",
 					"common_causes", "expired li_at (302), search budget exhausted, geo/title mismatch, no jobs seeded",
 					"next", "refresh LinkedIn cookie in Settings if 302s; re-run next 14h window or VOYAGER_FORCE_BATCH=1",
 				)
 			} else {
-				log.Warn("batch finished under target — continue next 14h window (progress kept in Contacts)",
+				log.Warn("batch finished under target - continue next 14h window (progress kept in Contacts)",
 					"leads", res.LeadsWritten, "target", tgt)
 			}
 			os.Exit(2) // non-zero so cron can alert
@@ -296,8 +296,8 @@ func main() {
 func ensureContinuousJobs(ctx context.Context, st *store.Store, log *slog.Logger) (int, error) {
 	campaignID, agentName, err := st.ActiveLaunchedCampaign(ctx)
 	if err != nil {
-		// No launched agent yet — nothing to seed.
-		log.Info("no launched campaign — skip job seed", "err", err)
+		// No launched agent yet - nothing to seed.
+		log.Info("no launched campaign - skip job seed", "err", err)
 		return 0, nil
 	}
 	if n, perr := st.PauseWatcherJobsExcept(ctx, campaignID); perr != nil {
@@ -307,7 +307,7 @@ func ensureContinuousJobs(ctx context.Context, st *store.Store, log *slog.Logger
 	}
 	titles, _ := st.CampaignBuyerTitles(ctx, campaignID)
 	if len(titles) == 0 {
-		log.Warn("campaign has no decision_maker_roles — using default sales buyer titles for job_change")
+		log.Warn("campaign has no decision_maker_roles - using default sales buyer titles for job_change")
 		titles = signalstore.DefaultSalesBuyerTitles()
 	} else {
 		log.Info("continuous seed ICP titles", "agent", agentName, "titles", titles, "count", len(titles))
@@ -327,7 +327,7 @@ func ensureContinuousJobs(ctx context.Context, st *store.Store, log *slog.Logger
 func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (campaignID string, err error) {
 	campaignID, agentName, err := st.ActiveLaunchedCampaign(ctx)
 	if err != nil {
-		return "", fmt.Errorf("%w — complete onboarding Launch Agent (sourcing on)", err)
+		return "", fmt.Errorf("%w - complete onboarding Launch Agent (sourcing on)", err)
 	}
 	log.Info("batch campaign selected",
 		"campaign", campaignID,
@@ -344,7 +344,7 @@ func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (c
 		if nextRun != nil {
 			when = nextRun.Local().Format(time.RFC3339)
 		}
-		return "", fmt.Errorf("batch not due until %s (14h spacing) — set VOYAGER_FORCE_BATCH=1 to override", when)
+		return "", fmt.Errorf("batch not due until %s (14h spacing) - set VOYAGER_FORCE_BATCH=1 to override", when)
 	}
 
 	// Never keep thrashing deleted/old campaigns.
@@ -354,10 +354,10 @@ func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (c
 		log.Info("paused watcher jobs on other campaigns", "count", n)
 	}
 
-	// ICP titles from campaign decision_maker_roles (user onboarding) — not always VP Sales.
+	// ICP titles from campaign decision_maker_roles (user onboarding) - not always VP Sales.
 	titles, _ := st.CampaignBuyerTitles(ctx, campaignID)
 	if len(titles) == 0 {
-		log.Warn("campaign has no decision_maker_roles — falling back to default sales buyer titles")
+		log.Warn("campaign has no decision_maker_roles - falling back to default sales buyer titles")
 		titles = signalstore.DefaultSalesBuyerTitles()
 	} else {
 		log.Info("using onboarding ICP buyer titles", "titles", titles, "count", len(titles))
@@ -430,7 +430,7 @@ func estimateBatchCapacity(accounts int, limits voyager.AccountLimits, maxDur ti
 
 func buildAccountPool(ctx context.Context, st *store.Store, log *slog.Logger, limits voyager.AccountLimits) *voyager.Pool {
 	// Production: bind each campaign to its owner's onboarding li_at only.
-	// Optional BACKUP cookies (VOYAGER_USE_ENV_COOKIES=1) are ops escape hatches — not multi-tenant capacity.
+	// Optional BACKUP cookies (VOYAGER_USE_ENV_COOKIES=1) are ops escape hatches - not multi-tenant capacity.
 	pool := voyager.NewPool(voyager.WithPoolLimits(limits))
 
 	nBound := 0
@@ -470,7 +470,7 @@ func buildAccountPool(ctx context.Context, st *store.Store, log *slog.Logger, li
 				nBackup++
 			}
 		}
-		log.Warn("VOYAGER_USE_ENV_COOKIES=1 — BACKUP cookies in pool (not campaign-isolated)",
+		log.Warn("VOYAGER_USE_ENV_COOKIES=1 - BACKUP cookies in pool (not campaign-isolated)",
 			"backups_loaded", nBackup,
 			"note", "prefer user cookies for multi-tenant; backups share work via NextAvailable only when unbound",
 		)
@@ -485,7 +485,7 @@ func buildAccountPool(ctx context.Context, st *store.Store, log *slog.Logger, li
 	}
 
 	if pool.Len() == 0 {
-		log.Warn("empty pool — connect LinkedIn in onboarding (onboarding_states.linkedin_li_at)")
+		log.Warn("empty pool - connect LinkedIn in onboarding (onboarding_states.linkedin_li_at)")
 	}
 	return pool
 }

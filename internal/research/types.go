@@ -99,7 +99,7 @@ type ResearchTask struct {
 
 // CompanyDossier is the typed intake view of a discovered candidate company.
 type CompanyDossier struct {
-	ID              string `json:"id"` // merge.ResolveStableID — same identity space as Discovery
+	ID              string `json:"id"` // merge.ResolveStableID - same identity space as Discovery
 	CandidateNodeID string `json:"candidate_node_id"`
 
 	Name          string   `json:"name"`
@@ -121,7 +121,7 @@ type CompanyDossier struct {
 	DiscoveryFingerprint string `json:"discovery_fingerprint,omitempty"`
 
 	// DiscoveryEvidence adapts LinkedIn posts/evidence already present in the
-	// Discovery Graph — zero-cost Tier-1 evidence.
+	// Discovery Graph - zero-cost Tier-1 evidence.
 	DiscoveryEvidence []EvidenceRecord `json:"discovery_evidence,omitempty"`
 }
 

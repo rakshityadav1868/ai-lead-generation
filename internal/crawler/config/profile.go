@@ -12,7 +12,7 @@ import (
 type PagePriority map[types.PageType]int
 
 // CrawlProfile encapsulates everything that differs between crawl use cases.
-// Multiple profiles share the exact same crawler implementation — only
+// Multiple profiles share the exact same crawler implementation - only
 // priorities, limits, and weights differ.
 //
 // Future profiles (e.g., CompanyResearch) are defined here so the rest of
@@ -32,7 +32,7 @@ type CrawlProfile struct {
 	// DefaultPriorityScore is applied to PageTypeUnknown and any PageType
 	// not listed in PagePriority.
 	DefaultPriorityScore int
-	// ImportancePageTypeWeight is the weight (0.0–1.0) given to the page type
+	// ImportancePageTypeWeight is the weight (0.0-1.0) given to the page type
 	// priority contribution when computing ImportanceScore.
 	// ContentWeight = 1.0 - ImportancePageTypeWeight.
 	ImportancePageTypeWeight float64

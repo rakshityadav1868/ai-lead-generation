@@ -25,7 +25,7 @@ func NewDeepSeekProvider(apiKey, model string) *DeepSeekProvider {
 		apiKey = os.Getenv("DEEPSEEK_API_KEY")
 	}
 	if model == "" {
-		model = "deepseek-chat"
+		model = "deepseek-v4-flash"
 	}
 	return &DeepSeekProvider{
 		apiKey: apiKey,
@@ -151,7 +151,7 @@ func (d *DeepSeekProvider) Complete(ctx context.Context, req CompletionRequest) 
 	latency := time.Since(start)
 
 	// Calculate cost
-	// DeepSeek V3 (deepseek-chat):
+	// DeepSeek V4 Flash (deepseek-v4-flash):
 	// Input: $0.14 / 1M tokens ($0.00000014 / token)
 	// Output: $0.28 / 1M tokens ($0.00000028 / token)
 	inputRate := 0.14 / 1_000_000.0

@@ -104,7 +104,7 @@ func TestFetchReadsOnlyICPMatchedFromStore(t *testing.T) {
 }
 
 func TestFetchNoLiveLinkedInRequired(t *testing.T) {
-	// Empty cookies / no HTTP client — Fetch still works from store.
+	// Empty cookies / no HTTP client - Fetch still works from store.
 	mem := signalstore.NewMemory()
 	ctx := context.Background()
 	_, _ = mem.InsertSignal(ctx, signalstore.Signal{

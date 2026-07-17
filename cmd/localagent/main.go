@@ -13,7 +13,7 @@
 //
 //	# On the USER machine (not your production server):
 //	export LOCAL_AGENT_TOKEN=...          # same secret as server
-//	export LINKEDIN_LI_AT=...             # local only — never commit
+//	export LINKEDIN_LI_AT=...             # local only - never commit
 //	export GO_API_URL=http://localhost:8090
 //	go run ./cmd/localagent -once
 //
@@ -65,10 +65,10 @@ func main() {
 
 	liAt := strings.TrimSpace(os.Getenv("LINKEDIN_LI_AT"))
 	if liAt == "" {
-		log.Error("LINKEDIN_LI_AT required LOCALLY — never upload this to the server")
+		log.Error("LINKEDIN_LI_AT required LOCALLY - never upload this to the server")
 		os.Exit(1)
 	}
-	// Refuse if someone pointed LI_AT at a server env dump by mistake — still local.
+	// Refuse if someone pointed LI_AT at a server env dump by mistake - still local.
 	log.Info("local agent starting",
 		"api", apiBase,
 		"cookie_location", "THIS machine only (not sent to API)",
@@ -104,7 +104,7 @@ func main() {
 			return err
 		}
 		if len(jobs) == 0 {
-			log.Info("no jobs due — idle")
+			log.Info("no jobs due - idle")
 			return nil
 		}
 		for _, job := range jobs {

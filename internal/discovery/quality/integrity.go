@@ -31,7 +31,7 @@ func (r IntegrityReport) Repaired() bool {
 }
 
 // RepairGraph deterministically repairs a discovery knowledge graph in place
-// and returns a report. It is conservative — it only removes what is provably
+// and returns a report. It is conservative - it only removes what is provably
 // corrupt, never real data:
 //
 //   - Relationships whose source or target node is missing (dangling) are
@@ -42,7 +42,7 @@ func (r IntegrityReport) Repaired() bool {
 //     (they cannot be consumed downstream).
 //
 // It also counts (but does not remove) orphan nodes and duplicate-value
-// evidence nodes for the report — removing those risks dropping standalone
+// evidence nodes for the report - removing those risks dropping standalone
 // evidence, which Discovery deliberately preserves.
 //
 // RepairGraph is idempotent: running it twice yields the same graph and a clean
@@ -96,7 +96,7 @@ func RepairGraph(g *graph.KnowledgeGraph) IntegrityReport {
 		}
 		if !graph.IsValidRelationType(rel.Type) {
 			rep.InvalidTypeRelationships++
-			// An invalid relation type is corruption — drop the edge.
+			// An invalid relation type is corruption - drop the edge.
 			continue
 		}
 		key := rel.SourceID + "\x00" + string(rel.Type) + "\x00" + rel.TargetID

@@ -12,7 +12,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/research/gather"
 )
 
-// §2 — every discovered person carries explainable evidence (URL + matched text
+// §2 - every discovered person carries explainable evidence (URL + matched text
 // + parser version + timestamp).
 func TestEvidence_AttachedToEveryPerson(t *testing.T) {
 	ff := &fakeFetcher{pages: map[string]*gather.FetchedPage{
@@ -56,7 +56,7 @@ func TestEvidence_SynthesizedWhenMissing(t *testing.T) {
 	}
 }
 
-// §3 — verified contacts are extracted on-page; an email is inferred (lower
+// §3 - verified contacts are extracted on-page; an email is inferred (lower
 // confidence) when none is published; channels are normalized + deduplicated.
 func TestContacts_VerifiedAndInferred(t *testing.T) {
 	now := time.Now().UTC()
@@ -64,7 +64,7 @@ func TestContacts_VerifiedAndInferred(t *testing.T) {
 	verifiedPage := &gather.FetchedPage{
 		URL: "https://acme.com/team",
 		Markdown: strings.Join([]string{
-			"Jane Founder — CEO",
+			"Jane Founder - CEO",
 			"Email: jane@acme.com",
 			"https://www.linkedin.com/in/janefounder/",
 			"https://github.com/janef",
@@ -93,7 +93,7 @@ func TestContacts_VerifiedAndInferred(t *testing.T) {
 	// No published email → inferred first.last@domain at lower confidence.
 	inferPage := &gather.FetchedPage{
 		URL:      "https://acme.com/team",
-		Markdown: "Bob Smith — CTO\nhttps://www.linkedin.com/in/bobsmith",
+		Markdown: "Bob Smith - CTO\nhttps://www.linkedin.com/in/bobsmith",
 	}
 	cs2 := discoverContacts("Bob Smith", inferPage, "https://acme.com", SourceTeamPage, now)
 	var email *ContactMethod
@@ -125,7 +125,7 @@ func TestContacts_DedupAcrossSources(t *testing.T) {
 	}
 }
 
-// §4 — confidence is deterministic and explainable.
+// §4 - confidence is deterministic and explainable.
 func TestConfidence_DeterministicExplanation(t *testing.T) {
 	now := time.Now().UTC()
 	p := Person{
@@ -165,7 +165,7 @@ func TestConfidence_DeterministicExplanation(t *testing.T) {
 	}
 }
 
-// §6 — incremental merge preserves confirmed people, inserts deltas, never
+// §6 - incremental merge preserves confirmed people, inserts deltas, never
 // duplicates, and keeps original CreatedAt.
 func TestIncrementalMerge_DeltaAndNoDuplicates(t *testing.T) {
 	created := time.Now().Add(-48 * time.Hour).UTC()
@@ -210,7 +210,7 @@ func TestIncrementalMerge_DeltaAndNoDuplicates(t *testing.T) {
 	}
 }
 
-// §6 — cache versioning invalidates a store written under a different version.
+// §6 - cache versioning invalidates a store written under a different version.
 func TestCacheVersion_Invalidation(t *testing.T) {
 	dir := t.TempDir()
 	// Write a legacy/unversioned memory file directly.
@@ -224,7 +224,7 @@ func TestCacheVersion_Invalidation(t *testing.T) {
 	}
 }
 
-// §1 — people become a first-class graph: Person/Role/Evidence/Signal nodes with
+// §1 - people become a first-class graph: Person/Role/Evidence/Signal nodes with
 // HAS_CONTACT / WORKS_AT / HAS_ROLE / HAS_EVIDENCE / HAS_SIGNAL edges. Re-applying
 // is idempotent (no duplicate nodes/rels), keeping the graph valid.
 func TestGraphOverlay_PeopleGraph(t *testing.T) {
@@ -242,7 +242,7 @@ func TestGraphOverlay_PeopleGraph(t *testing.T) {
 		ID: "person_test1", CompanyID: companyID, Name: "Jane Founder", Title: "CEO",
 		LinkedIn: "https://linkedin.com/in/janefounder", Confidence: 90,
 		Sources:   []string{SourceTeamPage},
-		Evidence:  []PersonEvidence{{Source: SourceTeamPage, Type: "Team Page", URL: "https://acme.com/team", MatchedText: "Jane Founder — CEO", Confidence: 60, ParserVersion: ParserVersion, ExtractedAt: now}},
+		Evidence:  []PersonEvidence{{Source: SourceTeamPage, Type: "Team Page", URL: "https://acme.com/team", MatchedText: "Jane Founder - CEO", Confidence: 60, ParserVersion: ParserVersion, ExtractedAt: now}},
 		Signals:   []Signal{{Kind: SignalBuying, Label: "payments"}},
 		CreatedAt: now, UpdatedAt: now,
 	}

@@ -1,4 +1,4 @@
--- 004_cascade_auth_delete.sql — Add cascade delete from public.users to auth.users
+-- 004_cascade_auth_delete.sql - Add cascade delete from public.users to auth.users
 
 -- 1. Clean up any public.users rows that don't exist in auth.users to prevent FK violations
 delete from public.users where id not in (select id from auth.users);

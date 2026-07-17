@@ -4,8 +4,8 @@
 // LeadSearchPlan.
 //
 // The planner NEVER searches, enriches, or scores leads. Its only job is to
-// decide the strategy — where to search, what to search, who to target, which
-// signals matter, what to exclude, and how results should be prioritized — and
+// decide the strategy - where to search, what to search, who to target, which
+// signals matter, what to exclude, and how results should be prioritized - and
 // to emit a deterministic execution plan that the Discovery engine can run
 // without any further reasoning.
 //
@@ -38,13 +38,13 @@ const (
 type SearchSource string
 
 const (
-	// SourceLinkedInCompany searches LinkedIn company/organization pages —
+	// SourceLinkedInCompany searches LinkedIn company/organization pages -
 	// best for firmographic targeting (industry, size, technology).
 	SourceLinkedInCompany SearchSource = "linkedin_company"
-	// SourceLinkedInPosts searches LinkedIn posts/content — best for
+	// SourceLinkedInPosts searches LinkedIn posts/content - best for
 	// intent and buying-signal targeting (hiring, migrations, launches).
 	SourceLinkedInPosts SearchSource = "linkedin_posts"
-	// SourceWeb searches the open web — a broad fallback source.
+	// SourceWeb searches the open web - a broad fallback source.
 	SourceWeb SearchSource = "web"
 )
 
@@ -57,14 +57,14 @@ type Role struct {
 	Priority   Priority `json:"priority"`
 }
 
-// WeightedSignal is a buying signal the plan prioritizes, carrying a 0–100
+// WeightedSignal is a buying signal the plan prioritizes, carrying a 0-100
 // weight (higher = stronger buying intent) and a short rationale.
 type WeightedSignal struct {
 	// ID is the campaign.BuyingSignal identifier (stable, machine-readable).
 	ID string `json:"id"`
 	// Label is the human-readable signal name.
 	Label string `json:"label"`
-	// Weight is the relative importance of this signal, 0–100.
+	// Weight is the relative importance of this signal, 0-100.
 	Weight int `json:"weight"`
 	// Source is where this signal is most observable during discovery.
 	Source SearchSource `json:"source"`
@@ -84,7 +84,7 @@ type SearchQuery struct {
 }
 
 // PrioritizationRule tells the Discovery/Qualification stages how to rank
-// candidates. Weight is a 0–100 relative importance.
+// candidates. Weight is a 0-100 relative importance.
 type PrioritizationRule struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -119,7 +119,7 @@ type PlanFilters struct {
 
 // LeadSearchPlan is the single, structured output of the AI Planner and the
 // ONLY input the Discovery engine needs. Every field is either a direct
-// projection of the inputs or a synthesized strategy artifact — none of it
+// projection of the inputs or a synthesized strategy artifact - none of it
 // requires the downstream engine to reason further.
 type LeadSearchPlan struct {
 	// Provenance.
@@ -163,7 +163,7 @@ type LeadSearchPlan struct {
 	PrioritizationRules []PrioritizationRule `json:"prioritization_rules,omitempty"`
 	QualificationHints  []QualificationHint  `json:"qualification_hints,omitempty"`
 
-	// Budgets — hard caps for the Discovery engine.
+	// Budgets - hard caps for the Discovery engine.
 	MaxCompanies int `json:"max_companies"`
 	MaxContacts  int `json:"max_contacts"`
 

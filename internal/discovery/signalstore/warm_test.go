@@ -43,7 +43,7 @@ func TestCommentShowsInterest(t *testing.T) {
 	if !signalstore.CommentShowsInterest("How much does this cost for our sales team?") {
 		t.Fatal("buying question should count")
 	}
-	if !signalstore.CommentShowsInterest("Interested — does this integrate with Salesforce?") {
+	if !signalstore.CommentShowsInterest("Interested - does this integrate with Salesforce?") {
 		t.Fatal("interested + integrate should count")
 	}
 	if signalstore.CommentShowsInterest("not interested, stop messaging") {

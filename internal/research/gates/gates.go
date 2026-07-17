@@ -23,7 +23,7 @@ func pass(gate string) Result { return Result{Gate: gate, Passed: true} }
 // ─── S1: Static gates (metadata only, zero network) ─────────────────────────
 
 // RunStaticGates evaluates the RuleSet against discovery metadata. Unknown
-// fields never pass or fail here — they surface later as coverage gaps.
+// fields never pass or fail here - they surface later as coverage gaps.
 func RunStaticGates(d research.CompanyDossier, rules *icprules.RuleSet) []Result {
 	return []Result{
 		employeeGate(d, rules),
@@ -82,7 +82,7 @@ func industryGate(d research.CompanyDossier, rules *icprules.RuleSet) Result {
 			ICPField:  "discovery_dimensions.industries",
 		}}}
 	}
-	// Note: no allow-mismatch rejection here — LinkedIn industry labels are
+	// Note: no allow-mismatch rejection here - LinkedIn industry labels are
 	// noisy; the evidence gates verify industry from real evidence instead.
 	return pass(gate)
 }

@@ -51,5 +51,5 @@ func main() {
 		"signals", res.Signals,
 		"onboarding", res.Onboarding,
 	)
-	fmt.Println("OK — leftover agent/campaign data removed. Sign up + complete onboarding to run leads again.")
+	fmt.Println("OK - leftover agent/campaign data removed. Sign up + complete onboarding to run leads again.")
 }

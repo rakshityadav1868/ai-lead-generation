@@ -1,6 +1,6 @@
 // Command lead-qualification runs the AI Qualification stage (pipeline Phase 5)
-// as an independent tool. It MERGES the two upstream datasets — the rich company
-// metadata from Discovery and the decision makers from People Enrichment — into
+// as an independent tool. It MERGES the two upstream datasets - the rich company
+// metadata from Discovery and the decision makers from People Enrichment - into
 // one complete lead per company, then scores company + people fit with the LLM,
 // picks the best contact, and writes qualified-leads.json.
 //
@@ -94,7 +94,7 @@ func main() {
 	defer cancel()
 
 	// Merge Discovery (rich company + evidence) with People Enrichment (decision
-	// makers) into complete leads before scoring — the AI Qualification stage
+	// makers) into complete leads before scoring - the AI Qualification stage
 	// evaluates the FULL lead, not the people dataset in isolation.
 	inputs := qualification.MergeLeadInputs(businessDesc, icp, qualification.LeadDataset{
 		Discovery: discoveryGraph,
@@ -157,7 +157,7 @@ func main() {
 	if err != nil {
 		logger.Error("failed to persist qualifications to database", "error", err)
 	} else if !attempted {
-		logger.Warn("DATABASE_URL not set — qualified leads saved to JSON only")
+		logger.Warn("DATABASE_URL not set - qualified leads saved to JSON only")
 	}
 
 	fmt.Printf("\n%s\nAI Qualification complete\n%s\n", strings.Repeat("─", 54), strings.Repeat("─", 54))
@@ -182,8 +182,8 @@ func buildProvider(logger *slog.Logger, providerName, model string) (llm.Provide
 		return llm.NewGeminiProvider("", model), model
 	case "deepseek", "openrouter":
 		m := model
-		if m == "gemini-2.5-flash" || m == "deepseek-chat" {
-			m = "deepseek/deepseek-chat"
+		if m == "gemini-2.5-flash" || m == "deepseek-v4-flash" {
+			m = "deepseek/deepseek-v4-flash"
 		}
 		return llm.NewOpenRouterProvider("", m), m
 	default:

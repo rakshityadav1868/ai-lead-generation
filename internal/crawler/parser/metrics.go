@@ -12,17 +12,17 @@ import (
 
 // computeQualityMetrics calculates deterministic content quality metrics
 // from the parsed document. All values are pure element counts or character
-// counts — no semantic weighting is applied.
+// counts - no semantic weighting is applied.
 func computeQualityMetrics(doc *goquery.Document, internalLinks, externalLinks int) types.ContentQualityMetrics {
 	m := types.ContentQualityMetrics{}
 
 	// Get the body text for word/char counting (after nav/footer are stripped
-	// by the cleaner — but at parse time we use the full body)
+	// by the cleaner - but at parse time we use the full body)
 	bodyText := strings.TrimSpace(doc.Find("body").Text())
 	m.ContentLengthChars = len(bodyText)
 	m.WordCount = len(strings.Fields(bodyText))
 
-	// Heading count (h1–h6)
+	// Heading count (h1-h6)
 	m.HeadingCount = doc.Find("h1, h2, h3, h4, h5, h6").Length()
 
 	// Paragraph count (non-empty <p> elements)
@@ -55,12 +55,12 @@ func computeQualityMetrics(doc *goquery.Document, internalLinks, externalLinks i
 	return m
 }
 
-// computeImportanceScore calculates a deterministic importance score (0–100)
+// computeImportanceScore calculates a deterministic importance score (0-100)
 // for a page using a weighted combination of page type priority and content quality.
 //
 // Formula:
 //
-//	PageTypeScore = profile.Score(pageType)          -- from PagePriority map (0–100)
+//	PageTypeScore = profile.Score(pageType)          -- from PagePriority map (0-100)
 //	ContentScore  = clamp(heading + para + table + code + length contributions, 0, 100)
 //	ImportanceScore = (PageTypeScore * w) + (ContentScore * (1-w))
 //
@@ -73,7 +73,7 @@ func computeImportanceScore(
 	// Page type contribution (from profile priority map)
 	ptScore := profile.Score(pageType)
 
-	// Content quality contribution — deterministic formula
+	// Content quality contribution - deterministic formula
 	contentRaw := 0
 	contentRaw += min(metrics.HeadingCount*3, 20)     // up to 20 pts from headings
 	contentRaw += min(metrics.ParagraphCount*1, 20)   // up to 20 pts from paragraphs

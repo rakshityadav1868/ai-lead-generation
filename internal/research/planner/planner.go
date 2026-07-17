@@ -2,7 +2,7 @@
 // company before anything is fetched. The engine never searches outside a
 // planned task, so every company has the same bounded, predictable cost.
 //
-// The planner is fully deterministic — no LLM. Tasks derive from what the
+// The planner is fully deterministic - no LLM. Tasks derive from what the
 // RuleSet requires and what the dossier does not yet cover.
 package planner
 

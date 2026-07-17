@@ -59,7 +59,7 @@ func (g *LinkGraph) AddEdge(edge LinkEdge) {
 	g.Edges = append(g.Edges, edge)
 }
 
-// Roots returns URLs that appear as targets but never as sources — these are
+// Roots returns URLs that appear as targets but never as sources - these are
 // typically top-level navigation pages not reachable from other crawled pages.
 func (g *LinkGraph) Roots() []string {
 	sources := make(map[string]struct{}, len(g.Edges))

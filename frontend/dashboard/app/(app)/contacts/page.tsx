@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Contacts — Scout" };
+export const metadata = { title: "Contacts - Scout" };
 
 export default async function ContactsPage() {
   const contacts = await getContacts();

@@ -50,7 +50,7 @@ func (r *Registry) Providers(c Capability) []Provider {
 }
 
 // Capabilities returns the union of all capabilities any registered provider can
-// serve — the layer's total reach, which the planner can inspect.
+// serve - the layer's total reach, which the planner can inspect.
 func (r *Registry) Capabilities() []Capability {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

@@ -9,9 +9,9 @@ import (
 )
 
 // This file implements the Merge layer that sits between People Enrichment and
-// AI Qualification. The AI Qualification stage must evaluate the COMPLETE lead —
+// AI Qualification. The AI Qualification stage must evaluate the COMPLETE lead -
 // the rich company metadata gathered during Discovery AND the decision makers
-// found during People Enrichment — not the people dataset in isolation.
+// found during People Enrichment - not the people dataset in isolation.
 //
 // Discovery → People Enrichment → Merge (here) → AI Qualification.
 //
@@ -127,7 +127,7 @@ func mergeCompanySummary(cp people.CompanyPeople, node *graph.Node) CompanySumma
 // companyEvidenceFromNode turns the Discovery candidate-company node's
 // first-class evidence nodes into qualification Evidence. Each evidence node's
 // canonical_name is a human-readable fact ("Industry: Financial Services",
-// "Employees: 51-200") — exactly the grounding the qualification LLM needs, so
+// "Employees: 51-200") - exactly the grounding the qualification LLM needs, so
 // the evidence count is never 0 for an enriched company.
 func companyEvidenceFromNode(g *graph.KnowledgeGraph, node *graph.Node) []Evidence {
 	if g == nil || node == nil || len(node.EvidenceIDs) == 0 {

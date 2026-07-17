@@ -102,7 +102,7 @@ export function Pricing() {
           </div>
         </Reveal>
 
-        {/* Featured wide violet card — Growth */}
+        {/* Featured wide violet card - Growth */}
         <motion.div
           className="mt-12 overflow-hidden rounded-[32px] bg-gradient-to-br from-violet-500 to-violet-800 p-8 text-white shadow-float sm:p-10"
           initial={{ opacity: 0, y: 36 }}

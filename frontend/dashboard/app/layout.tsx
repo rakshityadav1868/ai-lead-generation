@@ -21,7 +21,7 @@ const instrumentSans = Instrument_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Scout — Dashboard",
+  title: "Scout - Dashboard",
   description:
     "Supervise your autonomous AI sales agents: discovery, qualification, and outreach in one calm workspace.",
 };

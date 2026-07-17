@@ -16,7 +16,7 @@ const (
 	empTitleField    = "active_experience_title"
 	empLocationField = "location_country"
 	// empChangeField is the timestamp Coresignal sets when it identifies a job/
-	// experience change — the real "recently changed jobs" signal. Ranging on it
+	// experience change - the real "recently changed jobs" signal. Ranging on it
 	// both filters to recent changers AND guarantees the field is populated.
 	// (Employees have NO top-level industry field, so industry is not filtered.)
 	empChangeField = "experience_change_last_identified_at"

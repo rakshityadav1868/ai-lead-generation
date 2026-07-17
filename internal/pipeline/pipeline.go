@@ -105,7 +105,7 @@ type qualifiedLead struct {
 // company gate, so a rejected company never costs people/contact budget.
 func (p *Pipeline) processBatch(ctx context.Context, batch discovery.DiscoveryBatch, emit EmitFunc) {
 	// Compute the graph-free stages (enrich → qualify → people → score) for every
-	// candidate — concurrently when WorkerCount > 1 — then persist the survivors
+	// candidate - concurrently when WorkerCount > 1 - then persist the survivors
 	// serially (the graph is not thread-safe). Order is preserved so leads emit
 	// in discovery order regardless of which worker finished first.
 	survivors := make([]*qualifiedLead, len(batch.Candidates))
@@ -205,7 +205,7 @@ func (p *Pipeline) computeOne(ctx context.Context, cand discovery.DiscoveryCandi
 
 	// 2. Company qualification (the gate).
 	result := p.qualify(ctx, company, cand)
-	// A NEEDS_ENRICHMENT verdict means "get more data, then re-judge" — give it
+	// A NEEDS_ENRICHMENT verdict means "get more data, then re-judge" - give it
 	// exactly one more enrichment pass before deciding.
 	if result != nil && result.Decision == qualification.NeedsEnrichment && p.cfg.Enrichment != nil {
 		p.enrich(ctx, &company)
@@ -291,7 +291,7 @@ func (p *Pipeline) scoreLead(ctx context.Context, companyResult *qualification.Q
 	}
 	lead := p.cfg.Qualification.ScoreLead(ctx, companyResult, input)
 	// Choose the contact that matches the campaign's target roles (CEO/CTO/…) so
-	// the UI shows the decision-maker the user asked for — not just any employee,
+	// the UI shows the decision-maker the user asked for - not just any employee,
 	// and not a null contact when the LLM (rate-limited) returned none.
 	if lead != nil && len(views) > 0 {
 		if bc := pickBestContact(views, p.cfg.TargetRoles); bc != nil {
@@ -352,7 +352,7 @@ func roleTokens(role string) []string {
 }
 
 // contactRoleScore scores a person by target-role match first, then seniority,
-// then confidence — so the campaign's requested role (e.g. CTO) wins. Matching is
+// then confidence - so the campaign's requested role (e.g. CTO) wins. Matching is
 // token-based so a verbose target ("Chief Technology Officer (CTO)") still hits a
 // short title ("CTO").
 func contactRoleScore(v people.PersonView, targetRoles []string) int {

@@ -108,7 +108,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 		isNew = !existed
 	}
 
-	// Real employer only — never invent "Warm lead" stubs for self-employed people.
+	// Real employer only - never invent "Warm lead" stubs for self-employed people.
 	coName := strings.TrimSpace(sig.CompanyName)
 	if coName == "" || signalstore.IsFakeEmployer(coName) {
 		coName = signalstore.ResolveEmployer(sig.PersonTitle, sig.CompanyName)
@@ -133,7 +133,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 		return "", false, fmt.Errorf("store: warm lead company: %w", err)
 	}
 
-	// Proof must be a clickable HTTP(S) link — never a bare keyword like "VP Sales".
+	// Proof must be a clickable HTTP(S) link - never a bare keyword like "VP Sales".
 	// Prefer post/activity SourceURL; fall back to the person's LinkedIn profile.
 	proofURL := httpProofURL(sig.SourceURL)
 	if proofURL == "" {
@@ -151,8 +151,13 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 		reason = why + " | proof: " + proofURL
 	}
 
-	// signals jsonb: UI reads kind/label/url/why — url is always the clickable proof.
+	// signals jsonb: UI reads kind/label/url/why - url is always the clickable proof.
+	// Profile photo: same for job_change and Matches your ICP - never leave blank
+	// when we have a LinkedIn /in/{slug} (unavatar resolves public headshots).
 	photo := strings.TrimSpace(sig.PhotoURL)
+	if photo == "" {
+		photo = photoURLFromLinkedInProfile(li)
+	}
 	entry := map[string]string{
 		"kind":  sig.SignalKind,
 		"label": signalLabel,
@@ -182,6 +187,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 	}
 	sigJSON, _ := json.Marshal(sigPayload)
 
+	sources := warmLeadSources(sig)
 	err = s.pool.QueryRow(ctx, `
 		insert into people (
 			campaign_id, company_id, person_key, name, title, headline,
@@ -210,22 +216,89 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 		returning id`,
 		sig.CampaignID, companyID, personKey, name, sig.PersonTitle, sig.PersonTitle,
 		li, photo, WarmLeadConfidence(sig.SignalKind), []string{why}, reason,
-		[]string{"voyager", "intent_signal", sig.SignalKind}, string(sigJSON),
+		sources, string(sigJSON),
 	).Scan(&personID)
 	if err != nil {
 		return "", false, fmt.Errorf("store: warm lead person: %w", err)
 	}
 
-	// LinkedIn contact method for the Contacts UI.
-	if li != "" {
+	// Contact methods for the Contacts UI (LinkedIn + optional email from Clay).
+	for _, c := range WarmLeadContactRows(li, strings.TrimSpace(sig.Email), sources) {
 		_, _ = s.pool.Exec(ctx, `
 			insert into person_contacts (person_id, type, value, status, confidence, sources)
-			values ($1, 'linkedin', $2, 'verified', 90, $3)
+			values ($1, $2, $3, $4, $5, $6)
 			on conflict (person_id, type, value) do nothing`,
-			personID, li, []string{"voyager"},
+			personID, c.Type, c.Value, c.Status, c.Confidence, c.Sources,
 		)
 	}
 	return personID, isNew, nil
+}
+
+// WarmLeadContactRow is one person_contacts insert (testable without DB).
+type WarmLeadContactRow struct {
+	Type       string
+	Value      string
+	Status     string
+	Confidence int
+	Sources    []string
+}
+
+// WarmLeadContactRows builds linkedin/email contact rows for warm leads.
+// Email may be empty (pending enrichment); LinkedIn alone is still valid.
+func WarmLeadContactRows(linkedinURL, email string, sources []string) []WarmLeadContactRow {
+	if len(sources) == 0 {
+		sources = []string{"intent_signal"}
+	}
+	var out []WarmLeadContactRow
+	if li := strings.TrimSpace(linkedinURL); li != "" {
+		out = append(out, WarmLeadContactRow{
+			Type: "linkedin", Value: li, Status: "verified", Confidence: 90, Sources: sources,
+		})
+	}
+	if em := strings.TrimSpace(email); em != "" {
+		out = append(out, WarmLeadContactRow{
+			Type: "email", Value: em, Status: "enriched", Confidence: 80, Sources: sources,
+		})
+	}
+	return out
+}
+
+func warmLeadSources(sig signalstore.Signal) []string {
+	base := []string{"intent_signal", sig.SignalKind}
+	hasClay := false
+	for _, t := range sig.SourceTags {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		base = append(base, t)
+		if strings.EqualFold(t, "clay") {
+			hasClay = true
+		}
+	}
+	if !hasClay && strings.TrimSpace(sig.Email) != "" {
+		// Clay-enriched emails often arrive without explicit tags.
+		base = append(base, "clay")
+		hasClay = true
+	}
+	if !hasClay {
+		base = append([]string{"voyager"}, base...)
+	} else {
+		// Prefer clay label first when present.
+		base = append([]string{"clay"}, base...)
+	}
+	// Dedup while preserving order.
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range base {
+		k := strings.ToLower(s)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, s)
+	}
+	return out
 }
 
 // mapPeopleSignalKind maps store signal kinds onto the labels helper.ts understands
@@ -287,7 +360,7 @@ func proofLinkKind(proofURL, signalKind string) string {
 }
 
 // whyFound is a short human reason for the Contacts "Why" column (no raw URL).
-// Competitor engagers: only the short "Just engaged…" line — post URL is proof.
+// Competitor engagers: only the short "Just engaged…" line - post URL is proof.
 // Job-change: strategic window + ICP title.
 func whyFound(kind, snippet, title string) string {
 	k := strings.ToLower(strings.TrimSpace(kind))
@@ -304,18 +377,15 @@ func whyFound(kind, snippet, title string) string {
 	if k == signalstore.KindICPMatch {
 		base := signalstore.SignalLabel(signalstore.KindICPMatch)
 		if snip := strings.TrimSpace(snippet); snip != "" && !strings.EqualFold(snip, strings.TrimSpace(title)) {
-			return base + " — " + truncateRunes(snip, 100)
+			return base + " - " + truncateRunes(snip, 100)
 		}
 		if t := strings.TrimSpace(title); t != "" {
 			return base + " · " + truncateRunes(t, 70)
 		}
 		return base
 	}
-	if k == signalstore.KindHiring {
-		base := signalstore.SignalLabel(signalstore.KindHiring)
-		if snip := strings.TrimSpace(snippet); snip != "" && !strings.EqualFold(snip, strings.TrimSpace(title)) {
-			return base + " — " + truncateRunes(snip, 90)
-		}
+	if k == signalstore.KindHiring || k == signalstore.KindICPMatch {
+		base := "Matches your ICP"
 		if t := strings.TrimSpace(title); t != "" {
 			return base + " · ICP title: " + truncateRunes(t, 70)
 		}
@@ -325,7 +395,7 @@ func whyFound(kind, snippet, title string) string {
 		// Short why: they posted a problem we can solve (post URL is proof).
 		base := signalstore.SignalLabel(signalstore.KindPainPost)
 		if snip := strings.TrimSpace(snippet); snip != "" && !strings.EqualFold(snip, strings.TrimSpace(title)) {
-			return base + " — " + truncateRunes(snip, 90)
+			return base + " - " + truncateRunes(snip, 90)
 		}
 		return base
 	}
@@ -333,7 +403,7 @@ func whyFound(kind, snippet, title string) string {
 	snip := strings.TrimSpace(snippet)
 	// Drop useless snippets that just echo the job title.
 	if snip != "" && !strings.EqualFold(snip, strings.TrimSpace(title)) {
-		return base + " — " + truncateRunes(snip, 100)
+		return base + " - " + truncateRunes(snip, 100)
 	}
 	if t := strings.TrimSpace(title); t != "" {
 		return base + " · title matches ICP (" + truncateRunes(t, 60) + ")"
@@ -342,7 +412,7 @@ func whyFound(kind, snippet, title string) string {
 }
 
 // WarmLeadConfidence scores contacts by signal kind (UI fire score uses this).
-// Job-change under 90d is highest intent for ICP buyers.
+// Job-change under 150d is highest intent for ICP buyers.
 func WarmLeadConfidence(kind string) int {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case signalstore.KindJobChange:
@@ -378,4 +448,33 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+// photoURLFromLinkedInProfile builds the same public avatar URL used for
+// job_change leads so Matches your ICP rows always get a photo when LinkedIn
+// is known. UI falls back to initials if the image 404s.
+func photoURLFromLinkedInProfile(linkedinURL string) string {
+	u := strings.TrimSpace(linkedinURL)
+	if u == "" {
+		return ""
+	}
+	u = strings.TrimSuffix(u, "/")
+	low := strings.ToLower(u)
+	i := strings.Index(low, "linkedin.com/in/")
+	if i < 0 {
+		return ""
+	}
+	rest := u[i+len("linkedin.com/in/"):]
+	if j := strings.IndexAny(rest, "?#"); j >= 0 {
+		rest = rest[:j]
+	}
+	rest = strings.Trim(rest, "/")
+	if j := strings.Index(rest, "/"); j >= 0 {
+		rest = rest[:j]
+	}
+	rest = strings.TrimSpace(rest)
+	if rest == "" || strings.Contains(rest, " ") {
+		return ""
+	}
+	return "https://unavatar.io/linkedin/" + rest + "?fallback=false"
 }

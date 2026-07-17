@@ -7,6 +7,8 @@ import (
 )
 
 // Validate normalizes and checks the campaign configuration for consistency, limits, and completeness.
+// Lead-ready / Clay-ready ICP requires non-empty buyer titles, industries, concrete regions
+// (not Global-only), company size or employee band, and a job-change window (default 150).
 func (c *CampaignConfig) Validate() error {
 	// First, normalize inputs (trim space, deduplicate, normalize capitalization)
 	c.Normalize()
@@ -28,7 +30,10 @@ func (c *CampaignConfig) Validate() error {
 		}
 	}
 
-	// 2. Ideal Customer validation & limits
+	// 2. Ideal Customer - required for Clay / lead export
+	if len(c.IdealCustomer.Industries) == 0 {
+		return errors.New("ideal customer: at least one industry is required")
+	}
 	if len(c.IdealCustomer.Industries) > 10 {
 		return fmt.Errorf("number of target industries exceeds limit of 10 (got %d)", len(c.IdealCustomer.Industries))
 	}
@@ -38,6 +43,9 @@ func (c *CampaignConfig) Validate() error {
 		}
 	}
 
+	if len(c.IdealCustomer.Countries) == 0 {
+		return errors.New("ideal customer: at least one concrete region/country is required (not empty)")
+	}
 	if len(c.IdealCustomer.Countries) > 20 {
 		return fmt.Errorf("number of target countries exceeds limit of 20 (got %d)", len(c.IdealCustomer.Countries))
 	}
@@ -46,14 +54,26 @@ func (c *CampaignConfig) Validate() error {
 			return errors.New("ideal customer country list cannot contain empty values")
 		}
 	}
+	if onlyVagueRegions(c.IdealCustomer.Countries) {
+		return errors.New("ideal customer: regions must be concrete countries (e.g. United States), not only Global/Worldwide")
+	}
 
 	for _, size := range c.IdealCustomer.CompanySizes {
 		if err := validateCompanySize(size); err != nil {
 			return fmt.Errorf("ideal customer: %w", err)
 		}
 	}
+	if err := validateEmployeeBand(c.IdealCustomer.EmployeeMin, c.IdealCustomer.EmployeeMax); err != nil {
+		return fmt.Errorf("ideal customer: %w", err)
+	}
+	if len(c.IdealCustomer.CompanySizes) == 0 && c.IdealCustomer.EmployeeMin == 0 && c.IdealCustomer.EmployeeMax == 0 {
+		return errors.New("ideal customer: company size labels or employee_min/employee_max band is required")
+	}
 
-	// 3. Decision Maker Roles validation & limits
+	// 3. Decision Maker Roles (buyer titles) - required for job-change people search
+	if len(c.DecisionMakerRoles) == 0 {
+		return errors.New("at least one decision maker / buyer job title is required")
+	}
 	if len(c.DecisionMakerRoles) > 10 {
 		return fmt.Errorf("number of decision maker roles exceeds limit of 10 (got %d)", len(c.DecisionMakerRoles))
 	}
@@ -136,7 +156,18 @@ func (c *CampaignConfig) Validate() error {
 		}
 	}
 
+	// 8. Job-change window
+	if c.JobChangeMaxDays < 1 || c.JobChangeMaxDays > 365 {
+		return fmt.Errorf("job_change_max_days must be between 1 and 365 (got %d)", c.JobChangeMaxDays)
+	}
+
 	return nil
+}
+
+// ValidateForClay is an alias that makes intent explicit: same rules as Validate
+// after Normalize (required ICP for Clay export).
+func (c *CampaignConfig) ValidateForClay() error {
+	return c.Validate()
 }
 
 func validateCompanySize(size CompanySize) error {
@@ -150,12 +181,44 @@ func validateCompanySize(size CompanySize) error {
 
 func validateBuyingSignal(sig BuyingSignal) error {
 	switch sig {
-	case SignalRecentlyRaisedFunding, SignalHiring, SignalProductLaunch, SignalGrowingEngTeam,
+	case SignalJobChange, SignalRecentlyRaisedFunding, SignalHiring, SignalProductLaunch, SignalGrowingEngTeam,
 		SignalGrowingSalesTeam, SignalHiringSDRs, SignalHiringCS, SignalAIAdoption,
 		SignalLookingForAutomation, SignalActiveOnLinkedIn, SignalNewExecutiveHired,
-		SignalRecentExpansion, SignalTechnologyMigration:
+		SignalRecentExpansion, SignalTechnologyMigration, SignalCompetitorEngagement:
 		return nil
 	default:
 		return fmt.Errorf("invalid buying signal: %q", sig)
+	}
+}
+
+func validateEmployeeBand(min, max int) error {
+	if min < 0 || max < 0 {
+		return errors.New("employee_min and employee_max cannot be negative")
+	}
+	if min > 0 && max > 0 && min > max {
+		return fmt.Errorf("employee_min (%d) cannot exceed employee_max (%d)", min, max)
+	}
+	return nil
+}
+
+// onlyVagueRegions is true when every region is Global/Worldwide/Anywhere (or empty).
+func onlyVagueRegions(countries []string) bool {
+	if len(countries) == 0 {
+		return true
+	}
+	for _, c := range countries {
+		if !isVagueRegion(c) {
+			return false
+		}
+	}
+	return true
+}
+
+func isVagueRegion(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "global", "worldwide", "anywhere", "all", "world", "international":
+		return true
+	default:
+		return false
 	}
 }

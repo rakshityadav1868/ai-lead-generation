@@ -1,5 +1,5 @@
 // Package github is a provider stub for GitHub-derived hiring/technology
-// signals — org activity, job-adjacent repos, tech stack. It declares the
+// signals - org activity, job-adjacent repos, tech stack. It declares the
 // capabilities it will serve so the orchestrator routes to it today; only the
 // Fetch body remains to implement.
 package github

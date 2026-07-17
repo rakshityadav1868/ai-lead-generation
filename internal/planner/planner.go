@@ -19,7 +19,7 @@ type Planner struct {
 	cfg      Config
 }
 
-// Metrics reports what happened during planning — useful for observability and
+// Metrics reports what happened during planning - useful for observability and
 // cost tracking, kept separate from the plan itself.
 type Metrics struct {
 	Duration    time.Duration  `json:"duration"`
@@ -54,7 +54,7 @@ func New(provider llm.Provider, cfg Config) *Planner {
 //
 // It first assembles the deterministic skeleton (regions, industries, sizes,
 // roles, weighted signals, exclusions, filters, budgets, base rules/hints),
-// then — if enabled — enriches it with LLM-synthesized queries, extra rules,
+// then - if enabled - enriches it with LLM-synthesized queries, extra rules,
 // hints, and a strategy narrative. If the LLM is unavailable or fails, it falls
 // back to deterministic query generation and records a warning, so a usable
 // plan is always returned.

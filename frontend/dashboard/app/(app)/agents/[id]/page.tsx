@@ -8,7 +8,7 @@ import {
 } from "@/lib/api/agents";
 import { AgentWorkspace } from "@/components/agent/AgentWorkspace";
 
-// Agent IDs live in the database, so this page must render on demand — a
+// Agent IDs live in the database, so this page must render on demand - a
 // build-time static params list would go stale as campaigns are created.
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,7 @@ export default async function AgentPage({
   const drafts = await getAgentDrafts(id);
   const activities = await getAgentActivities(id);
 
-  // Live intent-signal flood removed — user only wants Contacts (unique people).
+  // Live intent-signal flood removed - user only wants Contacts (unique people).
   // Raw signals stay in linkedin_signals for backend/audit; UI shows Contacts tab.
   return (
     <div className="space-y-6">

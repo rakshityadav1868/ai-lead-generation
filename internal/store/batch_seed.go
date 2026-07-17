@@ -63,7 +63,7 @@ func (s *Store) ActiveLaunchedCampaign(ctx context.Context) (campaignID string, 
 }
 
 // CampaignBuyerTitles returns decision_maker_roles from the campaign ICP
-// (what the user set in onboarding) — not hardcoded VP Sales defaults.
+// (what the user set in onboarding) - not hardcoded VP Sales defaults.
 func (s *Store) CampaignBuyerTitles(ctx context.Context, campaignID string) ([]string, error) {
 	var roles []string
 	err := s.pool.QueryRow(ctx, `
@@ -98,7 +98,7 @@ func (s *Store) BatchDue(ctx context.Context, campaignID string, force bool) (du
 	err = s.pool.QueryRow(ctx, `
 		select next_run_at from agents where campaign_id = $1 limit 1`, campaignID).Scan(&nr)
 	if err != nil {
-		// No agent row yet — allow first run after onboarding.
+		// No agent row yet - allow first run after onboarding.
 		return true, nil, nil
 	}
 	if nr != nil && time.Now().UTC().Before(nr.UTC()) {
@@ -217,7 +217,7 @@ func (s *Store) EnsureBatchWatcherJobs(ctx context.Context, campaignID string, t
 	if len(industries) == 0 {
 		industries = signalstore.DefaultB2BICPIndustries()
 	}
-	// Countries from onboarding ICP — required so people search uses geoUrn
+	// Countries from onboarding ICP - required so people search uses geoUrn
 	// (otherwise LinkedIn returns the cookie account's local suggestions).
 	locations, _ := s.CampaignICPCountries(ctx, campaignID)
 	if len(locations) == 0 {
@@ -249,7 +249,7 @@ func (s *Store) EnsureBatchWatcherJobs(ctx context.Context, campaignID string, t
 		return j
 	}
 
-	// ── 1) PRIMARY: job_change under ~90d — one job per ICP buyer title ──────
+	// ── 1) PRIMARY: job_change under ~90d - one job per ICP buyer title ──────
 	// LinkedIn "recentlyChangedJobs" filter + title + geo; company ICP gate at promote.
 	jcTitles := titles
 	if len(jcTitles) > 12 {

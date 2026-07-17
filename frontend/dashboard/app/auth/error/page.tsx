@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Sparkles, RotateCcw } from "lucide-react";
 
-export const metadata = { title: "Sign-in problem — Scout" };
+export const metadata = { title: "Sign-in problem - Scout" };
 
 export default async function AuthErrorPage({
   searchParams,
@@ -23,7 +23,7 @@ export default async function AuthErrorPage({
         <p className="mt-2 text-[14px] leading-relaxed text-ink-soft">
           {notConfigured
             ? "Authentication isn't configured on this deployment yet. Add the Supabase environment variables and restart the app."
-            : "The sign-in attempt was cancelled or the link expired. This happens sometimes — trying again usually fixes it."}
+            : "The sign-in attempt was cancelled or the link expired. This happens sometimes - trying again usually fixes it."}
         </p>
         <Link
           href="/"

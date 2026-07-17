@@ -1,4 +1,4 @@
-// Package report builds the Research Report — the engine's primary artifact —
+// Package report builds the Research Report - the engine's primary artifact -
 // and assembles the research overlay onto the knowledge graph.
 //
 // Evidence is the asset; the verdict is the report's last, disposable section.
@@ -14,7 +14,7 @@ import (
 )
 
 // Build assembles the full ResearchReport for one company. assessment is nil
-// for companies that never reached the committee (early rejections) — their
+// for companies that never reached the committee (early rejections) - their
 // executive summary is generated deterministically from the reasons.
 func Build(
 	d research.CompanyDossier,
@@ -71,7 +71,7 @@ func Build(
 	return r
 }
 
-// deterministicSummary writes the executive summary for early rejections —
+// deterministicSummary writes the executive summary for early rejections -
 // no LLM involved, purely from reasons and metadata.
 func deterministicSummary(d research.CompanyDossier, v research.ResearchVerdict) string {
 	var sb strings.Builder

@@ -9,7 +9,7 @@ import (
 
 func TestExplainLiveTitlesVsICP(t *testing.T) {
 	icp := signalstore.ICPCriteria{Titles: signalstore.DefaultSalesBuyerTitles()}
-	// Live titles from DB runs — after broader sales-buyer ICP.
+	// Live titles from DB runs - after broader sales-buyer ICP.
 	people := []struct {
 		name, title string
 		want        bool

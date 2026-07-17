@@ -229,7 +229,7 @@ export function HeroDashboard() {
           </div>
         </div>
 
-        {/* Right rail — AI outreach preview */}
+        {/* Right rail - AI outreach preview */}
         <aside className="hidden w-64 shrink-0 flex-col gap-3 border-l border-ink/6 p-4 lg:flex">
           <div className="rounded-2xl border border-ink/6 bg-white p-4">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-violet-600 uppercase">
@@ -256,7 +256,7 @@ export function HeroDashboard() {
             </p>
             <ul className="mt-2 flex flex-col gap-1.5">
               {[
-                "Matches ICP: 11–50, B2B SaaS",
+                "Matches ICP: 11-50, B2B SaaS",
                 "Hiring React developers",
                 "Raised Series A · 3 weeks ago",
               ].map((reason) => (

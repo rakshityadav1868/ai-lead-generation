@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  /* Palette — shared with the Scout landing page */
+  /* Palette - shared with the Scout landing page */
   --color-cream: #faf9f5;
   --color-paper: #f4f2ec;
   --color-ink: #17201a;

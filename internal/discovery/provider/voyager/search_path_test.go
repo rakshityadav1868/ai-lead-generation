@@ -25,7 +25,7 @@ func TestSearchPeoplePathPagedUsesFacetedSearchAndGeo(t *testing.T) {
 		t.Fatalf("want job-change filter, got %s", path)
 	}
 	if strings.Contains(path, "origin=GLOBAL_SEARCH_HEADER") {
-		t.Fatal("GLOBAL_SEARCH_HEADER personalizes to cookie locality — must not use with filters")
+		t.Fatal("GLOBAL_SEARCH_HEADER personalizes to cookie locality - must not use with filters")
 	}
 }
 

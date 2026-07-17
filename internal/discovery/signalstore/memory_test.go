@@ -98,9 +98,9 @@ func TestMatchICP(t *testing.T) {
 		Titles: []string{"VP Sales", "Head of Sales"},
 	})
 	if !ok {
-		t.Fatal("expected title match on VP of Sales vs VP Sales substring — check: contains vp sales?")
+		t.Fatal("expected title match on VP of Sales vs VP Sales substring - check: contains vp sales?")
 	}
-	// "VP of Sales" contains neither "vp sales" nor "head of sales" as contiguous —
+	// "VP of Sales" contains neither "vp sales" nor "head of sales" as contiguous -
 	// fix: titles should match token-wise OR we use broader contains. Documented
 	// behavior uses substring; "vp sales" is not in "vp of sales". Assert seniority.
 	ok = signalstore.MatchICP("VP of Sales", "Acme", "acme.com", signalstore.ICPCriteria{

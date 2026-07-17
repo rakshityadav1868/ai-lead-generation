@@ -126,7 +126,7 @@ export async function getWorkspaceSettings() {
       },
     };
   } catch (err) {
-    console.error("[gtm] getWorkspaceSettings failed — database unavailable?", err);
+    console.error("[gtm] getWorkspaceSettings failed - database unavailable?", err);
     return empty;
   }
 }
@@ -140,7 +140,7 @@ export async function getSidebarPulse() {
     const regionsText = countries.length > 0 ? countries.join(" & ") : "target regions";
     return { signalsCount, regionsText };
   } catch (err) {
-    console.error("[gtm] getSidebarPulse failed — database unavailable?", err);
+    console.error("[gtm] getSidebarPulse failed - database unavailable?", err);
     return { signalsCount: 0, regionsText: "target regions" };
   }
 }

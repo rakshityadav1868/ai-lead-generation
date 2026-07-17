@@ -1,4 +1,4 @@
--- 003_onboarding.sql — onboarding wizard state, async backend jobs, and the
+-- 003_onboarding.sql - onboarding wizard state, async backend jobs, and the
 -- AI-generated campaign strategy/ICP payloads produced during onboarding.
 
 -- Campaign strategy (Step 2 output: campaign strategy, message strategy, offer

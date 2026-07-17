@@ -1,5 +1,5 @@
 // Package analyze runs deterministic, pure scanners over gathered evidence
-// and produces typed Findings. No I/O, no LLM — same inputs always yield the
+// and produces typed Findings. No I/O, no LLM - same inputs always yield the
 // same findings.
 package analyze
 
@@ -163,7 +163,7 @@ func (a scaleAnalyzer) Analyze(d research.CompanyDossier, rules *icprules.RuleSe
 	}
 	matches, known := rules.MatchesEmployeeRanges(d.EmployeeCount)
 	if !known {
-		return nil // unknown scale — stays uncovered, coverage gate handles it
+		return nil // unknown scale - stays uncovered, coverage gate handles it
 	}
 	if matches {
 		return []research.Finding{newFinding(a.Name(), research.DimScale, research.PolaritySupports,

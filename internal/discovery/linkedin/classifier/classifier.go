@@ -1,5 +1,5 @@
 // Package classifier classifies LinkedIn URLs into entity kinds (PageKind)
-// using only path-pattern matching — zero network calls, zero LLM usage.
+// using only path-pattern matching - zero network calls, zero LLM usage.
 package classifier
 
 import (
@@ -36,7 +36,7 @@ func ClassifyURL(rawURL string) types.PageKind {
 
 	switch {
 	// -----------------------------------------------------------------------
-	// Company-like pages — all feed through ParseCompany.
+	// Company-like pages - all feed through ParseCompany.
 	// -----------------------------------------------------------------------
 
 	// /company/<slug>/posts is the Posts *tab* on a company profile.
@@ -53,7 +53,7 @@ func ClassifyURL(rawURL string) types.PageKind {
 		strings.HasSuffix(path, "/products")):
 		// Tabs other than Overview are post-like content pages.
 		// Company tabs that carry sub-content (/posts, /jobs, etc.) are NOT
-		// the canonical company page — discard them.
+		// the canonical company page - discard them.
 		return types.PageKindPost
 
 	case hasSegment(path, "company"):

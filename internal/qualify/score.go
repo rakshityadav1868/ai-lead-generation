@@ -34,7 +34,7 @@ func scoreReport(r research.ResearchReport) Breakdown {
 }
 
 // icpFit is the fraction of assessed ICP dimensions the committee judged
-// aligned. Unknown and misaligned dimensions both count against fit — an
+// aligned. Unknown and misaligned dimensions both count against fit - an
 // unproven dimension is not a fit (rejection philosophy).
 func icpFit(match map[research.Dimension]research.DimensionAssessment) float64 {
 	if len(match) == 0 {

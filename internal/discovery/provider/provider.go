@@ -3,7 +3,7 @@ package provider
 import "context"
 
 // Capability is a discrete thing a provider can do. The planner and orchestrator
-// route by capability — they ask "who can EnrichEmail?" rather than naming a
+// route by capability - they ask "who can EnrichEmail?" rather than naming a
 // vendor. Adding a new provider is therefore a matter of declaring which
 // capabilities it serves; no caller changes.
 type Capability string
@@ -11,7 +11,7 @@ type Capability string
 // The vocabulary is deliberately about WHAT is needed, never WHO provides it.
 // The planner emits an ICP; the orchestrator asks the registry which providers
 // satisfy each capability. Adding Common Room / Clearbit / PDL / Crunchbase /
-// BuiltWith later means declaring the capabilities they serve — the planner
+// BuiltWith later means declaring the capabilities they serve - the planner
 // never learns their names.
 const (
 	// SearchCompanies finds companies matching the ICP (firmographic search).
@@ -24,7 +24,7 @@ const (
 	// FindEmails resolves + verifies email addresses for known people.
 	FindEmails Capability = "find_emails"
 	// FindLinkedInSignals pulls live LinkedIn activity (posts, engagement) a
-	// static database cannot provide — the freshness layer.
+	// static database cannot provide - the freshness layer.
 	FindLinkedInSignals Capability = "find_linkedin_signals"
 	// FindFunding surfaces funding events (Crunchbase, news).
 	FindFunding Capability = "find_funding"
@@ -83,12 +83,12 @@ type FetchResult struct {
 	Companies []Company
 	People    []Person
 	// Cost is the estimated spend this call incurred (USD), when the provider can
-	// report it — used for budgeting and cheapest-first routing.
+	// report it - used for budgeting and cheapest-first routing.
 	Cost float64
 }
 
-// Provider is one data source. Every source — Coresignal, Apollo, HarvestAPI, the
-// LinkedIn posts source, a website crawler — implements this identical interface.
+// Provider is one data source. Every source - Coresignal, Apollo, HarvestAPI, the
+// LinkedIn posts source, a website crawler - implements this identical interface.
 type Provider interface {
 	// Name is a stable identifier used in provenance (Company.Sources) and logs.
 	Name() string

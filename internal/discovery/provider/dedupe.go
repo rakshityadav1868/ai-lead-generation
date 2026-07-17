@@ -111,7 +111,7 @@ func mergeCompanies(in []Company) []Company {
 	for _, c := range in {
 		key := companyKey(c)
 		if key == "" {
-			// Unidentifiable company — keep it, but it can never merge.
+			// Unidentifiable company - keep it, but it can never merge.
 			key = "_anon:" + strconvItoa(anon)
 			anon++
 		}

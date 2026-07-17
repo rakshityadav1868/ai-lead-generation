@@ -147,7 +147,7 @@ type ExtractedField struct {
 
 // UnmarshalJSON tolerates shape drift from the LLM. The prompt asks for a
 // {value, confidence, source_url} envelope, but models sometimes emit the bare
-// value instead — e.g. "technologies": [] or "industry": "SaaS". Without this,
+// value instead - e.g. "technologies": [] or "industry": "SaaS". Without this,
 // one stray field aborts the whole enrichment unmarshal, wasting the LLM call
 // and forcing the company through with no enriched data. Here a non-object token
 // is simply kept as Value so the rest of the result survives.
@@ -166,7 +166,7 @@ func (f *ExtractedField) UnmarshalJSON(data []byte) error {
 		*f = ExtractedField(a)
 		return nil
 	}
-	// Array or scalar — keep the raw value, no confidence/source available.
+	// Array or scalar - keep the raw value, no confidence/source available.
 	var v interface{}
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
@@ -259,7 +259,7 @@ func (e *EnrichmentEngine) fetchWithTimeout(ctx context.Context, pageURL string)
 //  2. Fetch homepage.
 //  3. Check if important fields are already available from LinkedIn + homepage.
 //  4. Only crawl additional pages (about, product, pricing, careers, contact)
-//     if important information is still missing — stopping as soon as enough is found.
+//     if important information is still missing - stopping as soon as enough is found.
 //
 // Each page fetch is capped at pageTimeout (10 s). A slow or failing page is
 // skipped and enrichment continues with the pages already collected.
@@ -283,7 +283,7 @@ func (e *EnrichmentEngine) Enrich(ctx context.Context, c *merge.CandidateCompany
 			if home != nil {
 				crawledPages = append(crawledPages, home)
 
-				// Step 3: Homepage-first — check if we already have enough info.
+				// Step 3: Homepage-first - check if we already have enough info.
 				// LinkedIn metadata counts too, so assess against the full profile.
 				if !hasSufficientInfo(c) {
 					// Step 4: Crawl additional pages in priority order, stopping early.
@@ -292,7 +292,7 @@ func (e *EnrichmentEngine) Enrich(ctx context.Context, c *merge.CandidateCompany
 
 					for _, pat := range crawlPriority {
 						if hasSufficientInfo(c) {
-							break // we have enough — stop crawling
+							break // we have enough - stop crawling
 						}
 						if len(crawledPages) >= 6 { // absolute budget cap
 							break

@@ -1,6 +1,6 @@
 "use client";
 
-// Step 4 — Lead Planner. The backend planner already started when the ICP was
+// Step 4 - Lead Planner. The backend planner already started when the ICP was
 // saved; this shows its live progress, then the editable plan. Saving triggers
 // Discovery immediately.
 
@@ -75,7 +75,7 @@ export function PlanStep({
         setError(res.error);
         return;
       }
-      router.push("/onboarding/linkedin");
+      router.push("/onboarding/launch");
     });
   };
 
@@ -85,13 +85,13 @@ export function PlanStep({
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 4 of 6"
+        eyebrow="Step 4 of 5"
         title={
           <>
             The <em className="serif-accent">search plan</em> your agent will run
           </>
         }
-        lede="Built from your ICP: where to look, which signals to weigh, and what to skip. Approving moves you to LinkedIn connect."
+        lede="Built from your ICP: where to look, which signals to weigh, and what to skip. Approving moves you to Launch - no LinkedIn cookie needed."
       />
 
       {jobId ? (
@@ -116,18 +116,7 @@ export function PlanStep({
 
       {plan ? (
         <div className="space-y-5">
-          {plan.strategy ? (
-            <p className="rounded-2xl border border-leaf-200 bg-leaf-50 px-5 py-4 text-[14px] leading-relaxed text-leaf-900">
-              {plan.strategy}
-            </p>
-          ) : null}
-
           <StepCard className="space-y-6">
-            <TagEditor
-              label="Industries"
-              values={plan.target_industries}
-              onChange={(v) => set("target_industries", v)}
-            />
             <TagEditor
               label="Locations"
               values={plan.search_regions}
@@ -145,11 +134,6 @@ export function PlanStep({
                 onChange={(v) => set("roles", v)}
               />
             </div>
-            <TagEditor
-              label="Buying signals"
-              values={plan.signals}
-              onChange={(v) => set("signals", v)}
-            />
           </StepCard>
 
 
@@ -158,7 +142,7 @@ export function PlanStep({
           <ErrorNote message={error} />
           <div className="flex justify-end">
             <NextButton
-              label="Approve plan & continue"
+              label="Approve plan & go to launch"
               pending={pending}
               onClick={next}
             />

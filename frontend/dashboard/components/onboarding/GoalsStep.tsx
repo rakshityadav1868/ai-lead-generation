@@ -1,6 +1,6 @@
 "use client";
 
-// Step 2 — Campaign Goals. The AI suggests a campaign from the business
+// Step 2 - Campaign Goals. The AI suggests a campaign from the business
 // profile; the user edits; saving persists the campaign and immediately
 // kicks off strategy synthesis on the backend.
 
@@ -15,7 +15,6 @@ import {
 } from "@/lib/onboarding/actions";
 import { JobProgress } from "./JobProgress";
 import {
-  ChoiceGroup,
   ErrorNote,
   FieldLabel,
   NextButton,
@@ -24,27 +23,6 @@ import {
   TagEditor,
   TextField,
 } from "./primitives";
-
-const GOALS = [
-  { id: "meetings", label: "Meeting booking" },
-  { id: "pipeline", label: "Pipeline" },
-  { id: "replies", label: "Replies" },
-  { id: "revenue", label: "Revenue" },
-  { id: "relationships", label: "Relationship building" },
-];
-const TONES = [
-  { id: "professional", label: "Professional" },
-  { id: "friendly", label: "Friendly" },
-  { id: "founder", label: "Founder" },
-  { id: "technical", label: "Technical" },
-  { id: "direct", label: "Direct" },
-];
-const PRIORITIES = [
-  { id: "reply_rate", label: "Reply rate" },
-  { id: "meetings", label: "Meetings" },
-  { id: "pipeline", label: "Pipeline" },
-  { id: "revenue", label: "Revenue" },
-];
 
 const EMPTY: CampaignAnswers = {
   name: "",
@@ -157,13 +135,13 @@ export function GoalsStep({
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 2 of 6"
+        eyebrow="Step 2 of 4"
         title={
           <>
             What should this campaign <em className="serif-accent">achieve?</em>
           </>
         }
-        lede="Scout drafted a campaign from your business profile. Adjust anything — this shapes strategy, targeting and every message."
+        lede="Scout drafted a campaign from your business profile. Adjust anything - this shapes strategy, targeting and every message."
       />
 
       {phase === "suggesting" && suggestJobId ? (
@@ -199,27 +177,9 @@ export function GoalsStep({
                 id="c-name"
                 value={answers.name}
                 onChange={(e) => set("name", e.target.value)}
-                placeholder="Q3 outbound — mid-market SaaS"
+                placeholder="Q3 outbound - mid-market SaaS"
               />
             </div>
-            <ChoiceGroup
-              label="Campaign goal"
-              options={GOALS}
-              value={answers.goal}
-              onChange={(v) => set("goal", v)}
-            />
-            <ChoiceGroup
-              label="Tone"
-              options={TONES}
-              value={answers.tone}
-              onChange={(v) => set("tone", v)}
-            />
-            <ChoiceGroup
-              label="Optimize for"
-              options={PRIORITIES}
-              value={answers.priority}
-              onChange={(v) => set("priority", v)}
-            />
           </StepCard>
 
           <StepCard className="space-y-6">

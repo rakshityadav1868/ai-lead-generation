@@ -111,7 +111,7 @@ func expandLocationLabel(label string) []string {
 	}
 }
 
-// indiaLocationMarkers — hard-block when India is not in the campaign allowlist.
+// indiaLocationMarkers - hard-block when India is not in the campaign allowlist.
 // LinkedIn secondarySubtitle often returns just a city ("Jaipur").
 func indiaLocationMarkers() []string {
 	return []string{
@@ -185,8 +185,8 @@ func LocationICPFit(personLocation, personTitle, personCompany string, allowed [
 		return false, "location not in ICP countries (" + strings.TrimSpace(personLocation) + ")"
 	}
 
-	// 4) Empty location — search geo filter should have scoped results; accept.
-	return true, "location unknown — geo search filter only"
+	// 4) Empty location - search geo filter should have scoped results; accept.
+	return true, "location unknown - geo search filter only"
 }
 
 // firstIndiaMarker returns the first whole-token India geo marker in s, or "".
@@ -207,7 +207,7 @@ func firstIndiaMarker(s string) string {
 }
 
 // containsWord is true when needle appears as a whole word/phrase in hay
-// (not as a substring of a longer word — "india" ∉ "indianapolis").
+// (not as a substring of a longer word - "india" ∉ "indianapolis").
 func containsWord(hay, needle string) bool {
 	hay = strings.ToLower(hay)
 	needle = strings.ToLower(strings.TrimSpace(needle))

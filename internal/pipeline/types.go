@@ -1,7 +1,7 @@
 // Package pipeline is the streaming GTM orchestrator. It consumes the
 // DiscoveryBatch stream produced by the Discovery engine and coordinates the
-// downstream stages — enrichment, qualification, contact discovery and
-// persistence — emitting qualified leads the instant they are ready.
+// downstream stages - enrichment, qualification, contact discovery and
+// persistence - emitting qualified leads the instant they are ready.
 //
 // Pipeline is an orchestrator ONLY. Every stage's business logic stays in its
 // owning engine:
@@ -51,7 +51,7 @@ type QualifiedLead struct {
 }
 
 // EmitFunc receives each qualified lead the moment it is ready. The caller (a
-// UI, an API, a file writer, …) decides what to do with it — the pipeline stays
+// UI, an API, a file writer, …) decides what to do with it - the pipeline stays
 // unopinionated about the sink.
 type EmitFunc func(QualifiedLead)
 

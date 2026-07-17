@@ -56,7 +56,7 @@ func (p VoyagerPoller) Poll(ctx context.Context, account *voyager.Account, job s
 		return p.pollHiring(ctx, client, job)
 	case signalstore.JobJobChange:
 		// PRIMARY path: LinkedIn "recently changed jobs" (~90d) + ICP buyer title.
-		// Do NOT drop the filter for open people search — that floods non-changers.
+		// Do NOT drop the filter for open people search - that floods non-changers.
 		return p.pollJobChange(ctx, client, job)
 	case signalstore.JobFunding:
 		return p.pollFunding(ctx, client, job)
@@ -68,7 +68,7 @@ func (p VoyagerPoller) Poll(ctx context.Context, account *voyager.Account, job s
 // pollCompetitorCommenters:
 //  1. Load competitor company feed (posts only)
 //  2. For each post, fetch comments
-//  3. Emit commenters as findings — never the competitor's own staff
+//  3. Emit commenters as findings - never the competitor's own staff
 func (p VoyagerPoller) pollCompetitorCommenters(ctx context.Context, client *voyager.HTTPClient, job signalstore.WatcherJob, maxPosts int) ([]Finding, error) {
 	raw := strings.TrimSpace(job.TargetURL)
 	if raw == "" {
@@ -93,7 +93,7 @@ func (p VoyagerPoller) pollCompetitorCommenters(ctx context.Context, client *voy
 		p.Log.Info("competitor posts found", "job", job.ID, "posts", len(urns), "path", feedPath, "sample", sampleURNs(urns, 3))
 	}
 	if len(urns) == 0 {
-		// No activity URNs — do NOT fall back to employee scrape.
+		// No activity URNs - do NOT fall back to employee scrape.
 		return nil, nil
 	}
 	if len(urns) > maxPosts {
@@ -149,7 +149,7 @@ func (p VoyagerPoller) pollCompetitorCommenters(ctx context.Context, client *voy
 }
 
 func (p VoyagerPoller) fetchCommenters(ctx context.Context, client *voyager.HTTPClient, activityURN string, job signalstore.WatcherJob) ([]Finding, error) {
-	// Must be clean urn:li:activity:ID or urn:li:ugcPost:ID — not fs_socialDetail wrappers.
+	// Must be clean urn:li:activity:ID or urn:li:ugcPost:ID - not fs_socialDetail wrappers.
 	urn := normalizePostURN(activityURN)
 	if urn == "" {
 		return nil, fmt.Errorf("invalid post urn %q", activityURN)
@@ -176,7 +176,7 @@ func (p VoyagerPoller) fetchCommenters(ctx context.Context, client *voyager.HTTP
 		if len(findings) > 0 {
 			return findings, nil
 		}
-		// 200 empty — try next path
+		// 200 empty - try next path
 		lastErr = fmt.Errorf("comments empty for %s", urn)
 	}
 	return nil, lastErr
@@ -184,7 +184,7 @@ func (p VoyagerPoller) fetchCommenters(ctx context.Context, client *voyager.HTTP
 
 func (p VoyagerPoller) pollPainPostAuthors(ctx context.Context, client *voyager.HTTPClient, job signalstore.WatcherJob) ([]Finding, error) {
 	// Pain leads must come from CONTENT (real posts about the keyword).
-	// NEVER fall back to people-title search — that flooded Contacts with random
+	// NEVER fall back to people-title search - that flooded Contacts with random
 	// "VP Sales" faces who never posted about the pain (proof was only profile).
 	path := voyager.SearchPostsPath(job.TargetKeyword)
 	status, loc, body, err := client.GetJSON(ctx, path)
@@ -221,7 +221,7 @@ func (p VoyagerPoller) pollPainPostAuthors(ctx context.Context, client *voyager.
 	}
 	if len(out) == 0 {
 		if p.Log != nil {
-			p.Log.Info("pain content empty — skip (need real problem posts from ICP buyers)",
+			p.Log.Info("pain content empty - skip (need real problem posts from ICP buyers)",
 				"keyword", kw)
 		}
 		return nil, nil
@@ -247,7 +247,7 @@ func shortBuyerTitleQueries() []string {
 
 // pollHiring finds ICP buyers who authored a REAL hiring post (proof URL).
 //
-// People-search activelyHiring alone is NOT used for promote — LinkedIn often
+// People-search activelyHiring alone is NOT used for promote - LinkedIn often
 // returns ICP titles with junk insight chrome ("com.linkedin.voyager…", "6K
 // followers") and no openable hiring post. User requirement: Open proof → post.
 //
@@ -313,7 +313,7 @@ func (p VoyagerPoller) pollHiring(ctx context.Context, client *voyager.HTTPClien
 		return true
 	}
 
-	// CONTENT only — real posts with hiring language + post permalink as proof.
+	// CONTENT only - real posts with hiring language + post permalink as proof.
 	contentQs := []string{
 		`we're hiring ` + primary,
 		`we are hiring ` + primary,
@@ -417,7 +417,7 @@ func (p VoyagerPoller) pollFunding(ctx context.Context, client *voyager.HTTPClie
 		collected = append(collected, f)
 	}
 
-	// CONTENT first — real raise announcements.
+	// CONTENT first - real raise announcements.
 	for _, q := range []string{
 		`"we raised" "Series A"`,
 		`"raised our" Series`,
@@ -470,7 +470,7 @@ func (p VoyagerPoller) pollFunding(ctx context.Context, client *voyager.HTTPClie
 
 // pollJobChange is the #1 priority path: ICP buyers who recently joined /
 // whose CURRENT role started within the strategic window (default 150 days).
-// Most people never post "I changed jobs" — so we:
+// Most people never post "I changed jobs" - so we:
 //
 //  1. SHORTLIST via people search (title + geo + recentlyChangedJobs filter)
 //  2. VERIFY each shortlist profile: fetch experience, read current role start date
@@ -501,7 +501,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 	skippedGate, icpMatchKept, skippedNoDate, profileOK, profileFail := 0, 0, 0, 0, 0
 
 	// tryAddKind promotes a finding as job_change (needs verified recency) or icp_match
-	// (strong title+company fit only — e.g. CRO at Cresta outside 90d window).
+	// (strong title+company fit only - e.g. CRO at Cresta outside 90d window).
 	tryAddKind := func(f Finding, kind string) bool {
 		key := strings.ToLower(strings.TrimSpace(f.PersonLinkedInURL))
 		if key == "" {
@@ -533,15 +533,15 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 	}
 
 	// keepAsICPMatch promotes a strong ICP buyer who is NOT a verified 90d job-change.
-	// Example: CRO at Cresta — title+company match, keep as "Matches your ICP".
+	// Example: CRO at Cresta - title+company match, keep as "Matches your ICP".
 	keepAsICPMatch := func(f Finding, reason string) bool {
 		if strings.TrimSpace(f.TextSnippet) == "" || strings.EqualFold(strings.TrimSpace(f.TextSnippet), strings.TrimSpace(f.PersonTitle)) {
 			co := strings.TrimSpace(f.CompanyName)
 			t := strings.TrimSpace(f.PersonTitle)
 			if co != "" {
-				f.TextSnippet = fmt.Sprintf("Strong ICP fit: %s at %s — %s", t, co, reason)
+				f.TextSnippet = fmt.Sprintf("Strong ICP fit: %s at %s - %s", t, co, reason)
 			} else {
-				f.TextSnippet = fmt.Sprintf("Strong ICP fit: %s — %s", t, reason)
+				f.TextSnippet = fmt.Sprintf("Strong ICP fit: %s - %s", t, reason)
 			}
 		}
 		if tryAddKind(f, signalstore.KindICPMatch) {
@@ -592,7 +592,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 		if !voyager.RoleStartedWithin(role.Start, role.HasStart, maxDays, time.Now().UTC()) {
 			days := voyager.DaysSinceStart(role.Start, role.HasStart, time.Now().UTC())
 			if p.Log != nil {
-				p.Log.Info("job_change role outside window — will try ICP match",
+				p.Log.Info("job_change role outside window - will try ICP match",
 					"name", f.PersonName,
 					"start", role.Start.Format("2006-01"),
 					"days_ago", days,
@@ -602,7 +602,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 				)
 			}
 			f.TextSnippet = fmt.Sprintf(
-				"%s at %s · current role since %s (~%d days) — outside %d-day window, strong ICP fit",
+				"%s at %s · current role since %s (~%d days) - outside %d-day window, strong ICP fit",
 				strings.TrimSpace(role.Title), strings.TrimSpace(role.Company),
 				role.Start.Format("Jan 2006"), days, maxDays,
 			)
@@ -611,7 +611,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 		days := voyager.DaysSinceStart(role.Start, role.HasStart, time.Now().UTC())
 		f.Evidence = append(f.Evidence, signalstore.EvidenceProfileCurrentRoleRecent)
 		f.TextSnippet = fmt.Sprintf(
-			"Current role started %s (~%d days ago) — within %d-day strategic window · %s at %s",
+			"Current role started %s (~%d days ago) - within %d-day strategic window · %s at %s",
 			role.Start.Format("Jan 2006"), days, maxDays,
 			strings.TrimSpace(role.Title), strings.TrimSpace(role.Company),
 		)
@@ -619,7 +619,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 	}
 
 	// ── 1) SHORTLIST: must return faces (don't burn day on empty CUL filters) ─
-	// Free LinkedIn often returns EMPTY for recentlyChangedJobs — try once, then
+	// Free LinkedIn often returns EMPTY for recentlyChangedJobs - try once, then
 	// fall back to title+geo and VERIFY dates ourselves (≤150d).
 	q := primary
 	// LinkedIn search hates long parenthetical titles.
@@ -652,7 +652,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 		if client.Account() != nil && !client.Account().CanSearch(time.Now()) {
 			if p.Log != nil {
 				d, m := client.Account().SearchBudgetLeft(time.Now())
-				p.Log.Warn("job_change search budget exhausted — stop searching",
+				p.Log.Warn("job_change search budget exhausted - stop searching",
 					"day_left", d, "month_left", m)
 			}
 			return nil
@@ -661,7 +661,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 		if p.Log != nil {
 			p.Log.Info("job_change people search", "q", q, "start", start,
 				"filter", label, "geo_ids", searchGeo,
-				"note", "if empty, next strategy — not more empty pages")
+				"note", "if empty, next strategy - not more empty pages")
 		}
 		findings, err := p.pollTyped(ctx, client, job, signalstore.KindJobChange, path)
 		searchesUsed++
@@ -744,7 +744,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 			if signalstore.LooksLikeLinkedInJobChangeInsight(f.TextSnippet) && passesPollerGates(f, icp, job.TargetURL) {
 				tryAddKind(f, signalstore.KindJobChange)
 			} else if p.Log != nil {
-				p.Log.Info("job_change no profile date — skip",
+				p.Log.Info("job_change no profile date - skip",
 					"name", f.PersonName, "title", shortTitle(f.PersonTitle))
 			}
 		}
@@ -813,7 +813,7 @@ func (p VoyagerPoller) pollJobChange(ctx context.Context, client *voyager.HTTPCl
 // jobChangeMaxDays is the strategic window (default 150). Override with
 // VOYAGER_JOB_CHANGE_MAX_DAYS (e.g. 90 for tighter, 180 for six months).
 func jobChangeMaxDays() int {
-	// Local int parse — avoid importing os at top if already there
+	// Local int parse - avoid importing os at top if already there
 	v := strings.TrimSpace(os.Getenv("VOYAGER_JOB_CHANGE_MAX_DAYS"))
 	if v == "" {
 		return 150
@@ -835,8 +835,8 @@ func jobChangeMaxDays() int {
 // Working path (live-verified): memberIdentity + FullProfile decoration returns
 // dateRange for the current role. Legacy /positions and /profileView return 410.
 //
-// IMPORTANT: each GetJSON paces 45–90s. Cap attempts to 2 so one person cannot
-// look "stuck" for 5–10 minutes while we try dead endpoints.
+// IMPORTANT: each GetJSON paces 45-90s. Cap attempts to 2 so one person cannot
+// look "stuck" for 5-10 minutes while we try dead endpoints.
 func (p VoyagerPoller) fetchCurrentRole(ctx context.Context, client *voyager.HTTPClient, publicID, profileURN string) (voyager.CurrentRole, error) {
 	publicID = voyager.SanitizePublicID(publicID)
 	profileURN = strings.TrimSpace(profileURN)
@@ -865,7 +865,7 @@ func (p VoyagerPoller) fetchCurrentRole(ctx context.Context, client *voyager.HTT
 			)
 		}
 		status, _, body, err := client.GetJSON(ctx, path)
-		// Do NOT auto-retry 302 here — each retry burns another 45–90s gap and
+		// Do NOT auto-retry 302 here - each retry burns another 45-90s gap and
 		// looks like a hang. Session refresh happens on next EnsureSession.
 		if err != nil {
 			lastErr = err
@@ -918,7 +918,7 @@ func (p VoyagerPoller) fetchCurrentRole(ctx context.Context, client *voyager.HTT
 	}
 
 	// 1) Full decoration first (best chance of dateRange).
-	// 2) Lite fallback only — skip legacy positionGroups vanity (often 410/slow).
+	// 2) Lite fallback only - skip legacy positionGroups vanity (often 410/slow).
 	if publicID != "" {
 		if role, ok := tryPath(voyager.ProfileMemberIdentityPath(publicID), "memberIdentity_full"); ok {
 			return role, nil
@@ -950,7 +950,7 @@ func (p VoyagerPoller) pollPeopleShort(ctx context.Context, client *voyager.HTTP
 		maxQueries = 1
 	}
 	if maxQueries > 5 {
-		maxQueries = 5 // hard cap — flag risk
+		maxQueries = 5 // hard cap - flag risk
 	}
 	qs := shortBuyerTitleQueries()
 	if maxQueries > len(qs) {
@@ -1022,7 +1022,7 @@ func (p VoyagerPoller) pollPeopleShort(ctx context.Context, client *voyager.HTTP
 	if len(collected) > 0 {
 		return collected, nil
 	}
-	// All faces known or empty — return nil so we don't re-persist the same 4 dups.
+	// All faces known or empty - return nil so we don't re-persist the same 4 dups.
 	return nil, lastErr
 }
 
@@ -1059,9 +1059,9 @@ func (p VoyagerPoller) pollTyped(ctx context.Context, client *voyager.HTTPClient
 	findings := parsePeopleFromJSON(body, job, kind)
 	for i := range findings {
 		findings[i].SignalKind = kind
-		// Do NOT copy TargetKeyword into TextSnippet — that would fake funding/job-change
+		// Do NOT copy TargetKeyword into TextSnippet - that would fake funding/job-change
 		// content heuristics. Real commentary must come from Voyager JSON.
-		// Proof URL must be a real HTTP link (post/company/profile) — never a bare keyword.
+		// Proof URL must be a real HTTP link (post/company/profile) - never a bare keyword.
 		if !isHTTPProof(findings[i].SourceURL) {
 			if isHTTPProof(job.TargetURL) {
 				findings[i].SourceURL = job.TargetURL
@@ -1194,7 +1194,7 @@ func parseCommentPeople(body []byte, job signalstore.WatcherJob, activityURN str
 		if commentText != "" {
 			f.TextSnippet = truncate(commentText, 280)
 		}
-		// Always the post URN permalink — proof of which post they engaged on.
+		// Always the post URN permalink - proof of which post they engaged on.
 		f.SourceURL = postPermalink(activityURN)
 		out = append(out, f)
 	})
@@ -1245,7 +1245,7 @@ func personFromEntityResult(m map[string]any, job signalstore.WatcherJob, kind s
 	}
 	// Require either typed entity or a navigationUrl + title text structure.
 	name := textView(m["title"])
-	// primarySubtitle is usually the job title; secondary often location — join when useful.
+	// primarySubtitle is usually the job title; secondary often location - join when useful.
 	prim := textView(m["primarySubtitle"])
 	sec := textView(m["secondarySubtitle"])
 	title := prim
@@ -1259,7 +1259,7 @@ func personFromEntityResult(m map[string]any, job signalstore.WatcherJob, kind s
 			strings.Contains(secLow, "head") || strings.Contains(secLow, "manager") {
 			title = strings.TrimSpace(prim + " | " + sec)
 		} else {
-			// City/region line ("Jaipur", "San Francisco Bay Area") — capture for geo gate.
+			// City/region line ("Jaipur", "San Francisco Bay Area") - capture for geo gate.
 			personLoc = strings.TrimSpace(sec)
 		}
 	}
@@ -1297,7 +1297,7 @@ func personFromEntityResult(m map[string]any, job signalstore.WatcherJob, kind s
 	}
 	snippet := textView(m["summary"])
 	// LinkedIn sometimes puts "Changed jobs in the past 90 days" on insights,
-	// not summary. Capture that — it's the only trustworthy free-account signal.
+	// not summary. Capture that - it's the only trustworthy free-account signal.
 	insightText := extractEntityInsightsText(m)
 	if insightText != "" {
 		if snippet == "" {
@@ -1325,7 +1325,7 @@ func personFromEntityResult(m map[string]any, job signalstore.WatcherJob, kind s
 	}
 	// fsd_profile URN from card (preferred for experience API over vanity alone).
 	profileURN := voyager.ExtractFsdProfileURNFromMap(m)
-	// Employer often only appears as "VP Sales at Acme" in the subtitle — extract it
+	// Employer often only appears as "VP Sales at Acme" in the subtitle - extract it
 	// so company ICP gates work after shortlist (search cards rarely set companyName).
 	company := signalstore.ResolveEmployer(title, "")
 	return Finding{
@@ -1437,7 +1437,7 @@ func jobICP(job signalstore.WatcherJob) signalstore.ICPCriteria {
 var defaultICPLocations = []string{"United States", "United Kingdom", "Canada", "Australia"}
 
 // peopleGeoIDs returns LinkedIn geo IDs for the job (campaign countries or defaults).
-// Cap at 4 IDs — long geoUrn lists often return empty results on free accounts.
+// Cap at 4 IDs - long geoUrn lists often return empty results on free accounts.
 func peopleGeoIDs(job signalstore.WatcherJob) []string {
 	geoIDs := signalstore.GeoIDsForLocations(job.ICPLocations)
 	if len(geoIDs) == 0 {
@@ -1591,7 +1591,7 @@ func parseContentPostAuthors(body []byte, job signalstore.WatcherJob, kind strin
 				break
 			}
 		}
-		// Sometimes actor is under image insights or "relatedTrackingId" siblings — try walk one level.
+		// Sometimes actor is under image insights or "relatedTrackingId" siblings - try walk one level.
 		if actor == nil {
 			if img, ok := m["image"].(map[string]any); ok {
 				if a, ok := img["actionTarget"].(string); ok && strings.Contains(a, "/in/") {
@@ -1608,7 +1608,7 @@ func parseContentPostAuthors(body []byte, job signalstore.WatcherJob, kind strin
 		}
 		// Fallbacks from card chrome: title can be post text; subtitle author name.
 		if name == "" {
-			// For content, title is often the post headline — use primarySubtitle as name when nav is post.
+			// For content, title is often the post headline - use primarySubtitle as name when nav is post.
 			name = textView(m["primarySubtitle"])
 			if name == "" {
 				name = textView(m["title"])
@@ -1716,7 +1716,7 @@ func personFromMap(m map[string]any, job signalstore.WatcherJob, kind string, no
 	if title == "" {
 		title = strField(m, "headline")
 	}
-	// Never promote "title" field into name — that yields "Technical Lead" as a contact.
+	// Never promote "title" field into name - that yields "Technical Lead" as a contact.
 	if title == "" && first != "" {
 		title = strField(m, "title")
 	}
@@ -1729,9 +1729,9 @@ func personFromMap(m map[string]any, job signalstore.WatcherJob, kind string, no
 	if first == "" || last == "" {
 		// Allow if vanity looks like a real person slug (has hyphen or is long).
 		if pub == "" || (!strings.Contains(pub, "-") && len(pub) < 6) {
-			// Still allow two-word names from first+last path only — already empty.
+			// Still allow two-word names from first+last path only - already empty.
 			if first == "" && last == "" {
-				// name came from "name" field only — already validated; keep if multi-word human.
+				// name came from "name" field only - already validated; keep if multi-word human.
 				if len(strings.Fields(name)) < 2 {
 					return Finding{}
 				}
@@ -1836,7 +1836,7 @@ func photoURLFromAny(v any) string {
 
 // vectorImageURL builds rootUrl + largest artifact path segment (LinkedIn CDN).
 // Dash search often returns rootUrl="" and a FULL https URL in
-// fileIdentifyingUrlPathSegment — treat that as the photo URL.
+// fileIdentifyingUrlPathSegment - treat that as the photo URL.
 func vectorImageURL(m map[string]any) (url string, width int) {
 	// Either this map IS a vectorImage, or it contains one.
 	vi := m

@@ -97,7 +97,7 @@ func (c CrawlConfig) WithDefaults() CrawlConfig {
 	if len(c.BlockedQueryParams) == 0 {
 		c.BlockedQueryParams = DefaultBlockedQueryParams
 	}
-	// Representation defaults — all on unless explicitly disabled.
+	// Representation defaults - all on unless explicitly disabled.
 	// We can't distinguish "not set" from "false" for bools, so we
 	// rely on the caller to set these if they want to disable storage.
 	// By convention, a zero-value CrawlConfig has all storage enabled.

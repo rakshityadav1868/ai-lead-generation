@@ -76,7 +76,7 @@ func PlanPairs(
 		if report.Verdict.Verdict != research.VerdictApproved {
 			rejections = append(rejections, Rejection{
 				CompanyID: cc.CompanyID,
-				Reason:    fmt.Sprintf("research verdict is %s — outreach requires APPROVED", report.Verdict.Verdict),
+				Reason:    fmt.Sprintf("research verdict is %s - outreach requires APPROVED", report.Verdict.Verdict),
 			})
 			continue
 		}
@@ -98,7 +98,7 @@ func PlanPairs(
 }
 
 // Run generates drafts for all planned pairs. Existing drafts are kept unless
-// Force is set — generation is idempotent per (company, contact).
+// Force is set - generation is idempotent per (company, contact).
 func (e *Engine) Run(ctx context.Context, pairs []Pair, planRejections []Rejection) (*Result, error) {
 	start := time.Now()
 	metrics := &Metrics{PairsPlanned: len(pairs)}

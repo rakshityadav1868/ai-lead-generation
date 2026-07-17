@@ -11,7 +11,7 @@ import (
 )
 
 // PeopleFallback is any people source used when the provider layer surfaced no
-// people for a company — e.g. the existing HTTP team-page/website people engine.
+// people for a company - e.g. the existing HTTP team-page/website people engine.
 // It matches the pipeline's PeopleDiscoverer shape.
 type PeopleFallback interface {
 	Run(ctx context.Context, inputs []people.CompanyInput) (*people.PeopleResult, error)
@@ -20,7 +20,7 @@ type PeopleFallback interface {
 // People returns a PeopleDiscoverer backed by the provider-found people, falling
 // back to `fallback` (the HTTP website/team-page engine) for any company the
 // providers returned without people. This keeps the website as a real people
-// source while preferring richer provider data — no LinkedIn account or browser
+// source while preferring richer provider data - no LinkedIn account or browser
 // is required for either path. AI Qualification downstream is unchanged.
 func (b *Bridge) People(fallback PeopleFallback) *ProviderPeople {
 	return &ProviderPeople{byCompany: b.peopleByCompany, fallback: fallback}
@@ -62,7 +62,7 @@ func (pp *ProviderPeople) Run(ctx context.Context, inputs []people.CompanyInput)
 		if fb, err := pp.fallback.Run(ctx, needFallback); err == nil && fb != nil {
 			res.Companies = append(res.Companies, fb.Companies...)
 		} else {
-			// Fallback failed/absent — still emit no_people rows so the pipeline
+			// Fallback failed/absent - still emit no_people rows so the pipeline
 			// sees a result for every requested company.
 			for _, in := range needFallback {
 				res.Companies = append(res.Companies, emptyCompanyPeople(in))
@@ -100,7 +100,7 @@ func toInternalPeople(companyID string, c provider.Company) []people.Person {
 			src = cp.Sources[0]
 		}
 		// Intent signals (job change, hiring, funding…) become the headline reason
-		// when present — a real trigger beats generic ICP fit. Fall back to the ICP
+		// when present - a real trigger beats generic ICP fit. Fall back to the ICP
 		// match only when there is no intent signal to lead with.
 		sigs := toPeopleSignals(cp.Signals)
 		reason := "Matched ICP via " + src

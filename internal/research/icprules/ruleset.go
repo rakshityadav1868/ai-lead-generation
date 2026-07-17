@@ -104,7 +104,7 @@ func (rs *RuleSet) Save(stateDir string) error {
 
 // ─── Pure matching helpers (used by gates) ──────────────────────────────────
 
-var rangeRe = regexp.MustCompile(`([\d,]+)\s*[-–—to]+\s*([\d,]+)|([\d,]+)\s*\+`)
+var rangeRe = regexp.MustCompile(`([\d,]+)\s*[---to]+\s*([\d,]+)|([\d,]+)\s*\+`)
 
 // ParseEmployeeRange extracts an inclusive employee range from free text such
 // as "11-50 employees", "1,001-5,000", or "10,001+". ok is false when no
@@ -142,7 +142,7 @@ func RangesOverlap(a, b IntRange) bool {
 }
 
 // MatchesEmployeeRanges reports whether the parsed employee text overlaps any
-// allowed range. known is false when the text is unparseable — the caller must
+// allowed range. known is false when the text is unparseable - the caller must
 // treat unknown as "not evidence", never as a pass or a fail.
 func (rs *RuleSet) MatchesEmployeeRanges(employeeText string) (matches, known bool) {
 	if len(rs.EmployeeRanges) == 0 {

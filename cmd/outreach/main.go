@@ -1,6 +1,6 @@
 // Command outreach runs the Outreach Engine: it drafts evidence-grounded
 // outreach for research-approved companies and their verified contacts, and
-// manages the human approval workflow. Drafts are never sent — approval is a
+// manages the human approval workflow. Drafts are never sent - approval is a
 // human action and sending is out of scope by design.
 //
 // Modes:
@@ -92,7 +92,7 @@ func main() {
 	// ── Inputs ────────────────────────────────────────────────────────────────
 	contactsData, err := os.ReadFile(*contactsFlag)
 	if err != nil {
-		logger.Error("failed to read contacts — run cmd/contacts first", "path", *contactsFlag, "error", err)
+		logger.Error("failed to read contacts - run cmd/contacts first", "path", *contactsFlag, "error", err)
 		os.Exit(1)
 	}
 	var contactsResult contacts.Result
@@ -111,7 +111,7 @@ func main() {
 	if plan, err := intake.LoadPlannerStrategy(*plannerFlag); err == nil {
 		vendorSummary = plan.VendorSummary
 	} else {
-		logger.Warn("planner strategy unavailable — drafts get no vendor summary", "path", *plannerFlag, "error", err)
+		logger.Warn("planner strategy unavailable - drafts get no vendor summary", "path", *plannerFlag, "error", err)
 	}
 
 	// ── Provider ──────────────────────────────────────────────────────────────
@@ -121,8 +121,8 @@ func main() {
 		provider = llm.NewGeminiProvider("", *modelFlag)
 	case "deepseek", "openrouter":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
-			modelName = "deepseek/deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-v4-flash" {
+			modelName = "deepseek/deepseek-v4-flash"
 		}
 		provider = llm.NewOpenRouterProvider("", modelName)
 	default:
@@ -190,7 +190,7 @@ func main() {
 	if err != nil {
 		logger.Error("failed to persist outreach drafts to database", "error", err)
 	} else if !attempted {
-		logger.Warn("DATABASE_URL not set — outreach drafts saved to JSON only")
+		logger.Warn("DATABASE_URL not set - outreach drafts saved to JSON only")
 	}
 
 	if g, err := intake.LoadGraph(*graphFlag); err == nil {
@@ -203,7 +203,7 @@ func main() {
 			logger.Info("graph_overlay_saved", "path", *outGraphFlag, "nodes_added", nodes, "rels_added", rels)
 		}
 	} else {
-		logger.Warn("knowledge graph not found — skipping overlay", "path", *graphFlag)
+		logger.Warn("knowledge graph not found - skipping overlay", "path", *graphFlag)
 	}
 
 	printSummary(result, *outFlag, *stateDirFlag)

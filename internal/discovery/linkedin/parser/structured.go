@@ -100,7 +100,7 @@ func fromStructured(structuredJSON, url string) (*CompanyEntity, bool) {
 		}
 	}
 
-	// The top-card info line is "Industry · Location · N followers" — mine it
+	// The top-card info line is "Industry · Location · N followers" - mine it
 	// for anything the About grid didn't provide.
 	fillFromTopCard(e, d.TopCardInfo)
 
@@ -154,7 +154,7 @@ func normalizeCount(s string) string {
 }
 
 // fillGaps copies fields from src into dst wherever dst is empty. It never
-// overwrites — the higher-priority source always wins. Used to layer
+// overwrites - the higher-priority source always wins. Used to layer
 // DOM → Voyager → JSON-LD/OG extraction results.
 func fillGaps(dst, src *CompanyEntity) {
 	if dst == nil || src == nil {

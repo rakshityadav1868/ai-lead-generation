@@ -81,10 +81,10 @@ func (m *Memory) Lookup(companyID, discoveryFingerprint, icpHash string, ttls TT
 		return Entry{}, false
 	}
 	if entry.ICPHash != icpHash {
-		return Entry{}, false // the definition of "good" changed — re-open
+		return Entry{}, false // the definition of "good" changed - re-open
 	}
 	if discoveryFingerprint != "" && entry.DiscoveryFingerprint != "" && entry.DiscoveryFingerprint != discoveryFingerprint {
-		return Entry{}, false // the company changed upstream — re-open
+		return Entry{}, false // the company changed upstream - re-open
 	}
 	var ttl time.Duration
 	switch entry.Verdict.Verdict {

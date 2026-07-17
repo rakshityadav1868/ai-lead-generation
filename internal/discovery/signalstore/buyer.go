@@ -14,15 +14,15 @@ type BuyerEval struct {
 
 // Evidence codes set by the poller from LinkedIn path/filter (not forged comments).
 const (
-	// Filter was requested but geo was NOT applied — untrusted (cookie-local free-pass).
+	// Filter was requested but geo was NOT applied - untrusted (cookie-local free-pass).
 	EvidenceLinkedInRecentlyChangedJobs = "linkedin_recently_changed_jobs"
 	EvidenceLinkedInActivelyHiring      = "linkedin_actively_hiring"
-	// Filter + campaign geoUrn FACETED_SEARCH — shortlist only for job_change;
+	// Filter + campaign geoUrn FACETED_SEARCH - shortlist only for job_change;
 	// still require profile experience date OR join language for promote.
 	EvidenceLinkedInRecentlyChangedJobsGeo = "linkedin_recently_changed_jobs_geo"
 	EvidenceLinkedInActivelyHiringGeo      = "linkedin_actively_hiring_geo"
 	// Profile experience: current role start date is within the strategic window
-	// (default 150 days). Ground-truth verification — no post required.
+	// (default 150 days). Ground-truth verification - no post required.
 	EvidenceProfileCurrentRoleRecent = "profile_current_role_recent"
 )
 
@@ -79,13 +79,13 @@ func EvaluateBuyerWithSource(
 		return BuyerEval{Reason: "not a plausible person profile (junk name or missing /in/ URL)"}
 	}
 
-	// 3b) Geography — never accept cookie-local India suggestions when ICP is US/UK/CA/AU.
+	// 3b) Geography - never accept cookie-local India suggestions when ICP is US/UK/CA/AU.
 	if ok, why := LocationICPFit(loc, title, personCompany, icp.Locations); !ok {
 		return BuyerEval{Reason: why}
 	}
 
 	// 4) Kind-specific content / path heuristics (cheap, no LLM).
-	// Never invent snippet text — path evidence is explicit when LinkedIn filters apply.
+	// Never invent snippet text - path evidence is explicit when LinkedIn filters apply.
 	switch kind {
 	case KindICPMatch:
 		// Title + company ICP gates below are enough. No date/post required.
@@ -104,7 +104,7 @@ func EvaluateBuyerWithSource(
 		}
 	case KindHiring:
 		// Require a real hiring POST as proof (not people-search "activelyHiring"
-		// facet free-pass — that yields VP Sales faces with no post to open).
+		// facet free-pass - that yields VP Sales faces with no post to open).
 		if !LooksLikeLinkedInPostURL(sourceURL) {
 			return BuyerEval{Reason: "hiring requires real LinkedIn post proof (openable feed/update or /posts/ URL)"}
 		}
@@ -112,7 +112,7 @@ func EvaluateBuyerWithSource(
 			return BuyerEval{Reason: "hiring snippet is LinkedIn UI chrome, not post text"}
 		}
 		if !LooksLikeHiringContent(snippet, "") {
-			// Title alone ("VP Sales") is not hiring proof — post body must say hiring.
+			// Title alone ("VP Sales") is not hiring proof - post body must say hiring.
 			return BuyerEval{Reason: "post text is not a hiring signal (need we're hiring / open roles / join our team, etc.)"}
 		}
 	case KindPainPost:
@@ -133,10 +133,10 @@ func EvaluateBuyerWithSource(
 		}
 	}
 
-	// 5) ICP title/seniority rules — required for all five kinds when configured.
+	// 5) ICP title/seniority rules - required for all five kinds when configured.
 	hasICP := len(icp.Titles) > 0 || len(icp.Seniorities) > 0
 	if !hasICP {
-		return BuyerEval{Reason: "no ICP titles/seniorities configured — refuse free-pass"}
+		return BuyerEval{Reason: "no ICP titles/seniorities configured - refuse free-pass"}
 	}
 	if title == "" {
 		return BuyerEval{Reason: "empty title cannot match ICP"}
@@ -231,11 +231,11 @@ func LooksLikeLinkedInPostURL(s string) bool {
 }
 
 // LooksLikePainContent is true when post text describes a problem / buying pain
-// that a B2B sales / outbound / lead-gen product could address — or clearly
+// that a B2B sales / outbound / lead-gen product could address - or clearly
 // matches the search keyword that seeded the pain job.
 //
 // Definition (product): someone publicly posted a problem in our ICP space
-// that we can solve — not "any VP Sales from people search".
+// that we can solve - not "any VP Sales from people search".
 func LooksLikePainContent(snippet, keyword string) bool {
 	blob := strings.ToLower(strings.TrimSpace(snippet))
 	if blob == "" {
@@ -361,12 +361,12 @@ func LooksLikeLinkedInJobChangeInsight(text string) bool {
 
 // LooksLikeVerifiedJobChange is the hard gate for promoting KindJobChange.
 //
-// Trusted paths (posts are optional — most people never announce a job change):
+// Trusted paths (posts are optional - most people never announce a job change):
 //  1. Profile experience: current role start within window (preferred ground truth)
 //  2. Join/announce language in a post or summary
 //  3. LinkedIn card insight text ("Changed jobs in the past 90 days")
 //
-// Geo-scoped search filter alone is NOT enough (shortlist only) — verify profile
+// Geo-scoped search filter alone is NOT enough (shortlist only) - verify profile
 // dates or language so multi-year tenures never get the 90d label.
 func LooksLikeVerifiedJobChange(snippet, title string, evidence ...string) bool {
 	if hasEvidence(evidence, EvidenceProfileCurrentRoleRecent) {
@@ -419,7 +419,7 @@ func LooksLikeLinkedInHiringInsight(text string) bool {
 	needles := []string{
 		"is hiring",
 		"hiring on linkedin",
-		"open to work", // not hiring — explicitly exclude below
+		"open to work", // not hiring - explicitly exclude below
 		"recently posted a job",
 		"posted a job",
 		"has job openings",
@@ -437,7 +437,7 @@ func LooksLikeLinkedInHiringInsight(text string) bool {
 
 // LooksLikeVerifiedHiring is the hard gate for KindHiring (poller-side).
 // Requires real hiring language in the post/snippet. Geo activelyHiring filter
-// alone is NOT enough — users must be able to open a hiring post as proof.
+// alone is NOT enough - users must be able to open a hiring post as proof.
 func LooksLikeVerifiedHiring(snippet, title string, evidence ...string) bool {
 	_ = evidence
 	if IsGarbageLinkedInChrome(snippet) {

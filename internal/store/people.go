@@ -176,7 +176,7 @@ func (s *Store) upsertPerson(ctx context.Context, campaignID, companyID string, 
 		return fmt.Errorf("store: upsert person %s: %w", p.Name, err)
 	}
 
-	// Contact methods and evidence are replaced wholesale — the engine output
+	// Contact methods and evidence are replaced wholesale - the engine output
 	// is already the deduplicated, authoritative set for this person.
 	if _, err := s.pool.Exec(ctx,
 		`delete from person_contacts where person_id = $1`, personID); err != nil {

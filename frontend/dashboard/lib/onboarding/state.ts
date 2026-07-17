@@ -1,20 +1,18 @@
-// Onboarding state — the database is the source of truth for where a user is
+// Onboarding state - the database is the source of truth for where a user is
 // in the wizard. Server-side only.
 
 import { getSql } from "@/lib/db/client";
 import { getSessionUser, type SessionUser } from "@/lib/auth/user";
 
-// New arc: no mid-wizard discovery preview — leads arrive on the Agent page
-// after launch via the always-on Watcher + Signal Store (see docs/new_arc.md).
+// Onboarding: no LinkedIn cookie step, no separate plan review (plan is
+// auto-built from ICP). Cookie connect lives only in Settings.
 export const STEPS = [
   "business",
   "goals",
   "icp",
-  "plan",
-  "linkedin",
   "launch",
 ] as const;
-export type Step = (typeof STEPS)[number] | "done";
+export type Step = (typeof STEPS)[number] | "done" | "linkedin" | "discovery" | "plan";
 
 export type OnboardingContext = {
   user: SessionUser;
@@ -36,7 +34,7 @@ export type OnboardingContext = {
  * Postgres has UNIQUE on both `id` (PK) and `email`. A single
  * `ON CONFLICT (email)` upsert throws users_pkey when the auth UUID already
  * exists with a different email (or the reverse leaves an email collision).
- * Resolve by id first, then email, then insert — keeping the existing row id
+ * Resolve by id first, then email, then insert - keeping the existing row id
  * when email matches a prior account (auth uid may differ).
  */
 async function ensureDbUser(user: SessionUser): Promise<string> {
@@ -65,7 +63,7 @@ async function ensureDbUser(user: SessionUser): Promise<string> {
     return byId.id;
   }
 
-  // 2) Same email, different auth id — reuse the row (stable dbUserId)
+  // 2) Same email, different auth id - reuse the row (stable dbUserId)
   if (email) {
     const [byEmail] = await sql<{ id: string }[]>`
       select id from users where lower(email) = ${email} limit 1`;
@@ -90,7 +88,7 @@ async function ensureDbUser(user: SessionUser): Promise<string> {
       returning id`;
     return created.id;
   } catch (err) {
-    // Race: concurrent request created the row — re-resolve.
+    // Race: concurrent request created the row - re-resolve.
     const [again] = await sql<{ id: string }[]>`
       select id from users
       where id = ${user.id}::uuid
@@ -118,14 +116,19 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
       completed_at: string | null;
       linkedin_email: string | null;
       linkedin_li_at: string | null;
+      unipile_account_id: string | null;
     }[]
   >`
     insert into onboarding_states (user_id)
     values (${dbUserId}::uuid)
     on conflict (user_id) do update set user_id = excluded.user_id
-    returning current_step, business_profile_id, campaign_id, completed_at, linkedin_email, linkedin_li_at`;
+    returning current_step, business_profile_id, campaign_id, completed_at,
+              linkedin_email, linkedin_li_at, unipile_account_id`;
 
   const liAt = (state.linkedin_li_at ?? "").trim();
+  const unipile = (state.unipile_account_id ?? "").trim();
+  // Connected = Hosted Auth (preferred) or legacy cookie path.
+  const linkedinConnected = unipile.length > 0 || liAt.length > 0;
   return {
     user,
     dbUserId,
@@ -134,7 +137,7 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
     campaignId: state.campaign_id,
     completed: state.completed_at !== null,
     linkedinEmail: state.linkedin_email ?? "",
-    linkedinConnected: liAt.length > 0,
+    linkedinConnected,
   };
 }
 
@@ -156,6 +159,10 @@ export async function setOnboardingStep(
 }
 
 export function stepIndex(step: Step): number {
+  // Legacy steps that were removed from the wizard rail.
+  if (step === "linkedin" || step === "discovery" || step === "plan") {
+    return STEPS.indexOf("launch");
+  }
   const idx = STEPS.indexOf(step as (typeof STEPS)[number]);
   return idx === -1 ? STEPS.length : idx;
 }

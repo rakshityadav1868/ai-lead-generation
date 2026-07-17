@@ -12,14 +12,14 @@ import (
 
 // Orchestrator is the brain of the provider layer. Given one ICP it:
 //
-//  1. ROUTE   — asks the registry which providers serve each needed capability.
-//  2. FAN-OUT — invokes them concurrently (one provider failing never blocks the
+//  1. ROUTE   - asks the registry which providers serve each needed capability.
+//  2. FAN-OUT - invokes them concurrently (one provider failing never blocks the
 //     others; a provider is a best-effort source, never a hard dependency).
-//  3. MERGE   — folds every provider's canonical output together.
-//  4. DEDUPE  — collapses duplicate companies (by domain/LinkedIn/name) and
+//  3. MERGE   - folds every provider's canonical output together.
+//  4. DEDUPE  - collapses duplicate companies (by domain/LinkedIn/name) and
 //     duplicate people (by LinkedIn/email/name+domain), unioning provenance.
 //
-// The result is a clean, deduplicated set of companies — each carrying the ICP-
+// The result is a clean, deduplicated set of companies - each carrying the ICP-
 // matched people that are the product's actual output. No company ever repeats.
 type Orchestrator struct {
 	reg    *Registry
@@ -27,7 +27,7 @@ type Orchestrator struct {
 	// perProviderTimeout caps how long any single provider call may run so one
 	// slow source can't stall the whole discovery.
 	perProviderTimeout time.Duration
-	// maxEmployees drops companies known to be larger than this headcount — big
+	// maxEmployees drops companies known to be larger than this headcount - big
 	// companies don't buy from a young vendor, so surfacing them wastes budget.
 	// 0 disables the filter. Companies with an unknown size are always kept.
 	maxEmployees int
@@ -81,7 +81,7 @@ type RunMetrics struct {
 // capabilityPlan decides which capabilities to run for an ICP. People-first:
 // the product surfaces people, so we always try SearchPeople; company search is
 // additive context; enrichment capabilities run when the ICP carries seeds.
-// Signal capabilities (LinkedIn/funding/hiring) are always attempted — providers
+// Signal capabilities (LinkedIn/funding/hiring) are always attempted - providers
 // that don't serve them simply aren't registered under them, so this is free.
 func capabilityPlan(icp ICP) []Capability {
 	caps := []Capability{SearchPeople, SearchCompanies}
@@ -99,7 +99,7 @@ func capabilityPlan(icp ICP) []Capability {
 func (o *Orchestrator) Discover(ctx context.Context, icp ICP) Result {
 	start := time.Now()
 
-	// 1. ROUTE — build the concrete (provider, capability) call set, de-duplicated
+	// 1. ROUTE - build the concrete (provider, capability) call set, de-duplicated
 	// so we never call the same provider for the same capability twice.
 	type call struct {
 		p Provider
@@ -118,7 +118,7 @@ func (o *Orchestrator) Discover(ctx context.Context, icp ICP) Result {
 		}
 	}
 
-	// 2. FAN-OUT — invoke every call concurrently, collecting results. A failing
+	// 2. FAN-OUT - invoke every call concurrently, collecting results. A failing
 	// provider is logged and skipped; it never aborts the run.
 	var (
 		mu       sync.Mutex
@@ -191,7 +191,7 @@ func (o *Orchestrator) Discover(ctx context.Context, icp ICP) Result {
 
 // dropOversizedCompanies removes companies whose known headcount exceeds the
 // configured ceiling. A company whose size is unknown (blank/unparseable) is
-// always kept — the filter only ever removes companies we can positively confirm
+// always kept - the filter only ever removes companies we can positively confirm
 // are too big, so it never silently discards the people-search's main output.
 func (o *Orchestrator) dropOversizedCompanies(companies []Company) []Company {
 	if o.maxEmployees <= 0 {
@@ -294,7 +294,7 @@ func attachLooserPeople(companies []Company, people []Person) []Company {
 			}
 		}
 
-		// No match — create a shell carrying whatever keys we have.
+		// No match - create a shell carrying whatever keys we have.
 		shell := Company{
 			Name:        p.CompanyName,
 			LinkedInURL: p.CompanyLinkedIn,

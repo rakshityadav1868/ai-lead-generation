@@ -16,7 +16,7 @@ type Searcher interface {
 }
 
 // RateLimitedSearcher serializes searches with jittered delays. The keyless
-// DuckDuckGo endpoint is fragile — all research workers share one instance.
+// DuckDuckGo endpoint is fragile - all research workers share one instance.
 type RateLimitedSearcher struct {
 	inner    Searcher
 	minDelay time.Duration

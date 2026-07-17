@@ -235,12 +235,12 @@ const marketInferencePrompt = `You are a B2B market understanding and GTM synthe
 You are given a Business Knowledge Graph summary for a company, and a set of validated raw facts extracted from web pages.
 
 Your goal is to synthesize these facts into structured market inferences:
-1. PRIMARY INDUSTRIES — Industries receiving the highest value, strictly supported by customer companies, case studies, integrations, product positioning, or documentation in the validated facts. Do NOT guess.
-2. SECONDARY INDUSTRIES — Additional industries with weaker but real support.
-3. ICP — Ideal Customer Profile dimensions (employee size, revenue, tech maturity, regions, departments).
+1. PRIMARY INDUSTRIES - Industries receiving the highest value, strictly supported by customer companies, case studies, integrations, product positioning, or documentation in the validated facts. Do NOT guess.
+2. SECONDARY INDUSTRIES - Additional industries with weaker but real support.
+3. ICP - Ideal Customer Profile dimensions (employee size, revenue, tech maturity, regions, departments).
    Each array inside "icp" MUST contain objects matching the InferredItem structure (with value, confidence, reasoning, supporting_evidence_ids, source_urls, generated_from, capability). Do NOT output plain strings.
-4. TECH SIGNALS — Technologies whose usage implies product fit.
-5. BUYING TRIGGERS — Product-aware, specific triggers. Do NOT use generic triggers like "Raised Series A" or "Hiring Engineers".
+4. TECH SIGNALS - Technologies whose usage implies product fit.
+5. BUYING TRIGGERS - Product-aware, specific triggers. Do NOT use generic triggers like "Raised Series A" or "Hiring Engineers".
    Instead, infer product-aware triggers based on what they are building or migrating, such as:
    - "Launching AI Agents"
    - "Building Retrieval Systems"
@@ -252,10 +252,10 @@ Your goal is to synthesize these facts into structured market inferences:
    - "Deploying RAG"
    - "Need Fresh Search APIs"
    - "Need Citation Quality Search"
-6. PAIN TRIGGERS — Frustrations directly addressed by the product.
-7. NEGATIVE TARGETS — Explicitly excluded segments (e.g. Traditional banks, B2C apps).
-8. SEARCH STRATEGIES — Actionable prospecting queries.
-9. COMPETITORS — Direct or indirect competitors. Do NOT return generic technologies or models (like OpenAI GPT-5 or Gemini).
+6. PAIN TRIGGERS - Frustrations directly addressed by the product.
+7. NEGATIVE TARGETS - Explicitly excluded segments (e.g. Traditional banks, B2C apps).
+8. SEARCH STRATEGIES - Actionable prospecting queries.
+9. COMPETITORS - Direct or indirect competitors. Do NOT return generic technologies or models (like OpenAI GPT-5 or Gemini).
    Only infer actual competitors (e.g. Tavily, Exa, Firecrawl, Bright Data, ScrapingBee) when supported by comparison pages, alternative pages, customer migrations, Reddit discussions, documentation, or analyst reports in the validated facts.
 
 Rules:

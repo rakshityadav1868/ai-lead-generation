@@ -2,7 +2,7 @@
 // (business, campaign, planner, discovery, people, qualification, outreach)
 // writes its stage output to PostgreSQL (Supabase) through the repositories in
 // this package; the dashboard reads exclusively from the same tables. JSON
-// artifacts remain optional debug exports — the database is the single source
+// artifacts remain optional debug exports - the database is the single source
 // of truth.
 //
 // Architecture: Engine → store repository → pgx pool → PostgreSQL.

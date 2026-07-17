@@ -17,7 +17,7 @@ const (
 	KindFunding              = "funding"
 	// KindICPMatch is a strong title+company ICP fit found while scanning for
 	// intent (e.g. CRO at Cresta) when the role is NOT inside the 90d window.
-	// We still promote as a lead — label is "Matches your ICP", not job-change.
+	// We still promote as a lead - label is "Matches your ICP", not job-change.
 	KindICPMatch = "icp_match"
 )
 
@@ -55,6 +55,11 @@ type Signal struct {
 	ICPMatch    bool
 	ObservedAt  time.Time
 	CreatedAt   time.Time
+	// Email is optional (Clay enrichment / webhook). Written to person_contacts
+	// when promoting a warm lead; not required for LinkedIn-only contacts.
+	Email string
+	// SourceTags are extra people.sources labels (e.g. "clay").
+	SourceTags []string
 }
 
 // WatcherJob is one poll target for the Watcher.

@@ -17,7 +17,7 @@ import (
 )
 
 // Engine understands a business from its crawled website and produces a single
-// structured BusinessProfile. It has one responsibility — describe the business
+// structured BusinessProfile. It has one responsibility - describe the business
 // factually. It does not analyze the company's market.
 type Engine interface {
 	Analyze(ctx context.Context, session *crawlertypes.CrawlSession) (*BusinessProfile, error)
@@ -36,7 +36,7 @@ func NewEngine(cfg Config) Engine {
 	providerWithRetry := llm.WithRetry(cfg.LLMProvider, cfg.RetryConfig)
 
 	// Register the factual business-fact extractors. Each maps to a field of the
-	// BusinessProfile — no market inference, competitive, or technology analysis.
+	// BusinessProfile - no market inference, competitive, or technology analysis.
 	extractors := []extractor.Extractor{
 		extractor.NewBusinessCoreExtractor(providerWithRetry, pm),
 		extractor.NewProductExtractor(providerWithRetry, pm),

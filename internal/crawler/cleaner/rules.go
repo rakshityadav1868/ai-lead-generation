@@ -25,7 +25,7 @@ var coreRules = []cleaningRule{
 		name:     "nav_elements",
 		selector: "nav, [role='navigation']",
 	},
-	// 2. Remove site headers (not content h1–h6, those are preserved)
+	// 2. Remove site headers (not content h1-h6, those are preserved)
 	{
 		name:     "site_header",
 		selector: "header:not(article header):not(section header)",

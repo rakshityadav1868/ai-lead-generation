@@ -1,12 +1,12 @@
 // Package pool computes browser worker/tab allocation for the Discovery
-// Engine's search-and-collect stage. Allocation is deterministic and pure —
-// no browser, no I/O — so the autoscaling policy is fully unit-testable and
+// Engine's search-and-collect stage. Allocation is deterministic and pure -
+// no browser, no I/O - so the autoscaling policy is fully unit-testable and
 // decoupled from the engine.
 //
 // The Discovery Engine drives one browser that spawns many isolated tabs
 // (each tab is an independent page context). This package decides how many
-// tabs to devote to each of the four roles — company search, post search,
-// company detail collection, post detail collection — given the configured
+// tabs to devote to each of the four roles - company search, post search,
+// company detail collection, post detail collection - given the configured
 // bounds and the amount of pending work.
 //
 // Policy summary:
@@ -40,7 +40,7 @@ type Limits struct {
 // DefaultLimits returns production defaults: a meaningful step up from the
 // legacy fixed ~10-worker split, biased toward collection throughput, while
 // staying well within a single account's tolerance. Operators can raise
-// MaxTabs / MaxConcurrentRequests toward 64–100 for aggressive recall.
+// MaxTabs / MaxConcurrentRequests toward 64-100 for aggressive recall.
 func DefaultLimits() Limits {
 	return Limits{
 		MinTabs:               4,
@@ -73,7 +73,7 @@ func (l Limits) Normalize() Limits {
 	if l.MaxTabs < l.MinTabs {
 		l.MaxTabs = l.MinTabs
 	}
-	// MaxConcurrentRequests is a hard cap that always wins — it is never raised
+	// MaxConcurrentRequests is a hard cap that always wins - it is never raised
 	// to accommodate MaxTabs. Plan takes min(MaxTabs, MaxConcurrentRequests).
 	return l
 }
@@ -87,7 +87,7 @@ type Allocation struct {
 	PostCollectTabs    int
 }
 
-// TotalTabs is the sum across all roles — the number of browser tabs opened.
+// TotalTabs is the sum across all roles - the number of browser tabs opened.
 func (a Allocation) TotalTabs() int {
 	return a.CompanySearchTabs + a.PostSearchTabs + a.CompanyCollectTabs + a.PostCollectTabs
 }

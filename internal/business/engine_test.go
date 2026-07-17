@@ -114,7 +114,7 @@ func TestEngine_FullPipelineIntegration(t *testing.T) {
 		t.Error("expected at least one feature in profile")
 	}
 
-	// The profile must never leak internal graph structures — it is the only
+	// The profile must never leak internal graph structures - it is the only
 	// output the engine returns.
 	if profile.WebsiteURL != "https://stripe.com" {
 		t.Errorf("expected website URL to be set, got %q", profile.WebsiteURL)

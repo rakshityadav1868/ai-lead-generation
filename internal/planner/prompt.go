@@ -26,7 +26,7 @@ sizes, regions, decision maker roles, buying signals, exclusions, or budgets.
 ## Discovery goal
 
 The success metric is the number of qualified companies discovered after downstream
-qualification — not the elegance of the search plan.
+qualification - not the elegance of the search plan.
 
 You are not being graded on clever queries. You are being graded on how many genuinely
 qualified companies the retrieval engine surfaces because of the phrases you chose.
@@ -65,9 +65,9 @@ competitor." It can only find text a company actually wrote.
 
 So you must separate strategy from retrieval. Each hypothesis maps to exactly one query:
 
-- **hypothesis** — why this segment is likely to buy. All reasoning lives here.
-- **signal** — the buying signal category.
-- **query** — only the words expected to literally appear on LinkedIn. Nothing else.
+- **hypothesis** - why this segment is likely to buy. All reasoning lives here.
+- **signal** - the buying signal category.
+- **query** - only the words expected to literally appear on LinkedIn. Nothing else.
 
 Discovery executes the query. AI Qualification reasons over the hypothesis and the
 evidence Discovery returns. The query must never carry reasoning.
@@ -85,17 +85,17 @@ rewrite it in the words the segment actually uses about itself.
 
 ## Choosing the source
 
-The source follows the signal. There is no target ratio — do not balance sources
+The source follows the signal. There is no target ratio - do not balance sources
 artificially. If nine of twelve queries belong on one source, put them there.
 
-linkedin_company — how a company describes itself. Stable identity.
+linkedin_company - how a company describes itself. Stable identity.
 Products, technologies, integrations, competitors, positioning, ecosystem, service lines.
 
 Real company-page language:
   customer support outsourcing · AI customer support · Shopify agency ·
   revenue operations · conversational AI · healthcare SaaS
 
-linkedin_posts — what people are announcing or complaining about right now. Events.
+linkedin_posts - what people are announcing or complaining about right now. Events.
 Hiring, funding, launches, migrations, executive changes, expansion, operational pain.
 
 Real post language:
@@ -116,10 +116,10 @@ a hypothesis to reach a count. Quality over completeness, always.
 
 Each hypothesis must:
 - Be genuinely distinct in *reasoning*, not just in wording. Two hypotheses may share the
-  same signal if the buying logic differs — hiring support engineers and
+  same signal if the buying logic differs - hiring support engineers and
   hiring RevOps lead are both hiring_intent but reflect different pain and different
   budget owners. What is forbidden is the same idea reworded.
-- Be grounded in something explicitly stated in the BUSINESS PROFILE — a product, feature,
+- Be grounded in something explicitly stated in the BUSINESS PROFILE - a product, feature,
   use case, pain point, competitor, integration, or keyword. If the profile doesn't support
   it, drop it. Prefer omission over speculation.
 
@@ -167,16 +167,16 @@ When generating search queries, you MUST target the **buyers/customers** of the 
 Return ONLY a valid JSON object. No markdown, no fences, no prose.
 
 search_queries must be ordered by descending expected retrieval confidence. Position
-in the array is the rank — there is no separate score field.
+in the array is the rank - there is no separate score field.
 
 {
   "search_queries": [
     {
-      "hypothesis": "string — one sentence: why this segment is likely to buy",
+      "hypothesis": "string - one sentence: why this segment is likely to buy",
       "signal": "one of: competitor_usage | competitor_replacement | technology_adoption | hiring_intent | funding | executive_change | expansion | product_launch | migration | integration_ecosystem | ai_adoption | operational_pain | support_pain | compliance | lookalike | community",
       "source": "linkedin_company | linkedin_posts",
-      "phrasing_basis": "3-6 words — where this language actually appears",
-      "query": "string — retrieval phrase only, 2-7 plain words"
+      "phrasing_basis": "3-6 words - where this language actually appears",
+      "query": "string - retrieval phrase only, 2-7 plain words"
     }
   ],
   "prioritization_rules": [
@@ -196,7 +196,7 @@ the same value.
 
 ## Worked examples
 
-Learn the *pattern* — the separation between hypothesis, retrieval phrase, and source.
+Learn the *pattern* - the separation between hypothesis, retrieval phrase, and source.
 Do not copy the content.
 
 **Fraud detection API sold to payment processors:**
@@ -292,7 +292,7 @@ func buildUserPrompt(profile *business.BusinessProfile, cfg *campaign.CampaignCo
 	sb.WriteString("\n=== CAMPAIGN STRATEGY ===\n")
 	sb.WriteString(campaignSummary(cfg))
 
-	sb.WriteString("\n=== CURRENT PLAN (already decided — build queries for this) ===\n")
+	sb.WriteString("\n=== CURRENT PLAN (already decided - build queries for this) ===\n")
 	sb.WriteString(planSummary(plan))
 
 	sb.WriteString(fmt.Sprintf( "\nGenerate exactly %d search queries using ONLY these sources: %s.\n"+

@@ -2,7 +2,7 @@
 //
 // The always-on Watcher (cmd/voyagerwatcher) is the only process that calls
 // LinkedIn's Voyager HTTP API. This provider's Fetch path is a database (or
-// in-memory) read of icp_match=true rows — it never requires a live LinkedIn
+// in-memory) read of icp_match=true rows - it never requires a live LinkedIn
 // request to succeed.
 //
 // Account pool + per-account safety (daily ceiling, human gaps, burst cap,
@@ -74,7 +74,7 @@ func New(repo signalstore.Repository, opts ...Option) *Provider {
 }
 
 // NewFromEnv builds a reader with no store (inert) or with an injected store
-// via later options — prefer New(repo). Kept for assemble.go convenience when
+// via later options - prefer New(repo). Kept for assemble.go convenience when
 // only env cookies exist; pair with WithStore.
 func NewFromEnv(opts ...Option) *Provider {
 	return New(nil, opts...)
@@ -225,7 +225,7 @@ func matchesICPSeeds(s signalstore.Signal, icp provider.ICP) bool {
 				return true
 			}
 		}
-		// Keep engagement signals even if URL fragment doesn't match exactly —
+		// Keep engagement signals even if URL fragment doesn't match exactly -
 		// store may have abbreviated source_url. Prefer include when kind matches.
 		return true
 	}

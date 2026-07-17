@@ -122,7 +122,7 @@ func TestIsBudgetExhaustion_False(t *testing.T) {
 func TestPruneEmptyCompanyNodes_RemovesZeroEvidence(t *testing.T) {
 	g := graph.NewKnowledgeGraph("test")
 
-	// Company with evidence — should survive
+	// Company with evidence - should survive
 	richNode := &graph.Node{
 		ID:          "company_rich",
 		Type:        graph.NodeTypeCandidateCompany,
@@ -130,7 +130,7 @@ func TestPruneEmptyCompanyNodes_RemovesZeroEvidence(t *testing.T) {
 	}
 	g.AddNode(richNode)
 
-	// Company with zero evidence — should be pruned
+	// Company with zero evidence - should be pruned
 	emptyNode := &graph.Node{
 		ID:          "company_empty",
 		Type:        graph.NodeTypeCandidateCompany,
@@ -138,7 +138,7 @@ func TestPruneEmptyCompanyNodes_RemovesZeroEvidence(t *testing.T) {
 	}
 	g.AddNode(emptyNode)
 
-	// Non-company node — must never be pruned
+	// Non-company node - must never be pruned
 	signalNode := &graph.Node{
 		ID:          "signal_1",
 		Type:        graph.NodeTypeDiscoverySignal,

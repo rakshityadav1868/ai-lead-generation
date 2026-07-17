@@ -78,7 +78,7 @@ func PreExportCheck(g *graph.KnowledgeGraph) []Violation {
 }
 
 // checkCandidate validates one candidate_company node's required identity
-// fields. A candidate with no name or a non-company URL is corruption — it must
+// fields. A candidate with no name or a non-company URL is corruption - it must
 // never reach Research.
 func checkCandidate(id string, n *graph.Node) []Violation {
 	var v []Violation

@@ -192,7 +192,7 @@ REJECT
 
 Confidence
 
-0–100
+0-100
 
 Reasons
 

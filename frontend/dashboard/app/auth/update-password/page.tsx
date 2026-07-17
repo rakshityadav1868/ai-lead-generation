@@ -3,9 +3,9 @@ import { Sparkles } from "lucide-react";
 import { getSessionUser } from "@/lib/auth/user";
 import { UpdatePasswordForm } from "@/components/auth/UpdatePasswordForm";
 
-export const metadata = { title: "Set a new password — Scout" };
+export const metadata = { title: "Set a new password - Scout" };
 
-// Session state lives in cookies — never prerender this page.
+// Session state lives in cookies - never prerender this page.
 export const dynamic = "force-dynamic";
 
 export default async function UpdatePasswordPage() {

@@ -1,7 +1,7 @@
 // Command server is the onboarding backend: an HTTP API the Next.js dashboard
 // calls to run each pipeline stage (business analysis, campaign strategy, ICP,
 // lead planning, discovery, agent launch) as an asynchronous job. Every job
-// writes its progress and results to PostgreSQL — the frontend only
+// writes its progress and results to PostgreSQL - the frontend only
 // orchestrates and polls; the database stays the single source of truth.
 package main
 
@@ -21,6 +21,7 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/providerbridge"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/linkedin"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
@@ -59,7 +60,7 @@ func main() {
 	slog.SetDefault(logger)
 
 	if os.Getenv("DATABASE_URL") == "" {
-		logger.Error("DATABASE_URL is not set — the onboarding server requires the database")
+		logger.Error("DATABASE_URL is not set - the onboarding server requires the database")
 		os.Exit(1)
 	}
 
@@ -76,7 +77,7 @@ func main() {
 		logger.Error("failed to apply migrations", "error", err)
 		os.Exit(1)
 	}
-	// Voyager discovery path reads ICP-matched rows from the Signal Store —
+	// Voyager discovery path reads ICP-matched rows from the Signal Store -
 	// register the Postgres adapter before any BuildRegistryFromEnv / Run call.
 	providerbridge.SetSignalRepository(store.SignalStoreAdapter{S: st})
 	logger.Info("database ready", "voyager_signal_store", true)
@@ -93,9 +94,17 @@ func main() {
 		firefoxProfile: *firefoxProf,
 	}
 
-	// Background lead-sourcing scheduler: re-runs discovery for agents whose
-	// "Leads sourcing" switch is on, on a LinkedIn-safe interval. Stops with ctx.
+	// LinkedIn outbound: Unipile (preferred), mock, or chromedp fallback.
+	if p, _, err := linkedin.NewFromEnv(logger); err == nil && p != nil {
+		_ = p.Close()
+	}
+
+	// Background lead-sourcing scheduler: 14h mixed discovery batches, 24h
+	// invite windows, and accept probing for agents whose switches are on.
 	go srv.startSourcingScheduler(ctx)
+	// Message dispatcher: sends approved drafts 5-10 min after an accept,
+	// capped at 11 per rolling 24h. Single goroutine by design.
+	go srv.startMessageDispatcher(ctx)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
@@ -109,6 +118,25 @@ func main() {
 	mux.HandleFunc("POST /v1/discovery/run", srv.handleDiscoveryRun)
 	mux.HandleFunc("POST /v1/agent/launch", srv.handleAgentLaunch)
 	mux.HandleFunc("POST /v1/linkedin/invite", srv.handleLinkedInInviteRun)
+	// User connects LinkedIn in Agent Settings (Unipile Hosted Auth - keys stay on platform).
+	mux.HandleFunc("POST /v1/linkedin/connect/link", srv.handleLinkedInConnectLink)
+	mux.HandleFunc("POST /v1/linkedin/connect/notify", srv.handleLinkedInConnectNotify)
+	mux.HandleFunc("GET /v1/linkedin/connect/status", srv.handleLinkedInConnectStatus)
+	mux.HandleFunc("POST /v1/linkedin/disconnect", srv.handleLinkedInDisconnect)
+	// Outbound automation loop: mixed 14h batches, daily invite window,
+	// accept probing, draft approval, flags and the rolling-24h meter.
+	mux.HandleFunc("POST /v1/discovery/run-mixed", srv.handleDiscoveryRunMixed)
+	mux.HandleFunc("POST /v1/linkedin/invites/run-window", srv.handleInviteWindowRun)
+	mux.HandleFunc("POST /v1/linkedin/accepts/check", srv.handleAcceptCheckRun)
+	mux.HandleFunc("POST /v1/outreach/{id}/approve", srv.handleOutreachDecision(true))
+	mux.HandleFunc("POST /v1/outreach/{id}/reject", srv.handleOutreachDecision(false))
+	mux.HandleFunc("GET /v1/agent/outbound-flags", srv.handleOutboundFlags)
+	mux.HandleFunc("POST /v1/agent/outbound-flags", srv.handleOutboundFlags)
+	mux.HandleFunc("GET /v1/linkedin/meter", srv.handleOutboundMeter)
+	// Clay: additive lead source (export ICP, ingest person leads, optional live find).
+	mux.HandleFunc("POST /v1/clay/export", srv.handleClayExport)
+	mux.HandleFunc("POST /v1/clay/ingest", srv.handleClayIngest)
+	mux.HandleFunc("POST /v1/clay/run", srv.handleClayRun)
 	// Local agent: LinkedIn Voyager runs on the USER machine; server never sees li_at.
 	mux.HandleFunc("GET /v1/local-agent/campaign", srv.handleLocalAgentCampaign)
 	mux.HandleFunc("GET /v1/local-agent/jobs", srv.handleLocalAgentClaimJobs)
@@ -143,8 +171,8 @@ func buildProvider(logger *slog.Logger, providerName, model string) (llm.Provide
 		return llm.NewGeminiProvider("", model), model
 	case "deepseek", "openrouter":
 		m := model
-		if m == "gemini-2.5-flash" || m == "deepseek-chat" {
-			m = "deepseek/deepseek-chat"
+		if m == "gemini-2.5-flash" || m == "deepseek-v4-flash" {
+			m = "deepseek/deepseek-v4-flash"
 		}
 		return llm.NewOpenRouterProvider("", m), m
 	default:

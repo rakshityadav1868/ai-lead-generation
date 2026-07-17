@@ -8,7 +8,7 @@
 // const testimonials = [
 //   {
 //     quote:
-//       "We replaced two data subscriptions and a part-time SDR with Scout. The first week it surfaced 40 companies we'd never heard of — 11 are now in our pipeline.",
+//       "We replaced two data subscriptions and a part-time SDR with Scout. The first week it surfaced 40 companies we'd never heard of - 11 are now in our pipeline.",
 //     name: "Elena Marsh",
 //     role: "Co-founder, Northbeam",
 //     initials: "EM",
@@ -33,7 +33,7 @@
 //   },
 //   {
 //     quote:
-//       "Outreach replies tripled. Prospects keep asking which agency writes our emails — it's Scout, drafting from their own funding announcements.",
+//       "Outreach replies tripled. Prospects keep asking which agency writes our emails - it's Scout, drafting from their own funding announcements.",
 //     name: "Marcus Chen",
 //     role: "Head of Growth, Framehouse",
 //     initials: "MC",

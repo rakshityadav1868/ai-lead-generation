@@ -11,7 +11,7 @@ import (
 // Enrich fills a Person's deterministic enrichment (Phase 4). It fetches the
 // page the person was found on (plus, when available, their public profile
 // link) and derives fields by parsing/keyword-extraction only. It makes NO LLM
-// calls — the AI Summary and fit scoring are the AI Qualification stage's job.
+// calls - the AI Summary and fit scoring are the AI Qualification stage's job.
 //
 // enrichCtx carries the pages already fetched for the company so we don't re-GET
 // them per person.

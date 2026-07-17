@@ -112,10 +112,10 @@
 
 // function QualificationView() {
 //   const items = [
-//     { qualified: true, name: "Northwind Labs", reason: "Matches ICP: 11–50 employees, B2B SaaS, hiring React developers, raised Series A 3 weeks ago." },
+//     { qualified: true, name: "Northwind Labs", reason: "Matches ICP: 11-50 employees, B2B SaaS, hiring React developers, raised Series A 3 weeks ago." },
 //     { qualified: true, name: "Corely", reason: "Strong fit: revenue tooling buyer, expanding SDR team signals outbound investment." },
 //     { qualified: false, name: "Vexel Systems", reason: "Disqualified: identified as a direct competitor in the same category." },
-//     { qualified: false, name: "Old Harbor Corp", reason: "Disqualified: 2,000+ employees — outside your 11–50 target range." },
+//     { qualified: false, name: "Old Harbor Corp", reason: "Disqualified: 2,000+ employees - outside your 11-50 target range." },
 //   ];
 //   return (
 //     <div className="grid gap-2.5 sm:grid-cols-2">
@@ -180,7 +180,7 @@
 //         <div className="mt-4 space-y-3 text-[13.5px] leading-relaxed text-ink-soft">
 //           <p>Hi Maya,</p>
 //           <p>
-//             Congrats on the Series A — saw the announcement on TechCrunch.
+//             Congrats on the Series A - saw the announcement on TechCrunch.
 //             Scaling the platform team from 12 to 40 engineers usually means
 //             manual prospecting is the first thing to break.
 //           </p>
@@ -189,7 +189,7 @@
 //             <mark className="rounded bg-amber-50 px-1 text-amber-600">
 //               Kubernetes + Snowflake
 //             </mark>{" "}
-//             — Scout plugs into that stack and keeps your pipeline filling
+//             - Scout plugs into that stack and keeps your pipeline filling
 //             itself while the team ships.
 //           </p>
 //           <p>Worth 15 minutes this week?</p>

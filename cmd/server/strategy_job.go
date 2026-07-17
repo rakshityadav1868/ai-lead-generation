@@ -64,7 +64,7 @@ func profileBrief(p *business.BusinessProfile) string {
 	return b.String()
 }
 
-// ─── Step 2a — AI campaign suggestion (pre-fills the goals form) ─────────────
+// ─── Step 2a - AI campaign suggestion (pre-fills the goals form) ─────────────
 
 type suggestRequest struct {
 	UserID            string `json:"user_id"`
@@ -101,7 +101,7 @@ func (s *server) handleCampaignSuggest(w http.ResponseWriter, r *http.Request) {
 				Language     string   `json:"language"`
 				Rationale    string   `json:"rationale"`
 			}
-			system := "You are a B2B outbound campaign strategist. Respond with a single JSON object only — no prose, no markdown."
+			system := "You are a B2B outbound campaign strategist. Respond with a single JSON object only - no prose, no markdown."
 			user := fmt.Sprintf(`Given this business, suggest the best first outbound campaign configuration.
 
 %s
@@ -131,7 +131,7 @@ Return JSON with exactly these fields:
 	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
 }
 
-// ─── Step 2b — Campaign strategy synthesis (after the user saves goals) ──────
+// ─── Step 2b - Campaign strategy synthesis (after the user saves goals) ──────
 
 type campaignJobRequest struct {
 	UserID     string `json:"user_id"`
@@ -159,7 +159,7 @@ func (s *server) handleCampaignStrategy(w http.ResponseWriter, r *http.Request) 
 			s.stage(jobID, "strategy", "Synthesizing campaign, message and offer strategy…", 35)
 
 			var strategy map[string]any
-			system := "You are a senior GTM strategist. Respond with a single JSON object only — no prose, no markdown."
+			system := "You are a senior GTM strategist. Respond with a single JSON object only - no prose, no markdown."
 			user := fmt.Sprintf(`Design the complete outbound strategy for this campaign.
 
 BUSINESS:
@@ -206,7 +206,7 @@ Return JSON with exactly these fields:
 	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
 }
 
-// ─── Step 3 — AI ICP generation ──────────────────────────────────────────────
+// ─── Step 3 - AI ICP generation ──────────────────────────────────────────────
 
 func (s *server) handleICPGenerate(w http.ResponseWriter, r *http.Request) {
 	var req campaignJobRequest
@@ -228,20 +228,9 @@ func (s *server) handleICPGenerate(w http.ResponseWriter, r *http.Request) {
 			}
 			s.stage(jobID, "icp", "Generating buyer personas, targeting and signals…", 35)
 
-			var icp struct {
-				BuyerPersonas []map[string]any `json:"buyer_personas"`
-				JobTitles     []string         `json:"job_titles"`
-				Industries    []string         `json:"industries"`
-				CompanySizes  []string         `json:"company_sizes"`
-				CompanyTypes  []string         `json:"company_types"`
-				Regions       []string         `json:"regions"`
-				Exclusions    []string         `json:"exclusions"`
-				Competitors   []string         `json:"competitors"`
-				Keywords      []string         `json:"keywords"`
-				BuyingSignals []string         `json:"buying_signals"`
-			}
-			system := "You are a B2B targeting expert. Respond with a single JSON object only — no prose, no markdown."
-			user := fmt.Sprintf(`Generate the Ideal Customer Profile for this campaign.
+			var icp generatedICP
+			system := "You are a B2B targeting expert. Respond with a single JSON object only - no prose, no markdown."
+			user := fmt.Sprintf(`Generate a tight Ideal Customer Profile for Clay + intent signals.
 
 BUSINESS:
 %s
@@ -249,33 +238,40 @@ BUSINESS:
 CAMPAIGN:
 %s
 
-CRITICAL PERSONA RULE: buyer_personas and job_titles MUST reflect who actually holds budget authority and business responsibility for the problem this product solves. Derive the buyer roles directly from the product's value prop — do NOT use generic defaults:
-- Sales/CRM/outreach/lead gen tool → VP Sales, Head of Sales, CRO, Sales Director, Revenue Operations
-- Marketing/SEO/ads tool → CMO, VP Marketing, Head of Demand Gen, Growth Lead
-- HR/recruiting/people tool → CHRO, VP People, Head of Talent, Recruiting Manager
-- Finance/billing/payments tool → CFO, VP Finance, Head of Finance, Controller
-- Developer/API/infra tool → CTO, VP Engineering, Head of Platform, Staff Engineer
-- Data/analytics/BI tool → Chief Data Officer, VP Data, Head of Analytics
-- Legal/compliance/security tool → General Counsel, CISO, Chief Compliance Officer
-NEVER put CTO or VP Engineering as the primary buyer unless the product is explicitly a developer or infrastructure tool.
+RULES:
+- job_titles = who holds budget for this product (4-8 exact titles). Derive from value prop - no generic filler.
+  Sales tools→VP Sales/CRO; marketing→CMO/Demand Gen; dev/infra→CTO/VP Eng; etc.
+- industries: 3-5 specific verticals (not only "SaaS" alone if more specific exists).
+- company_sizes: subset of Startup, SMB, Mid Market, Enterprise - prefer SMB + Mid Market.
+- regions: 2-4 CONCRETE countries (United States, United Kingdom, Canada, Germany…). NEVER use Global/Worldwide alone.
+- employee_min / employee_max: numeric band e.g. 20 and 500.
+- job_change_max_days: always 150.
+- buying_signals MUST start with: "job_change", "hiring" (Matches your ICP) then optional short extras.
+- keywords: 6-10 buyer pain phrases (not product feature names).
+- competitors: LinkedIn company page URLs when known, else brand names.
 
 Return JSON with exactly these fields:
 {
-  "buyer_personas": [{"title": "...", "department": "...", "seniority": "...", "why": "..."} for 2-3 personas],
-  "job_titles": [6-10 exact job titles to target],
-  "industries": [3-6 target industries],
-  "company_sizes": [subset of "Startup", "SMB", "Mid Market", "Enterprise"],
-  "company_types": [e.g. "B2B SaaS", "Agency", "Marketplace"],
-  "regions": [2-5 countries or regions],
-  "exclusions": [company kinds or attributes to exclude],
-  "competitors": [known competitors to exclude],
-  "keywords": [8-15 search keywords],
-  "buying_signals": [5-8 observable buying signals, short phrases]
+  "buyer_personas": [{"title":"...","department":"...","seniority":"...","why":"..."} 2-3],
+  "job_titles": ["..."],
+  "industries": ["..."],
+  "company_sizes": ["SMB","Mid Market"],
+  "company_types": ["B2B SaaS"],
+  "regions": ["United States","United Kingdom"],
+  "employee_min": 20,
+  "employee_max": 500,
+  "job_change_max_days": 150,
+  "exclusions": ["intern","student","recruiter"],
+  "competitors": [],
+  "keywords": ["..."],
+  "buying_signals": ["job_change","hiring"]
 }`, profileBrief(profile), answers)
 
 			if err := s.completeJSON(ctx, system, user, &icp); err != nil {
 				return nil, err
 			}
+			// Harden for Clay / UI regardless of model drift.
+			hardenGeneratedICP(&icp)
 
 			s.stage(jobID, "save", "Saving ICP…", 85)
 			icpJSON, _ := json.Marshal(icp)
@@ -291,6 +287,95 @@ Return JSON with exactly these fields:
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
+}
+
+// generatedICP is the onboarding ICP JSON shape (mirrors frontend ICPDraft).
+type generatedICP struct {
+	BuyerPersonas    []map[string]any `json:"buyer_personas"`
+	JobTitles        []string         `json:"job_titles"`
+	Industries       []string         `json:"industries"`
+	CompanySizes     []string         `json:"company_sizes"`
+	CompanyTypes     []string         `json:"company_types"`
+	Regions          []string         `json:"regions"`
+	Exclusions       []string         `json:"exclusions"`
+	Competitors      []string         `json:"competitors"`
+	Keywords         []string         `json:"keywords"`
+	BuyingSignals    []string         `json:"buying_signals"`
+	EmployeeMin      int              `json:"employee_min"`
+	EmployeeMax      int              `json:"employee_max"`
+	JobChangeMaxDays int              `json:"job_change_max_days"`
+}
+
+// hardenGeneratedICP enforces Clay-ready fields so the UI always shows a valid ICP.
+func hardenGeneratedICP(icp *generatedICP) {
+	if icp == nil {
+		return
+	}
+	// Drop vague regions.
+	var regions []string
+	for _, r := range icp.Regions {
+		low := strings.ToLower(strings.TrimSpace(r))
+		switch low {
+		case "", "global", "worldwide", "anywhere", "all", "world", "international":
+			continue
+		default:
+			regions = append(regions, strings.TrimSpace(r))
+		}
+	}
+	if len(regions) == 0 {
+		regions = []string{"United States", "United Kingdom", "Canada"}
+	}
+	icp.Regions = regions
+
+	if len(icp.JobTitles) == 0 {
+		// Pull from personas if model omitted titles.
+		for _, p := range icp.BuyerPersonas {
+			if t, ok := p["title"].(string); ok && strings.TrimSpace(t) != "" {
+				icp.JobTitles = append(icp.JobTitles, strings.TrimSpace(t))
+			}
+		}
+	}
+	if len(icp.JobTitles) == 0 {
+		icp.JobTitles = []string{"Founder", "CTO", "VP Engineering"}
+	}
+	if len(icp.Industries) == 0 {
+		icp.Industries = []string{"SaaS", "Developer Tools"}
+	}
+	if len(icp.CompanySizes) == 0 {
+		icp.CompanySizes = []string{"SMB", "Mid Market"}
+	}
+	if icp.EmployeeMin <= 0 {
+		icp.EmployeeMin = 20
+	}
+	if icp.EmployeeMax <= 0 {
+		icp.EmployeeMax = 500
+	}
+	if icp.EmployeeMin > icp.EmployeeMax {
+		icp.EmployeeMin, icp.EmployeeMax = 20, 500
+	}
+	if icp.JobChangeMaxDays <= 0 || icp.JobChangeMaxDays > 365 {
+		icp.JobChangeMaxDays = 150
+	}
+	// Priority signals first.
+	priority := []string{"job_change", "hiring"}
+	seen := map[string]bool{}
+	var signals []string
+	for _, s := range priority {
+		signals = append(signals, s)
+		seen[s] = true
+	}
+	for _, s := range icp.BuyingSignals {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[strings.ToLower(s)] {
+			continue
+		}
+		seen[strings.ToLower(s)] = true
+		signals = append(signals, s)
+	}
+	icp.BuyingSignals = signals
+	if len(icp.Exclusions) == 0 {
+		icp.Exclusions = []string{"intern", "student", "recruiter"}
+	}
 }
 
 // loadCampaignContext loads the campaign row and its business profile, and

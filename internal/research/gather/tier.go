@@ -16,9 +16,9 @@ import (
 // TierFor classifies an evidence URL into a quality tier relative to the
 // candidate company's own domain.
 //
-//	Tier 1 — the company's own website (incl. docs/pricing/careers subdomains) and LinkedIn
-//	Tier 2 — GitHub, blogs, press releases
-//	Tier 3 — investor DBs, news, Reddit, review sites, everything else
+//	Tier 1 - the company's own website (incl. docs/pricing/careers subdomains) and LinkedIn
+//	Tier 2 - GitHub, blogs, press releases
+//	Tier 3 - investor DBs, news, Reddit, review sites, everything else
 func TierFor(companyDomain, rawURL string) research.Tier {
 	host := hostOf(rawURL)
 	if host == "" {

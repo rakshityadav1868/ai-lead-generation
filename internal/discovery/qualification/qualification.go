@@ -22,7 +22,7 @@ const (
 	Reject      QualificationDecision = "REJECT"
 	// NeedsEnrichment means the company is not disqualified but lacks enough
 	// metadata to decide. It must be enriched (e.g. from its website) and
-	// re-evaluated — never rejected outright for missing data.
+	// re-evaluated - never rejected outright for missing data.
 	NeedsEnrichment QualificationDecision = "NEEDS_ENRICHMENT"
 )
 
@@ -40,7 +40,7 @@ type CompanySummary struct {
 	// Rich company context carried over from Discovery. These give the LLM the
 	// full company picture (never "Business description length: 0") so scores
 	// separate strong companies from sparse ones instead of collapsing to a
-	// single value. All are optional — populated when Discovery resolved them.
+	// single value. All are optional - populated when Discovery resolved them.
 	Founded       string   `json:"founded,omitempty"`
 	Followers     string   `json:"followers,omitempty"`
 	CompanyType   string   `json:"company_type,omitempty"`
@@ -53,7 +53,7 @@ type CompanySummary struct {
 }
 
 // hasSubstance reports whether the company carries enough Discovery metadata to
-// judge fit. When false — no description/about, no industry, and no evidence —
+// judge fit. When false - no description/about, no industry, and no evidence -
 // there is nothing for the LLM to reason over, so the qualification stage
 // short-circuits to NEEDS_ENRICHMENT rather than spending an LLM call to guess.
 func (c CompanySummary) hasSubstance(evidence []Evidence) bool {
@@ -122,7 +122,7 @@ func missingDimensions(c CompanySummary) []string {
 
 // reconcile applies the never-reject-on-missing-metadata rule deterministically
 // (spec §7). A REJECT with NO disqualifying signals is not a real
-// disqualification — if the company has a website (an enrichment handle) it is
+// disqualification - if the company has a website (an enrichment handle) it is
 // downgraded to NEEDS_ENRICHMENT rather than dropped. Companies with actual
 // negative signals keep their REJECT. The result's MissingDimensions is always
 // populated so the decision is explainable.
@@ -197,11 +197,11 @@ Consider signals such as:
 - Website quality
 - Confidence of available data
 
-DECISION RULES (evidence-driven, recall-first — Research performs final rejection):
+DECISION RULES (evidence-driven, recall-first - Research performs final rejection):
 - Choose QUALIFIED (or HOT_LEAD if extremely high fit) for all valid companies.
 - DO NOT choose REJECT or LOW_PRIORITY because of ICP mismatch, wrong industry, wrong employee count/size, wrong geography/location, or wrong business model. Leave all such filtration decisions to the downstream Research Engine.
 - Choose REJECT only for obvious junk pages (e.g. captcha pages, login walls, or placeholder/deleted pages).
-- NEVER reject solely because metadata is missing or incomplete. Missing employee count, industry, or description reduces confidence — it does not disqualify.
+- NEVER reject solely because metadata is missing or incomplete. Missing employee count, industry, or description reduces confidence - it does not disqualify.
 - Use NEEDS_ENRICHMENT when the company is NOT disqualified but you lack enough metadata to judge fit (and a website exists to enrich from). It will be enriched and re-evaluated.
 - List matched_dimensions and failed_dimensions (ICP dimensions such as industry, company_size, geography, technology, business_model) that drove your decision.
 

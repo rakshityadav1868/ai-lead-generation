@@ -3,7 +3,7 @@ package quality
 import "strings"
 
 // genericSignals are low-information phrases that carry no discovery value and
-// must not become signal nodes — they are the same for almost every company.
+// must not become signal nodes - they are the same for almost every company.
 var genericSignals = map[string]bool{
 	"n/a":                true,
 	"none":               true,
@@ -74,7 +74,7 @@ func isMetaSignal(lower string) bool {
 }
 
 // SignalStats counts, over a set of candidates' cleaned signals, how many were
-// dropped as generic/meta/duplicate — used by the signal report.
+// dropped as generic/meta/duplicate - used by the signal report.
 type SignalCleanStats struct {
 	RawTotal       int `json:"raw_total"`
 	Kept           int `json:"kept"`

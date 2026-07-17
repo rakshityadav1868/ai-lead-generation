@@ -1,7 +1,7 @@
 // Package qualify implements the post-research Qualification Engine (PRD
 // Volume 3, "Qualification"). It ranks companies that survived the Research
 // Engine and assigns each a priority, a next action, reasoning, and a
-// confidence — all computed deterministically in Go from the research
+// confidence - all computed deterministically in Go from the research
 // artifacts. The engine makes zero LLM calls: every input it needs (ICP match,
 // evidence tiers, cited buying signals, coverage, verdict confidence) was
 // already produced and citation-verified upstream.

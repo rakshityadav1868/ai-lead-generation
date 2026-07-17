@@ -10,7 +10,7 @@ vendor scrapes with a **Watcher + Signal Store** model.
   vendors (Coresignal/Apify) for every fetch.
 - Surface leads **fast after launch** (minutes, not a mid-wizard preview job).
 - Protect LinkedIn accounts with hard, per-account safety ceilings.
-- Keep the existing provider orchestrator / merge pipeline intact — only the
+- Keep the existing provider orchestrator / merge pipeline intact - only the
   LinkedIn-signal source changes.
 
 ## Architecture overview
@@ -40,7 +40,7 @@ Onboarding (no discovery step)
 ```
 
 **Key split:** the Watcher is the only process that may call LinkedIn Voyager
-HTTP. The discovery `voyager` provider is a **Signal Store reader** — a
+HTTP. The discovery `voyager` provider is a **Signal Store reader** - a
 successful read never requires a live LinkedIn request.
 
 ## Account model (user-cookie isolation)
@@ -54,7 +54,7 @@ successful read never requires a live LinkedIn request.
 `li_at`. User A never scrapes on user B's cookie. Same user with multiple
 campaigns shares one Account object (shared daily HTTP budget).
 
-Scale = more connected users × slow safe rate — never raise per-account rate
+Scale = more connected users × slow safe rate - never raise per-account rate
 to hit batch targets faster.
 
 Also accepted: `LINKEDIN_LI_AT` as process-level primary when no onboarding
@@ -62,14 +62,14 @@ cookies exist (ops / single-tenant dev).
 
 ## Per-account safety (defaults, config-overridable)
 
-These numbers are conservative ceilings from public ban postmortems — **not**
+These numbers are conservative ceilings from public ban postmortems - **not**
 documented LinkedIn quotas. **Every Voyager HTTP GET** (not each job) consumes
 budget and respects inter-call gap (`HTTPClient.GetJSON` + bootstrap).
 
 | Control | Default |
 |---------|---------|
 | Daily HTTP GET ceiling | **80** / account / rolling 24h |
-| Inter-GET gap | **45–90 seconds**, log-uniform sampling |
+| Inter-GET gap | **45-90 seconds**, log-uniform sampling |
 | Concurrency | **1** in-flight call per account |
 | Burst cap | **≤8** GETs in any **10-minute** window |
 | Sticky session | Bootstrap `JSESSIONID`/CSRF once per day; reuse |
@@ -121,17 +121,17 @@ Work items registered at **launch** (and when ICP/competitors/keywords change):
 
 Display / claim order (highest first):
 
-1. **Priority 1 — `job_change` (strategic window, default ≤150 days)**  
+1. **Priority 1 - `job_change` (strategic window, default ≤150 days)**  
    ICP buyers who **recently joined** / current role start within
    `VOYAGER_JOB_CHANGE_MAX_DAYS` (default 150). Watcher **claims these jobs first**.
    Proof: profile experience date and/or “excited to join” posts.
-2. **Priority 2 — `hiring`**  
+2. **Priority 2 - `hiring`**  
    Real **hiring posts** by ICP buyers (openable post proof).
-3. **Priority 3 — `competitor_engagement`**  
+3. **Priority 3 - `competitor_engagement`**  
    Commenters on competitor company posts (not competitor staff).
-4. **Priority 4 — `pain_post`**  
+4. **Priority 4 - `pain_post`**  
    Authors of public problem posts matching ICP.
-5. **Priority 5 — `funding`**  
+5. **Priority 5 - `funding`**  
    Funding language posts.
 
 Mapped into provider `SignalKind` values (`post`, `hiring`, `job_change`,
@@ -160,7 +160,7 @@ business → goals → icp → plan → linkedin → launch → done
 | **goals** | Unchanged. |
 | **icp** | Collects competitor LinkedIn company page URLs → `campaigns.competitor_urls` / plan `CompetitorURLs`. Pain keywords as today. |
 | **plan** | Unchanged planner; advances to LinkedIn (not discovery). |
-| **linkedin** | User connects **exactly one** LinkedIn account (session cookie / li_at). Backups stay env-only. Advances to launch — **no preview discovery**. |
+| **linkedin** | User connects **exactly one** LinkedIn account (session cookie / li_at). Backups stay env-only. Advances to launch - **no preview discovery**. |
 | **launch** | Registers `watcher_jobs` from ICP competitors + keywords; marks campaign active; kicks Watcher first pass (or leaves jobs pending for the always-on process); redirects to Agent / dashboard. |
 
 **Removed:** mid-wizard `discovery` step (preview + full lead run for eyeballing).

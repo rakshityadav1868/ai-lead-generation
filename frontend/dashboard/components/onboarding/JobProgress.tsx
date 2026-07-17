@@ -2,7 +2,7 @@
 
 // Live backend job progress. Polls the onboarding_jobs row (via server action)
 // until the job finishes, rendering the real stage checklist the Go server
-// writes as it works — never a fake animation.
+// writes as it works - never a fake animation.
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, RotateCcw } from "lucide-react";

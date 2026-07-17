@@ -13,7 +13,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider"
 )
 
-// recentISO returns an ISO date `days` ago — used to make records look "recent".
+// recentISO returns an ISO date `days` ago - used to make records look "recent".
 func recentISO(days int) string {
 	return time.Now().AddDate(0, 0, -days).Format("2006-01-02")
 }

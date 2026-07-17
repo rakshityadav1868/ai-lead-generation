@@ -1,8 +1,8 @@
 "use client";
 
-// Step 3 — AI ICP generation. The backend generates the full ideal customer
-// profile first; the user reviews and edits; saving persists and immediately
-// triggers the Lead Planner.
+// Step 3 - AI ICP generation. The backend generates the full ideal customer
+// profile first; the user reviews and edits; saving builds the search plan
+// from ICP and advances to Launch (no separate Plan step).
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -38,7 +38,7 @@ export function ICPStep({
 
   const generating = !icp;
 
-  // Backend generates first — never ask the user to build the ICP by hand.
+  // Backend generates first - never ask the user to build the ICP by hand.
   useEffect(() => {
     if (icp || jobId || startedOnce.current) return;
     startedOnce.current = true;
@@ -74,7 +74,7 @@ export function ICPStep({
         setError(res.error);
         return;
       }
-      router.push("/onboarding/plan");
+      router.push("/onboarding/launch");
     });
   };
 
@@ -84,13 +84,13 @@ export function ICPStep({
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 3 of 6"
+        eyebrow="Step 3 of 4"
         title={
           <>
             Your <em className="serif-accent">ideal customer</em>, drafted by AI
           </>
         }
-        lede="Scout generated this profile from your business and campaign strategy. Edit anything — it drives who your agent hunts for."
+        lede="Scout generated this profile from your business and campaign strategy. Titles, concrete regions, and size/employee band drive job-change search (≤150 days) plus Matches your ICP. Edit anything before saving."
       />
 
       {generating && jobId ? (
@@ -120,7 +120,7 @@ export function ICPStep({
 
           <StepCard className="space-y-6">
             <TagEditor
-              label="Job titles"
+              label="Job titles (required for job-change search)"
               values={icp.job_titles}
               onChange={(v) => set("job_titles", v)}
             />
@@ -142,7 +142,7 @@ export function ICPStep({
               />
             </div>
             <TagEditor
-              label="Regions"
+              label="Regions (concrete countries - not Global alone)"
               values={icp.regions}
               onChange={(v) => set("regions", v)}
             />
@@ -150,35 +150,22 @@ export function ICPStep({
 
           <StepCard className="space-y-6">
             <TagEditor
-              label="Buying signals"
-              values={icp.buying_signals}
-              onChange={(v) => set("buying_signals", v)}
-            />
-            <TagEditor
               label="Pain-point phrases buyers post"
               placeholder="e.g. can't find enough leads"
               values={icp.keywords}
               onChange={(v) => set("keywords", v)}
             />
-            <div className="grid gap-6 sm:grid-cols-2">
-              <TagEditor
-                label="Exclusions"
-                values={icp.exclusions}
-                onChange={(v) => set("exclusions", v)}
-              />
-              <TagEditor
-                label="Competitor LinkedIn pages to watch"
-                placeholder="linkedin.com/company/…"
-                values={icp.competitors}
-                onChange={(v) => set("competitors", v)}
-              />
-            </div>
+            <TagEditor
+              label="Exclusions"
+              values={icp.exclusions}
+              onChange={(v) => set("exclusions", v)}
+            />
           </StepCard>
 
           <ErrorNote message={error} />
           <div className="flex justify-end">
             <NextButton
-              label="Save ICP & plan my search"
+              label="Save ICP & continue to launch"
               pending={pending}
               onClick={next}
             />

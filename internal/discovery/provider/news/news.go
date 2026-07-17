@@ -1,4 +1,4 @@
-// Package news is a provider for company news signals — funding rounds and
+// Package news is a provider for company news signals - funding rounds and
 // other buying/intent events pulled from news sources.
 package news
 

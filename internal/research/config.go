@@ -17,7 +17,7 @@ const (
 )
 
 // ApprovalContract is the deterministic bar a company must clear to be APPROVED.
-// Any unmet clause blocks approval — there is no override path.
+// Any unmet clause blocks approval - there is no override path.
 type ApprovalContract struct {
 	// MinCitedEvidence is the minimum number of distinct, verified evidence
 	// records cited across the committee's surviving claims.

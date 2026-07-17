@@ -35,7 +35,7 @@ func TestCompanyICPFitAllowsB2BTech(t *testing.T) {
 		{"VP Sales | B2B SaaS", "Acme SaaS"},
 		{"Head of Sales | AI-Led Digital Transformation | Tech Consulting", "ScaleCo"},
 		{"CRO at fintech startup", "PayStack"},
-		{"VP Sales at Acme", "Acme"}, // short brand — title gate only
+		{"VP Sales at Acme", "Acme"}, // short brand - title gate only
 	}
 	for _, c := range cases {
 		ok, why := signalstore.CompanyICPFit(c.title, c.company, "", signalstore.DefaultB2BICPIndustries())

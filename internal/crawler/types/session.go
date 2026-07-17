@@ -25,7 +25,7 @@ type PageTypeStats struct {
 }
 
 // CrawlManifest is a deterministic summary generated after a crawl completes.
-// It contains only factual, countable information — no AI reasoning.
+// It contains only factual, countable information - no AI reasoning.
 // Downstream modules use this manifest to quickly assess crawl coverage without
 // reading all page content.
 type CrawlManifest struct {
@@ -46,7 +46,7 @@ type CrawlManifest struct {
 	// Page type inventory
 	PageTypeInventory map[PageType]PageTypeStats `json:"page_type_inventory"`
 
-	// Key page presence flags — factual, not inferred.
+	// Key page presence flags - factual, not inferred.
 	// true means a page of that type appears in the crawl results.
 	HasHomepage       bool `json:"has_homepage"`
 	HasPricingPage    bool `json:"has_pricing_page"`

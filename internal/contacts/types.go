@@ -3,7 +3,7 @@
 // the people most likely to participate in the buying decision, using the
 // company's own website as Tier-1 evidence. Extraction uses one budget-capped
 // LLM call per company; every extracted contact must survive deterministic
-// excerpt verification against the fetched pages — a contact without
+// excerpt verification against the fetched pages - a contact without
 // verifiable evidence is rejected, never kept (rejection philosophy).
 package contacts
 
@@ -93,7 +93,7 @@ type Result struct {
 	GeneratedAt time.Time         `json:"generated_at"`
 }
 
-// CompanyInput is what the engine needs to know about one target company —
+// CompanyInput is what the engine needs to know about one target company -
 // resolved from the qualification output and the research graph.
 type CompanyInput struct {
 	CompanyID   string `json:"company_id"`

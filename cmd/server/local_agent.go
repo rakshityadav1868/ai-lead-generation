@@ -21,7 +21,7 @@ import (
 func (s *server) localAgentTokenOK(r *http.Request) bool {
 	want := strings.TrimSpace(os.Getenv("LOCAL_AGENT_TOKEN"))
 	if want == "" {
-		// Dev fallback: same process machine only — refuse empty in production-ish.
+		// Dev fallback: same process machine only - refuse empty in production-ish.
 		want = strings.TrimSpace(os.Getenv("LOCAL_AGENT_SECRET"))
 	}
 	if want == "" {
@@ -41,7 +41,7 @@ func (s *server) localAgentTokenOK(r *http.Request) bool {
 // Claims due watcher jobs for the user's campaign (no cookie involved).
 func (s *server) handleLocalAgentClaimJobs(w http.ResponseWriter, r *http.Request) {
 	if !s.localAgentTokenOK(r) {
-		writeError(w, http.StatusUnauthorized, "invalid or missing LOCAL_AGENT_TOKEN — cookie must stay on user machine; token authorizes job claim only")
+		writeError(w, http.StatusUnauthorized, "invalid or missing LOCAL_AGENT_TOKEN - cookie must stay on user machine; token authorizes job claim only")
 		return
 	}
 	campaignID := strings.TrimSpace(r.URL.Query().Get("campaign_id"))
@@ -64,7 +64,7 @@ func (s *server) handleLocalAgentClaimJobs(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "claim jobs: %v", err)
 		return
 	}
-	// Strip nothing sensitive — jobs never contain li_at.
+	// Strip nothing sensitive - jobs never contain li_at.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"jobs":  jobs,
 		"model": "local-agent: LinkedIn HTTP must run on user device only",

@@ -32,7 +32,7 @@ func TestWatcherWritesICPMatchedSignals(t *testing.T) {
 				CompanyName:       "BuyerCo SaaS",
 				PersonLocation:    "San Francisco Bay Area",
 				SourceURL:         "https://linkedin.com/feed/update/urn:li:activity:9",
-				// Verified join language — job_change no longer free-passes filter evidence.
+				// Verified join language - job_change no longer free-passes filter evidence.
 				TextSnippet: "Excited to join BuyerCo SaaS as VP Sales",
 			},
 			{
@@ -91,7 +91,7 @@ func TestWatcherWritesICPMatchedSignals(t *testing.T) {
 	}
 
 	// Non-matched still stored for audit? Our watcher only inserts all findings
-	// with icp_match flag — both should exist when listing without filter.
+	// with icp_match flag - both should exist when listing without filter.
 	all, _ := mem.ListSignals(ctx, "camp-w", false)
 	if len(all) < 2 {
 		// Only competitor job claimed first batch may process one job with 2 findings.
@@ -125,7 +125,7 @@ func TestPositiveGapDoesNotPollUntilReady(t *testing.T) {
 	w.StaleAfter = 0
 	w.RequireAccount = true
 	_, _, err := w.RunOnce(ctx)
-	// Expect context deadline while sleeping the gap — never a poll.
+	// Expect context deadline while sleeping the gap - never a poll.
 	if polled != 0 {
 		t.Fatalf("must not poll while WaitDuration > 0, polled=%d err=%v", polled, err)
 	}
@@ -174,7 +174,7 @@ func TestLongWaitDoesNotPollOrRecordSuccess(t *testing.T) {
 	if written != 0 || processed != 0 {
 		t.Fatalf("must not claim/process while cooling written=%d processed=%d", written, processed)
 	}
-	// Job never claimed — still pending.
+	// Job never claimed - still pending.
 	jobs, _ := mem.ClaimJobs(ctx, 1, 0, "")
 	if len(jobs) != 1 {
 		t.Fatalf("job should still be claimable (never stamped), got %d", len(jobs))

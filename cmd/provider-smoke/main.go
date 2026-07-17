@@ -1,6 +1,6 @@
 // Command provider-smoke is a one-shot check that the provider layer is wired
 // correctly against live credentials. It loads .env, runs a small HarvestAPI
-// people search, and prints the normalized results — so you can confirm your
+// people search, and prints the normalized results - so you can confirm your
 // APIFY_TOKEN works and the field mapping is correct WITHOUT booting the whole
 // server + database.
 //
@@ -76,7 +76,7 @@ func main() {
 
 func dash(s string) string {
 	if s == "" {
-		return "—"
+		return "-"
 	}
 	return s
 }

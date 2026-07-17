@@ -269,7 +269,7 @@ export function LoginPanel({ configured }: { configured: boolean }) {
                   "text-[13px] leading-relaxed text-amber-600"
                 )}
               >
-                Supabase isn&rsquo;t configured yet — add
+                Supabase isn&rsquo;t configured yet - add
                 <code className="mx-1 font-mono text-[12px]">
                   NEXT_PUBLIC_SUPABASE_URL
                 </code>

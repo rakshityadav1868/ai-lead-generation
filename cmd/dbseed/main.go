@@ -4,7 +4,7 @@
 //
 //	go run ./cmd/dbseed
 //
-// Files read (all optional — missing files are skipped with a notice):
+// Files read (all optional - missing files are skipped with a notice):
 //
 //	business-profile.json   → business_profiles
 //	campaign-config.json    → campaigns
@@ -176,7 +176,7 @@ func main() {
 		fatal("agent stats: %v", err)
 	}
 	fmt.Println("✓ agent stats refreshed")
-	fmt.Println("\nDone — PostgreSQL is now the source of truth for this campaign.")
+	fmt.Println("\nDone - PostgreSQL is now the source of truth for this campaign.")
 }
 
 // loadJSON reads path into v, returning false (with a notice) when the file is

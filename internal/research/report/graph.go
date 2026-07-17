@@ -16,7 +16,7 @@ const (
 )
 
 // ApplyToGraph writes one company's research overlay onto the knowledge graph:
-// evidence nodes (always — evidence is the asset, even for rejections),
+// evidence nodes (always - evidence is the asset, even for rejections),
 // finding (inference) nodes, a research_report node, and a research_verdict
 // node. MATCHES_ICP is added only for APPROVED companies.
 func ApplyToGraph(g *graph.KnowledgeGraph, candidateNodeID string, r research.ResearchReport, modelName string) {

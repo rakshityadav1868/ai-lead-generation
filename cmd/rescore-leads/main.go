@@ -1,5 +1,5 @@
 // Command rescore-leads re-evaluates linkedin_signals against current ICP titles
-// and promotes ICP buyers to contacts. No LinkedIn HTTP — offline only.
+// and promotes ICP buyers to contacts. No LinkedIn HTTP - offline only.
 package main
 
 import (
@@ -28,7 +28,7 @@ func main() {
 	if err := st.Pool().QueryRow(ctx, `
 		select payload->'icp_titles' from watcher_jobs
 		where payload ? 'icp_titles' limit 1`).Scan(&raw); err == nil && len(raw) > 2 {
-		// payload is jsonb array — decode via simple trim
+		// payload is jsonb array - decode via simple trim
 		s := strings.Trim(string(raw), "[]")
 		if s != "" {
 			var titles []string
@@ -92,7 +92,7 @@ func main() {
 			continue
 		}
 		if !isNew {
-			continue // already in contacts — do not re-count
+			continue // already in contacts - do not re-count
 		}
 		promoted++
 		fmt.Printf("BUYER\t%-22s\t%-28s\t%s\t%s\n",

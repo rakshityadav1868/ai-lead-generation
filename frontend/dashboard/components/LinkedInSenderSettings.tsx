@@ -1,18 +1,23 @@
 "use client";
 
-// Change / reconnect the workspace LinkedIn account (email + optional li_at).
-// Used on Settings and Agent → Settings. Updates onboarding_states so
-// voyagerwatcher + outreach use this session (cookie hot-reloads ~2 min).
+// Agent Settings - Connect LinkedIn only.
+// Unipile stays on the platform (our API key). The user never creates a Unipile
+// account; Hosted Auth opens a LinkedIn login and we store account_id server-side.
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Linkedin, ChevronDown, Check, Unplug } from "lucide-react";
+import { Linkedin, ChevronDown, Check, Unplug, Shield } from "lucide-react";
 import {
   disconnectLinkedInAccount,
   getLinkedInSenderStatus,
-  updateLinkedInAccount,
+  startLinkedInConnect,
   type LinkedInSenderStatus,
 } from "@/lib/onboarding/actions";
+import {
+  MAX_DAILY_INVITES,
+  MAX_DAILY_MESSAGES,
+  MAX_WEEKLY_INVITES,
+} from "@/lib/onboarding/constants";
 import { cn } from "@/lib/cn";
 
 export function LinkedInSenderSettings({
@@ -28,50 +33,31 @@ export function LinkedInSenderSettings({
     initial ?? { connected: false, email: "", cookieHint: "" },
   );
   const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState(initial?.email ?? "");
-  const [liAt, setLiAt] = useState("");
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
   const [pending, startTransition] = useTransition();
-  // After a successful save, ignore stale parent `initial` until server catches up.
   const localOverrideRef = useRef(false);
-  // While the editor is open, never clobber in-progress typing from parent props.
-  const editingRef = useRef(false);
-
-  const applyStatus = (s: LinkedInSenderStatus) => {
-    setStatus(s);
-    // Only sync the form email when not mid-edit (opening panel sets it explicitly).
-    if (!editingRef.current) {
-      setEmail(s.email || "");
-    }
-  };
 
   useEffect(() => {
-    // Never overwrite the open editor with a parent re-render (Agent form, refresh, etc.).
-    if (editingRef.current || open) return;
-
     if (localOverrideRef.current) {
-      // Parent still has old email — keep what we saved until RSC props match.
       if (
         initial &&
-        initial.email === status.email &&
-        initial.connected === status.connected
+        initial.connected === status.connected &&
+        (initial.email || "") === (status.email || "")
       ) {
         localOverrideRef.current = false;
       }
       return;
     }
-
     if (initial) {
-      applyStatus(initial);
+      setStatus(initial);
       return;
     }
-
     let cancelled = false;
     (async () => {
       try {
         const s = await getLinkedInSenderStatus();
-        if (!cancelled && !editingRef.current) applyStatus(s);
+        if (!cancelled) setStatus(s);
       } catch {
         /* ignore */
       }
@@ -79,51 +65,43 @@ export function LinkedInSenderSettings({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sync only when server snapshot changes
-  }, [initial?.email, initial?.connected, initial?.cookieHint, open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial?.email, initial?.connected, initial?.cookieHint, initial?.viaUnipile]);
 
-  const save = () => {
+  const connect = () => {
     setError("");
     setOkMsg("");
-    const nextEmail = email.trim();
-    const nextCookie = liAt.trim();
     startTransition(async () => {
-      const res = await updateLinkedInAccount({
-        email: nextEmail,
-        liAt: nextCookie || undefined,
+      // Per-user locale from THIS browser - never a global Asia/Kolkata default.
+      let timezone = "";
+      try {
+        timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      } catch {
+        timezone = "";
+      }
+      const res = await startLinkedInConnect({
+        successPath: compact ? "/agents?linkedin=connected" : "/settings?linkedin=connected",
+        failurePath: compact ? "/agents?linkedin=failed" : "/settings?linkedin=failed",
+        timezone,
       });
-      if (!res.ok) {
-        setError(res.error || "Could not update LinkedIn account.");
+      if (!res.ok || !res.url) {
+        setError(res.error || "Could not start LinkedIn connect.");
         return;
       }
-      // Server RETURNING is source of truth — do not re-apply stale parent props.
-      const saved: LinkedInSenderStatus = {
-        connected: !!res.connected,
-        email: (res.email || nextEmail).trim(),
-        cookieHint:
-          res.cookieHint ||
-          (nextCookie ? "•••• updated" : status.cookieHint || "•••• saved"),
-      };
-      localOverrideRef.current = true;
-      editingRef.current = false;
-      setStatus(saved);
-      setEmail(saved.email);
-      setLiAt("");
-      setOkMsg(
-        nextCookie
-          ? "LinkedIn account updated. Discovery picks up the new cookie within ~2 minutes (hot-reload) — no restart required."
-          : "Email label updated.",
-      );
-      setOpen(false);
-      // Refresh RSC tree so agent.settings.linkedinAccount catches up.
-      router.refresh();
+      // Full redirect to Hosted Auth (not iframe - captcha/OAuth need top window).
+      // User authenticates from their own network; Unipile pins a proxy near them.
+      window.location.href = res.url;
     });
   };
 
   const disconnect = () => {
     setError("");
     setOkMsg("");
-    if (!confirm("Disconnect LinkedIn? Intent discovery will stop until you connect again.")) {
+    if (
+      !confirm(
+        "Disconnect LinkedIn? Automated invites and messages will stop until you connect again.",
+      )
+    ) {
       return;
     }
     startTransition(async () => {
@@ -133,18 +111,16 @@ export function LinkedInSenderSettings({
         return;
       }
       localOverrideRef.current = true;
-      editingRef.current = false;
-      setStatus({ connected: false, email: "", cookieHint: "" });
-      setEmail("");
-      setLiAt("");
+      setStatus({ connected: false, email: "", cookieHint: "", viaUnipile: false });
       setOkMsg("LinkedIn disconnected.");
       setOpen(false);
       router.refresh();
     });
   };
 
-  const displayEmail =
-    status.email || (status.connected ? "Connected (no email label)" : "Not connected");
+  const displayLabel = status.connected
+    ? status.email || "LinkedIn connected"
+    : "Not connected";
 
   return (
     <div className={cn(!compact && "space-y-0")}>
@@ -161,9 +137,14 @@ export function LinkedInSenderSettings({
           <p className="text-[13px] font-semibold text-ink">
             {compact ? "LinkedIn sender" : "LinkedIn"}
           </p>
-          <p className="truncate text-[12px] text-ink-soft">{displayEmail}</p>
-          {status.connected && status.cookieHint && (
-            <p className="mt-0.5 font-mono text-[10px] text-mist">cookie {status.cookieHint}</p>
+          <p className="truncate text-[12px] text-ink-soft">{displayLabel}</p>
+          {status.connected && (
+            <p className="mt-0.5 text-[10px] text-mist">
+              {status.viaUnipile !== false
+                ? "Connected securely · change anytime"
+                : "Legacy session · reconnect recommended"}
+              {status.cookieHint ? ` · ${status.cookieHint}` : ""}
+            </p>
           )}
         </div>
         <span
@@ -177,16 +158,7 @@ export function LinkedInSenderSettings({
         <button
           type="button"
           onClick={() => {
-            setOpen((v) => {
-              const next = !v;
-              editingRef.current = next;
-              if (next) {
-                // Prefill form with current label when opening.
-                setEmail(status.email || "");
-                setLiAt("");
-              }
-              return next;
-            });
+            setOpen((v) => !v);
             setError("");
             setOkMsg("");
           }}
@@ -200,7 +172,6 @@ export function LinkedInSenderSettings({
       {open && (
         <div
           className="space-y-3 border-t border-ink/6 bg-paper/40 px-5 py-4"
-          // Isolate from parent <form> (Agent Settings) so Enter does not submit agent prefs.
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -209,43 +180,18 @@ export function LinkedInSenderSettings({
           }}
         >
           <p className="text-[12px] leading-relaxed text-ink-soft">
-            Preferred model: keep <code className="text-ink">li_at</code> on{" "}
-            <strong className="font-medium text-ink">your machine</strong> and run{" "}
-            <code className="text-ink">go run ./cmd/localagent</code> — our server never needs your
-            cookie (see <code className="text-ink">docs/local-agent-arc.md</code>). Email below is
-            only a label. Optional paste here is legacy; avoid if you use the local agent.
+            Connect <strong className="font-medium text-ink">your LinkedIn</strong> so the agent
+            can send invites and messages as you. You only log into LinkedIn - no third-party
+            dashboards, no API keys, no cookies to copy.
           </p>
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-mist">
-              LinkedIn email
-            </label>
-            <input
-              type="email"
-              name="linkedin-sender-email"
-              autoComplete="off"
-              data-1p-ignore
-              data-lpignore="true"
-              placeholder="you@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-xl border border-ink/10 bg-white px-3 py-2 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-mist">
-              li_at cookie {status.connected ? "(optional if only changing email)" : "(required)"}
-            </label>
-            <input
-              type="password"
-              name="linkedin-sender-li-at"
-              autoComplete="new-password"
-              data-1p-ignore
-              data-lpignore="true"
-              placeholder={status.connected ? "Leave blank to keep current cookie" : "AQED…"}
-              value={liAt}
-              onChange={(e) => setLiAt(e.target.value)}
-              className="w-full rounded-xl border border-ink/10 bg-white px-3 py-2 font-mono text-[12px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
-            />
+          <div className="flex items-start gap-2 rounded-xl border border-leaf-200/80 bg-leaf-50/60 px-3 py-2.5">
+            <Shield className="mt-0.5 size-3.5 shrink-0 text-leaf-700" />
+            <p className="text-[11px] leading-relaxed text-leaf-900">
+              Safe caps: ≤{MAX_DAILY_INVITES} invites/day, ≤{MAX_DAILY_MESSAGES} messages/day, ≤
+              {MAX_WEEKLY_INVITES}/week · human-like delays · work hours in{" "}
+              <strong className="font-semibold">your</strong> timezone · send path uses a proxy
+              near you (not one shared office IP). Automation can still risk restrictions.
+            </p>
           </div>
           {error && (
             <p className="text-[12px] font-medium text-amber-800" role="alert">
@@ -262,10 +208,14 @@ export function LinkedInSenderSettings({
             <button
               type="button"
               disabled={pending}
-              onClick={save}
-              className="inline-flex min-h-9 items-center rounded-full bg-leaf-600 px-4 text-[12px] font-semibold text-white outline-none hover:bg-leaf-700 focus-visible:ring-2 focus-visible:ring-leaf-500 disabled:opacity-50"
+              onClick={connect}
+              className="inline-flex min-h-9 items-center rounded-full bg-[#0A66C2] px-4 text-[12px] font-semibold text-white outline-none hover:bg-[#004182] focus-visible:ring-2 focus-visible:ring-leaf-500 disabled:opacity-50"
             >
-              {pending ? "Saving…" : status.connected ? "Save changes" : "Connect LinkedIn"}
+              {pending
+                ? "Opening LinkedIn…"
+                : status.connected
+                  ? "Change LinkedIn account"
+                  : "Connect LinkedIn"}
             </button>
             {status.connected && (
               <button

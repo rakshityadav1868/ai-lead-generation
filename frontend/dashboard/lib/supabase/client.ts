@@ -1,4 +1,4 @@
-// Browser Supabase client — for use inside Client Components only.
+// Browser Supabase client - for use inside Client Components only.
 // Auth mutations (sign in / sign out) go through server actions in
 // lib/auth/actions.ts; this client exists for client-side session reads.
 

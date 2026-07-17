@@ -36,7 +36,7 @@ export function IntentSignalFeed({
         const next = await getAgentIntentSignals(agentId);
         setSignals(next);
       } catch {
-        // Table may not exist until migrations run — keep empty feed.
+        // Table may not exist until migrations run - keep empty feed.
       } finally {
         setScanned(true);
       }
@@ -64,8 +64,8 @@ export function IntentSignalFeed({
           <div>
             <p className="text-[14px] font-medium text-ink">Agent is scanning LinkedIn…</p>
             <p className="mt-1 text-[13px] text-ink-soft">
-              ICP-matched leads from competitor engagement, hiring, job changes,
-              and pain posts will show here as the Watcher finds them.
+              ICP-matched leads from job changes and Matches your ICP will show
+              here as discovery finds them.
             </p>
           </div>
         </div>

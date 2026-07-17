@@ -80,7 +80,7 @@ func TestParseCompanyUsesStructuredDOMAsPrimary(t *testing.T) {
 }
 
 func TestFromStructuredTopCardFillsGaps(t *testing.T) {
-	// No About-grid fields; only the top card line — industry, location, and
+	// No About-grid fields; only the top card line - industry, location, and
 	// followers must be mined from it.
 	j := `{"name":"Beta Co","top_card_info":["IT Services · Pune, Maharashtra · 3,200 followers"],"employees":""}`
 	e, ok := fromStructured(j, "https://www.linkedin.com/company/beta")

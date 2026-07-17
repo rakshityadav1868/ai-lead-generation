@@ -115,11 +115,11 @@ export interface Contact {
   /** Short source channel label (e.g. "Competitor post engagement"). */
   source: string;
   /**
-   * Clickable LinkedIn proof link — post they commented on, or their profile
+   * Clickable LinkedIn proof link - post they commented on, or their profile
    * when found via people/title search. Never a bare keyword.
    */
   proofUrl: string;
-  /** "post" | "profile" | "link" — drives the Proof button label. */
+  /** "post" | "profile" | "link" - drives the Proof button label. */
   proofKind: string;
 }
 

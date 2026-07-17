@@ -6,7 +6,7 @@ import { Card, PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Analytics — Scout" };
+export const metadata = { title: "Analytics - Scout" };
 
 function BarList({
   title,

@@ -1,6 +1,6 @@
 "use client";
 
-// Step 1 — Business Understanding. The user gives a URL; the Go backend crawls
+// Step 1 - Business Understanding. The user gives a URL; the Go backend crawls
 // and analyzes it; the resulting profile is loaded from the database and every
 // field is editable before continuing.
 
@@ -22,7 +22,6 @@ import {
   StepCard,
   StepHeading,
   TagEditor,
-  TextArea,
   TextField,
 } from "./primitives";
 
@@ -109,14 +108,14 @@ export function BusinessStep({
   return (
     <div className="space-y-8">
       <StepHeading
-        eyebrow="Step 1 of 6"
+        eyebrow="Step 1 of 4"
         title={
           <>
             First, let&rsquo;s understand{" "}
             <em className="serif-accent">your business</em>
           </>
         }
-        lede="Your agent reads your website the way a good SDR would — what you sell, who it's for, and why it wins."
+        lede="Your agent reads your website the way a good SDR would - what you sell, who it's for, and why it wins."
       />
 
       {phase === "url" ? (
@@ -192,46 +191,9 @@ export function BusinessStep({
                 onChange={(e) => set("tagline", e.target.value)}
               />
             </div>
-            <div>
-              <FieldLabel htmlFor="bp-desc">Description</FieldLabel>
-              <TextArea
-                id="bp-desc"
-                rows={4}
-                value={profile.description}
-                onChange={(e) => set("description", e.target.value)}
-              />
-            </div>
           </StepCard>
 
           <StepCard className="space-y-5">
-            <TagEditor
-              label="Features"
-              values={profile.features}
-              onChange={(v) => set("features", v)}
-            />
-            <TagEditor
-              label="Pain points you solve"
-              values={profile.pain_points}
-              onChange={(v) => set("pain_points", v)}
-            />
-            <TagEditor
-              label="Competitors"
-              values={profile.competitors}
-              onChange={(v) => set("competitors", v)}
-            />
-          </StepCard>
-
-          <StepCard className="space-y-5">
-            <TagEditor
-              label="Target industries"
-              values={profile.target_industries}
-              onChange={(v) => set("target_industries", v)}
-            />
-            <TagEditor
-              label="Target company sizes"
-              values={profile.target_company_sizes}
-              onChange={(v) => set("target_company_sizes", v)}
-            />
             <TagEditor
               label="Keywords"
               values={profile.keywords}
@@ -258,7 +220,7 @@ export function BusinessStep({
             >
               Re-analyze a different site
             </button>
-            <NextButton label="Looks right — continue" pending={pending} onClick={next} />
+            <NextButton label="Looks right - continue" pending={pending} onClick={next} />
           </div>
         </div>
       ) : null}

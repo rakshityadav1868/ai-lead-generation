@@ -142,7 +142,7 @@ func NewChromedpBrowser(headless bool, profilePath string) (*ChromedpBrowser, er
 			return nil, err
 		}
 
-		// Pass as separate Chrome flags — never combined into one path.
+		// Pass as separate Chrome flags - never combined into one path.
 		opts = append(opts, chromedp.UserDataDir(resolvedUserDataDir))
 		opts = append(opts, chromedp.Flag("profile-directory", resolvedProfileDir))
 	}

@@ -1,10 +1,10 @@
 // Package apollo adapts Apollo.io's People Search API to the provider interface.
-// Apollo is a large pre-built B2B database — one query with ICP filters returns
+// Apollo is a large pre-built B2B database - one query with ICP filters returns
 // people + their organizations with emails, no scraping and no LinkedIn account.
 // It is the fast "breadth" source; pair it with HarvestAPI for live freshness.
 //
 // Auth is a single API key (APOLLO_API_KEY). Note Apollo's terms restrict
-// redistributing its data — fine for validating the MVP, but for a production
+// redistributing its data - fine for validating the MVP, but for a production
 // SaaS that shows data to customers, swap this adapter for a redistribution-
 // licensed provider (PDL/Coresignal) behind the same interface.
 package apollo

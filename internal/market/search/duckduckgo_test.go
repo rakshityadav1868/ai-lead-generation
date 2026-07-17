@@ -42,7 +42,7 @@ func TestSearch_EmptyQuery(t *testing.T) {
 	}
 }
 
-// TestSearch_Integration performs a real network call — only run with -run Integration.
+// TestSearch_Integration performs a real network call - only run with -run Integration.
 func TestSearch_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")

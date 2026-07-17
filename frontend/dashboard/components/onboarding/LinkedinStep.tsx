@@ -1,6 +1,6 @@
 "use client";
 
-// Step 5 — connect exactly one LinkedIn account (user session cookie).
+// Step 5 - connect exactly one LinkedIn account (user session cookie).
 // Owner backup accounts live in server .env only and never appear here.
 // Advances to launch; does NOT start a discovery preview job.
 
@@ -69,7 +69,7 @@ export function LinkedinStep({ initialConnected }: { initialConnected?: boolean 
               <TextField
                 type="password"
                 autoComplete="off"
-                placeholder={initialConnected ? "•••• already saved — paste to replace" : "AQED…"}
+                placeholder={initialConnected ? "•••• already saved - paste to replace" : "AQED…"}
                 value={liAt}
                 onChange={(e) => setLiAt(e.target.value)}
               />
@@ -93,7 +93,7 @@ export function LinkedinStep({ initialConnected }: { initialConnected?: boolean 
           <div>
             <p className="text-[14px] font-semibold text-ink">Safety-first pacing</p>
             <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">
-              Each account is hard-capped (~80–100 reads/day, 8–15s gaps, burst
+              Each account is hard-capped (~80-100 reads/day, 8-15s gaps, burst
               limits). On any 429 or login challenge that account is pulled from
               rotation for the day.
             </p>
@@ -106,7 +106,7 @@ export function LinkedinStep({ initialConnected }: { initialConnected?: boolean 
       <div className="flex items-center justify-between pt-2">
         <button
           type="button"
-          onClick={() => router.push("/onboarding/plan")}
+          onClick={() => router.push("/onboarding/icp")}
           className="text-[13px] font-medium text-mist outline-none hover:text-ink"
         >
           Back

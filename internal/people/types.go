@@ -1,7 +1,7 @@
 // Package people implements the People Discovery + People Enrichment stage
 // (pipeline Phases 3 & 4). For every qualified company it discovers the
-// decision makers from multiple sources — LinkedIn, the company Team/About
-// pages, and the company website — deduplicates them, and enriches each person
+// decision makers from multiple sources - LinkedIn, the company Team/About
+// pages, and the company website - deduplicates them, and enriches each person
 // with publicly scraped detail.
 //
 // This stage is STRICTLY DETERMINISTIC: it makes ZERO LLM calls. Every field is
@@ -11,7 +11,7 @@
 //
 // The non-LinkedIn sources are HTTP-only (they reuse internal/research/gather's
 // Fetcher), so a LinkedIn browser cooldown in the Discovery producer can never
-// block people enrichment — honouring the pipeline rule that the cooldown must
+// block people enrichment - honouring the pipeline rule that the cooldown must
 // never stall downstream stages.
 package people
 
@@ -30,7 +30,7 @@ const ParserVersion = "people-parser-v1"
 // Person is one discovered decision maker (Phase 3 output). Identity fields are
 // filled at discovery time; Enrichment is attached in Phase 4.
 //
-// Invariant: a Person is never emitted without at least one Evidence entry — its
+// Invariant: a Person is never emitted without at least one Evidence entry - its
 // confidence is always explainable back to a source/URL/matched-text. The
 // aggregator enforces this in finalize().
 type Person struct {
@@ -178,7 +178,7 @@ type ConfidenceBreakdown struct {
 }
 
 // PersonEnrichment is the deterministic, scraped detail collected in Phase 4.
-// It deliberately contains NO AI-generated field — AISummary lives in the AI
+// It deliberately contains NO AI-generated field - AISummary lives in the AI
 // Qualification stage.
 type PersonEnrichment struct {
 	Headline       string `json:"headline,omitempty"`

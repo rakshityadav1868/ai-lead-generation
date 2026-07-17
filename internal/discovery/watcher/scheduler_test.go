@@ -29,7 +29,7 @@ func (c *countingRepo) ReleaseJob(ctx context.Context, jobID string) error {
 }
 
 // TestNoClaimReleaseSpinDuringGap is the regression guard for the production spam:
-// "release job — no ready account" every ~1s. After one successful poll, the account
+// "release job - no ready account" every ~1s. After one successful poll, the account
 // enters its inter-call gap; further RunOnce calls must sleep WITHOUT ClaimJobs or
 // ReleaseJob.
 func TestNoClaimReleaseSpinDuringGap(t *testing.T) {
@@ -90,13 +90,13 @@ func TestNoClaimReleaseSpinDuringGap(t *testing.T) {
 	// Drain any remaining gap from the first RecordSuccess by waiting past it,
 	// but nextAllowed is still far (30s+gap from RecordSuccess above).
 	// Actually RecordSuccess sets nextAllowed = now.Add(gap) relative to the
-	// *argument* time — so nextAllowed = now+30s+gap. Good.
+	// *argument* time - so nextAllowed = now+30s+gap. Good.
 
 	claimsBeforeGapSpam := repo.claims.Load()
 	releasesBeforeGapSpam := repo.releases.Load()
 	pollsBeforeGapSpam := polls.Load()
 
-	// Many rapid RunOnce while cooling — must not claim or release.
+	// Many rapid RunOnce while cooling - must not claim or release.
 	for i := 0; i < 8; i++ {
 		// Cap per-call with a short context so we don't wait the full 15s sleep.
 		tickCtx, tickCancel := context.WithTimeout(ctx, 80*time.Millisecond)

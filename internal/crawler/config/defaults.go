@@ -59,7 +59,7 @@ var DefaultBlockedExtensions = []string{
 	".js", ".css", ".map",
 	// Fonts
 	".woff", ".woff2", ".ttf", ".eot", ".otf",
-	// Documents (deferred for MVP — Playwright + PDF parsing is a future milestone)
+	// Documents (deferred for MVP - Playwright + PDF parsing is a future milestone)
 	".pdf",
 	// Data files unlikely to contain page content
 	".json", ".xml", ".csv",
@@ -79,5 +79,5 @@ var DefaultBlockedQueryParams = []string{
 	// Session and variant tracking (not useful for content dedup)
 	"sessionid", "sid", "ab_test", "variant",
 	// Common pagination that can create near-infinite loops
-	// Note: "page" is NOT blocked globally — it may be needed for /blog?page=2
+	// Note: "page" is NOT blocked globally - it may be needed for /blog?page=2
 }

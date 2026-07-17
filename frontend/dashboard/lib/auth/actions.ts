@@ -87,7 +87,7 @@ export async function signUpWithPassword(
 
   // When email confirmation is enabled there is no session yet.
   if (!data.session) {
-    return { message: "Check your inbox — we sent you a confirmation link." };
+    return { message: "Check your inbox - we sent you a confirmation link." };
   }
   redirect("/onboarding");
 }
@@ -108,7 +108,7 @@ export async function requestPasswordReset(
   });
   if (error) return { error: error.message };
 
-  return { message: "Check your inbox — we sent you a reset link." };
+  return { message: "Check your inbox - we sent you a reset link." };
 }
 
 export async function updatePassword(
@@ -142,7 +142,7 @@ export async function signOut(): Promise<void> {
         body: JSON.stringify({ user_id: user.id }),
         // Best-effort: don't block sign-out if the backend is unreachable.
         signal: AbortSignal.timeout(3000),
-      }).catch(() => {/* ignore — backend may be down */});
+      }).catch(() => {/* ignore - backend may be down */});
     }
   } catch {
     // Never block sign-out due to cancellation errors.

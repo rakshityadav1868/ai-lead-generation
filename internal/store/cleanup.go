@@ -86,7 +86,7 @@ func (s *Store) WipeAllPipelineData(ctx context.Context) (CleanupResult, error) 
 	for _, st := range steps {
 		tag, err := s.pool.Exec(ctx, st.sql)
 		if err != nil {
-			// Table may not exist in older schemas — skip soft.
+			// Table may not exist in older schemas - skip soft.
 			continue
 		}
 		*st.dest += tag.RowsAffected()

@@ -9,7 +9,7 @@ import (
 )
 
 // BusinessProfile is the single, structured output of the Business Understanding
-// engine. It describes a company factually — derived from its website — and is
+// engine. It describes a company factually - derived from its website - and is
 // the ONLY type callers receive. It never exposes graph nodes, relationships,
 // the KnowledgeGraph, extraction traces, or internal pipeline metadata.
 type BusinessProfile struct {
@@ -115,7 +115,7 @@ func buildProfile(resolvedEntities []extractor.Entity, minConfidence int, websit
 
 	keep := func(e extractor.Entity) bool { return e.Confidence >= minConfidence }
 
-	// Identity — anchor node, always included if present.
+	// Identity - anchor node, always included if present.
 	var companyEntity *extractor.Entity
 	for _, e := range resolvedEntities {
 		if e.Type == graph.NodeTypeCompany {
@@ -156,7 +156,7 @@ func buildProfile(resolvedEntities []extractor.Entity, minConfidence int, websit
 		})
 	}
 
-	// Business model — first qualifying node.
+	// Business model - first qualifying node.
 	for _, e := range resolvedEntities {
 		if e.Type == graph.NodeTypeBusinessModel && keep(e) {
 			p.BusinessModel = &BusinessModel{
@@ -251,7 +251,7 @@ func buildProfile(resolvedEntities []extractor.Entity, minConfidence int, websit
 	}
 	p.UseCases = useCases.sorted()
 
-	// Keywords — a compact, deduplicated set of salient terms describing the
+	// Keywords - a compact, deduplicated set of salient terms describing the
 	// business, derived from the factual entities already extracted.
 	p.Keywords = deriveKeywords(p)
 

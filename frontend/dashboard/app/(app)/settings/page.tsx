@@ -14,7 +14,7 @@ import { signOut } from "@/lib/auth/actions";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Settings — Scout" };
+export const metadata = { title: "Settings - Scout" };
 
 export default async function SettingsPage() {
   const user = await getSessionUser();
@@ -27,7 +27,7 @@ export default async function SettingsPage() {
     <div className="space-y-8">
       <PageHeader
         title="Settings"
-        subtitle="Company defaults for AI messages — separate from each agent’s senders and outreach settings."
+        subtitle="Company defaults for AI messages - separate from each agent’s senders and outreach settings."
       />
 
       <div className="mx-auto max-w-2xl space-y-10">
@@ -74,14 +74,14 @@ export default async function SettingsPage() {
         {/* Company Information + Preferences (workspace defaults) */}
         <WorkspaceCompanySettings initial={settings.company} />
 
-        {/* Connected accounts — identity for the workspace */}
+        {/* Account email only - LinkedIn connect lives on Agent → Settings */}
         <section aria-labelledby="connections">
           <h2 id="connections" className="mb-3 text-[15px] font-semibold text-ink">
             Connected accounts
           </h2>
           <p className="mb-3 text-[12px] text-mist">
-            Workspace LinkedIn session powers discovery and outreach. Change email +
-            cookie anytime — discovery hot-reloads the cookie within ~2 minutes.
+            LinkedIn is connected on each <strong className="font-medium text-ink">Agent → Settings</strong>{" "}
+            (not during onboarding). You only log into LinkedIn - no third-party signup.
           </p>
           <Card className="divide-y divide-ink/6">
             <div className="flex items-center gap-3 px-5 py-4">
@@ -92,10 +92,11 @@ export default async function SettingsPage() {
                 <Mail className="size-4" />
               </span>
               <div className="flex-1">
-                <p className="text-[13px] font-medium text-ink">Email — {user.email}</p>
+                <p className="text-[13px] font-medium text-ink">Email - {user.email}</p>
                 <p className="text-[12px] text-leaf-700">Connected · account email</p>
               </div>
             </div>
+            {/* Optional: change LinkedIn from workspace settings too */}
             <LinkedInSenderSettings initial={linkedInSender} />
           </Card>
         </section>
@@ -104,6 +105,10 @@ export default async function SettingsPage() {
           <h2 id="linkedin-outreach" className="mb-3 text-[15px] font-semibold text-ink">
             LinkedIn outreach limits
           </h2>
+          <p className="mb-3 text-[12px] text-mist">
+            Hard safety caps: 10 invites per day window, 11 max in 24h, 11 first messages per day.
+            Weekly ceiling below is an extra guardrail.
+          </p>
           <Card className="divide-y divide-ink/6">
             <LinkedInInviteLimit
               initialLimit={inviteSettings.limit}

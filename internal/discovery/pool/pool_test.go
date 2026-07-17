@@ -94,7 +94,7 @@ func TestNormalizeFixesInvertedBounds(t *testing.T) {
 }
 
 func TestNormalizeDoesNotRaiseHardCeiling(t *testing.T) {
-	// The hard ceiling must be preserved even below MaxTabs — it is the cap.
+	// The hard ceiling must be preserved even below MaxTabs - it is the cap.
 	l := Limits{MinTabs: 4, MaxTabs: 80, MaxConcurrentRequests: 10}.Normalize()
 	if l.MaxConcurrentRequests != 10 {
 		t.Errorf("hard ceiling must not be raised, got %d", l.MaxConcurrentRequests)

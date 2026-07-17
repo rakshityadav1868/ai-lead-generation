@@ -78,7 +78,7 @@ LinkedIn Conversation
 
 ---
 
-# Phase 1 — Authentication
+# Phase 1 - Authentication
 
 User creates an account.
 
@@ -92,7 +92,7 @@ Workspace Created
 
 ---
 
-# Phase 2 — Website Analysis
+# Phase 2 - Website Analysis
 
 The user enters their company website.
 
@@ -102,7 +102,7 @@ https://kairo.ai
 
 Backend immediately starts website analysis.
 
-The user waits approximately 10–20 seconds.
+The user waits approximately 10-20 seconds.
 
 The AI extracts:
 
@@ -126,7 +126,7 @@ Future runs reuse this profile until the user refreshes it.
 
 ---
 
-# Phase 3 — AI Onboarding
+# Phase 3 - AI Onboarding
 
 The AI already understands the business.
 
@@ -159,10 +159,10 @@ Examples
 
 Examples
 
-- 1–10
-- 11–50
-- 51–200
-- 201–500
+- 1-10
+- 11-50
+- 51-200
+- 201-500
 - Enterprise
 
 ---
@@ -221,7 +221,7 @@ Campaign Configuration
 
 ---
 
-# Phase 4 — Connect LinkedIn
+# Phase 4 - Connect LinkedIn
 
 The user connects LinkedIn.
 
@@ -239,7 +239,7 @@ LinkedIn Connected
 
 ---
 
-# Phase 5 — AI Planning (Background)
+# Phase 5 - AI Planning (Background)
 
 Starts immediately after onboarding.
 
@@ -272,7 +272,7 @@ This object becomes the strategy used by Discovery.
 
 ---
 
-# Phase 6 — Create Agent
+# Phase 6 - Create Agent
 
 The user reviews the setup.
 
@@ -294,7 +294,7 @@ No waiting screen.
 
 ---
 
-# Phase 7 — Initial Discovery
+# Phase 7 - Initial Discovery
 
 Runs automatically.
 
@@ -317,7 +317,7 @@ Candidate Companies
 
 ---
 
-# Phase 8 — Enrichment
+# Phase 8 - Enrichment
 
 Every discovered company is enriched.
 
@@ -343,7 +343,7 @@ Enriched Company
 
 ---
 
-# Phase 9 — Qualification
+# Phase 9 - Qualification
 
 The enriched company is compared against the ICP.
 
@@ -373,7 +373,7 @@ Qualified Lead
 
 ---
 
-# Phase 10 — Dashboard
+# Phase 10 - Dashboard
 
 The user is redirected here immediately after Agent creation.
 
@@ -393,7 +393,7 @@ Everything updates automatically.
 
 ---
 
-# Phase 11 — Reviewing Leads
+# Phase 11 - Reviewing Leads
 
 The user opens a lead.
 
@@ -413,7 +413,7 @@ No message is generated yet.
 
 ---
 
-# Phase 12 — Generate LinkedIn Message
+# Phase 12 - Generate LinkedIn Message
 
 Only after the user selects a decision maker.
 
@@ -431,7 +431,7 @@ Nothing is pre-generated.
 
 ---
 
-# Phase 13 — LinkedIn Conversation
+# Phase 13 - LinkedIn Conversation
 
 After the user approves outreach.
 
@@ -449,7 +449,7 @@ Conversation Status
 
 ---
 
-# Phase 14 — Continuous Discovery
+# Phase 14 - Continuous Discovery
 
 After the first run completes.
 
@@ -549,6 +549,6 @@ A successful user journey means:
 - Website analyzed in under 20 seconds
 - Onboarding completed in under 5 minutes
 - AI Planning completed before Agent creation
-- First qualified leads appear within 2–3 minutes
+- First qualified leads appear within 2-3 minutes
 - Agent continues discovering new opportunities automatically
 - LinkedIn outreach is generated only when requested by the user

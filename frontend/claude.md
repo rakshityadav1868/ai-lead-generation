@@ -1,4 +1,4 @@
-# CLAUDE.md — Website Design Standards
+# CLAUDE.md - Website Design Standards
 
 This file governs how you build websites in this project. The goal is a site that looks
 **deliberately designed by a human studio**, not generated. Every rule below exists to keep
@@ -21,16 +21,16 @@ These are the fingerprints of a vibe-coded site. Do not use them.
 
 - **No purple/violet/indigo as the primary brand color.** This is the single biggest tell.
   Avoid `#7c3aed`, `#8b5cf6`, `#a855f7`, `#6366f1` and their neighbors as the dominant hue.
-- **No purple-to-blue or purple-to-pink gradients** anywhere — backgrounds, buttons, or text.
+- **No purple-to-blue or purple-to-pink gradients** anywhere - backgrounds, buttons, or text.
 - **No gradient-filled headline words** (e.g. one word in the headline tinted with a
   color gradient while the rest is dark). This is everywhere in generated sites.
-- **No meaningless stat blocks** — the "25% · 95% · 2025" row of giant numbers with vague
+- **No meaningless stat blocks** - the "25% · 95% · 2025" row of giant numbers with vague
   labels. Only show a number if it is real and sourced.
 - **No emoji inside headings or section titles** (🚀 ✨ 🔒 etc.). Use real iconography instead,
   and use it sparingly.
 - **No "Why Choose [Brand]?" sections.** Same for "Transform your X into Y," "Start it. Build
   it. Launch it." and other interchangeable SaaS slogans.
-- **No glassmorphism by default** — frosted translucent cards with heavy blur and soft glow.
+- **No glassmorphism by default** - frosted translucent cards with heavy blur and soft glow.
 - **No pill-badge clutter** ("99.9% Uptime", "GDPR Compliant", "24/7 Support 🔒") stacked under
   the hero.
 - **No default centered-everything layout** with a single column of centered text from top to
@@ -39,7 +39,7 @@ These are the fingerprints of a vibe-coded site. Do not use them.
 - **No rainbow of soft drop shadows** on every card. Shadow is an accent, not a texture.
 
 If a design brief or reference *explicitly* asks for one of these (e.g. the client genuinely
-wants purple), the brief wins — but confirm it's intentional, and execute it with care so it
+wants purple), the brief wins - but confirm it's intentional, and execute it with care so it
 still looks designed rather than defaulted.
 
 ---
@@ -75,7 +75,7 @@ Type carries the personality. Never leave it as a default.
   - Warm / human: *Bricolage Grotesque* + *Source Serif* body
   - Sharp / premium: *Geist* or *Satoshi* + *Newsreader* for long copy
 - **Set a real type scale.** Define explicit sizes, weights, line-heights, and letter-spacing.
-  Headlines get tighter leading and tracking; body copy gets generous line-height (~1.5–1.7).
+  Headlines get tighter leading and tracking; body copy gets generous line-height (~1.5-1.7).
 - **Load fonts properly** (self-host or use a reliable CDN), set `font-display: swap`, and
   always declare fallbacks.
 
@@ -83,11 +83,11 @@ Type carries the personality. Never leave it as a default.
 
 ## 4. Color
 
-- **Choose a palette of 4–6 named hex values** derived from the subject or reference — not a
+- **Choose a palette of 4-6 named hex values** derived from the subject or reference - not a
   framework default.
 - Anchor on a confident neutral base, add **one** disciplined accent, and use it sparingly.
 - Ensure text/background contrast meets **WCAG AA** (4.5:1 for body, 3:1 for large text).
-- If you want energy, get it from composition, type, and a single bold accent — not from a
+- If you want energy, get it from composition, type, and a single bold accent - not from a
   gradient.
 
 ---
@@ -96,7 +96,7 @@ Type carries the personality. Never leave it as a default.
 
 - The hero is a thesis: open with the most characteristic thing about the subject, not a
   centered slogan + two buttons + stat row.
-- Use real composition — asymmetry, an editorial grid, intentional whitespace. Vary section
+- Use real composition - asymmetry, an editorial grid, intentional whitespace. Vary section
   rhythm; don't stack identical centered blocks.
 - Structural devices (numbers, eyebrows, dividers, labels) must encode something true.
   Don't add `01 / 02 / 03` unless the content is genuinely a sequence.
@@ -119,7 +119,7 @@ Type carries the personality. Never leave it as a default.
 Non-negotiable. The site must look intentional at every width.
 
 - **Build mobile-first**, then scale up. Test at minimum **375px, 768px, 1024px, 1440px**.
-- Type, spacing, and layout all adapt — don't just let a desktop layout shrink.
+- Type, spacing, and layout all adapt - don't just let a desktop layout shrink.
 - Tap targets ≥ 44×44px; no horizontal scroll; no overlapping or clipped elements on small
   screens.
 - Images and media are responsive (`max-width: 100%`, correct aspect ratios, sensible
@@ -133,7 +133,7 @@ Non-negotiable. The site must look intentional at every width.
 - Visible keyboard focus states on all interactive elements.
 - Semantic HTML, alt text on meaningful images, labelled form controls.
 - `prefers-reduced-motion` respected.
-- Watch CSS specificity — don't let `.section` and element selectors cancel each other's
+- Watch CSS specificity - don't let `.section` and element selectors cancel each other's
   padding/margins. Verify spacing actually applies.
 
 ---
@@ -146,7 +146,7 @@ the code runs.
 1. **Screenshot / preview** the page at desktop and mobile widths if the environment allows.
    A picture is worth 1000 tokens.
 2. **Run the vibe-code checklist** below. If any box is checked, fix it.
-3. **Read your own copy** — does it sound like an interchangeable SaaS template? Rewrite it
+3. **Read your own copy** - does it sound like an interchangeable SaaS template? Rewrite it
    to be specific and plain.
 4. **Click through** key interactions (nav, mobile menu, buttons, forms) and confirm they work.
 5. Apply Chanel's rule: look at the finished page and remove one thing that isn't earning its

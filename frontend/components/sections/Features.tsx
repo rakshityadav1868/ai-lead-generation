@@ -30,19 +30,19 @@
 //   {
 //     icon: Zap,
 //     title: "Real-time buying signals",
-//     body: "Funding rounds, hiring sprees, tech adoption, product launches — catch companies in the window when they're actually ready to buy.",
+//     body: "Funding rounds, hiring sprees, tech adoption, product launches - catch companies in the window when they're actually ready to buy.",
 //     tone: "amber",
 //   },
 //   {
 //     icon: MessageSquareText,
 //     title: "Outreach with context",
-//     body: "Drafts built from each lead's business, stack, signals, and role — messages that read like an SDR spent an hour on research.",
+//     body: "Drafts built from each lead's business, stack, signals, and role - messages that read like an SDR spent an hour on research.",
 //     tone: "violet",
 //   },
 //   {
 //     icon: RefreshCcw,
 //     title: "A pipeline that never goes stale",
-//     body: "Static lists decay from day one. Scout's continuous agents keep discovering, re-checking, and re-qualifying so your pipeline reflects the market as it is today — not last quarter.",
+//     body: "Static lists decay from day one. Scout's continuous agents keep discovering, re-checking, and re-qualifying so your pipeline reflects the market as it is today - not last quarter.",
 //     tone: "leaf",
 //   },
 //   {

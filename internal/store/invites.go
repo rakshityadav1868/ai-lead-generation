@@ -16,7 +16,7 @@ type InviteContact struct {
 
 // ContactsForInvite returns the qualified contacts shown in the dashboard's
 // Contacts view that have a personal LinkedIn profile and have not yet been
-// invited (any prior linkedin_invites row — sent, failed, skipped or queued —
+// invited (any prior linkedin_invites row - sent, failed, skipped or queued -
 // excludes them, so a person is never invited twice). Ordered best-first so a
 // limited weekly budget is spent on the strongest leads.
 func (s *Store) ContactsForInvite(ctx context.Context, campaignID string) ([]InviteContact, error) {
@@ -53,7 +53,7 @@ func (s *Store) ContactsForInvite(ctx context.Context, campaignID string) ([]Inv
 }
 
 // WeeklyInviteCount reports how many invitations were actually sent for the
-// campaign within the trailing 7-day rolling window — the number enforced
+// campaign within the trailing 7-day rolling window - the number enforced
 // against the weekly cap.
 func (s *Store) WeeklyInviteCount(ctx context.Context, campaignID string) (int, error) {
 	var n int
@@ -83,7 +83,7 @@ func (s *Store) GetInviteLimit(ctx context.Context, campaignID string) (int, err
 	if limit <= 0 {
 		limit = 150
 	}
-	// Hard ceiling: never allow >150 even if a row was corrupted (DB CHECK is 1–150).
+	// Hard ceiling: never allow >150 even if a row was corrupted (DB CHECK is 1-150).
 	if limit > 150 {
 		limit = 150
 	}

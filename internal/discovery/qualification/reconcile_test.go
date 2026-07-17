@@ -9,7 +9,7 @@ import (
 )
 
 // A REJECT with no disqualifying signals but a website present must be
-// downgraded to NEEDS_ENRICHMENT — never rejected solely for thin metadata.
+// downgraded to NEEDS_ENRICHMENT - never rejected solely for thin metadata.
 func TestReconcileDowngradesDataPoorReject(t *testing.T) {
 	mock := llm.NewMockProvider()
 	mock.Responses["You are the Lead Qualification Engine for an AI lead generation platform"] = `{
@@ -73,7 +73,7 @@ func TestReconcileKeepsDisqualifiedReject(t *testing.T) {
 }
 
 // A REJECT with no website has no enrichment handle, so it cannot be
-// downgraded — it stays REJECT.
+// downgraded - it stays REJECT.
 func TestReconcileNoWebsiteStaysReject(t *testing.T) {
 	mock := llm.NewMockProvider()
 	mock.Responses["You are the Lead Qualification Engine for an AI lead generation platform"] = `{

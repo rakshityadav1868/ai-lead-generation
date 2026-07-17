@@ -15,6 +15,12 @@ func (c *CampaignConfig) Normalize() {
 	c.IdealCustomer.Industries = normalizeSlice(c.IdealCustomer.Industries, normalizeIndustry)
 	c.IdealCustomer.Countries = normalizeSlice(c.IdealCustomer.Countries, normalizeCountry)
 	c.IdealCustomer.CompanySizes = deduplicateCompanySizes(c.IdealCustomer.CompanySizes)
+	if c.IdealCustomer.EmployeeMin < 0 {
+		c.IdealCustomer.EmployeeMin = 0
+	}
+	if c.IdealCustomer.EmployeeMax < 0 {
+		c.IdealCustomer.EmployeeMax = 0
+	}
 
 	// 2. Normalize SearchFilters
 	c.SearchFilters.RevenueRange = strings.TrimSpace(c.SearchFilters.RevenueRange)
@@ -24,8 +30,11 @@ func (c *CampaignConfig) Normalize() {
 	// 3. Normalize DecisionMakerRoles
 	c.DecisionMakerRoles = normalizeSlice(c.DecisionMakerRoles, normalizeRole)
 
-	// 4. Normalize BuyingSignals
+	// 4. Normalize BuyingSignals - ensure priority signals present when empty
 	c.BuyingSignals = deduplicateBuyingSignals(c.BuyingSignals)
+	if len(c.BuyingSignals) == 0 {
+		c.BuyingSignals = []BuyingSignal{SignalJobChange, SignalHiring, SignalCompetitorEngagement}
+	}
 
 	// 5. Normalize Exclusions
 	c.Exclusions.Competitors = normalizeSlice(c.Exclusions.Competitors, strings.ToLower) // Domain names are lowercase
@@ -45,6 +54,17 @@ func (c *CampaignConfig) Normalize() {
 
 	// 8. Metadata
 	c.Metadata.Name = strings.TrimSpace(c.Metadata.Name)
+
+	// 9. Job-change window default (aligned with VOYAGER_JOB_CHANGE_MAX_DAYS)
+	if c.JobChangeMaxDays <= 0 {
+		c.JobChangeMaxDays = DefaultJobChangeMaxDays
+	}
+	if c.JobChangeMaxDays > 365 {
+		c.JobChangeMaxDays = 365
+	}
+
+	// 10. Competitor URLs
+	c.CompetitorURLs = normalizeSlice(c.CompetitorURLs, strings.TrimSpace)
 }
 
 func titleCase(s string) string {

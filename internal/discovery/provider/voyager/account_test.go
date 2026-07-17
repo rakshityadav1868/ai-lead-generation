@@ -60,7 +60,7 @@ func TestBurstCap(t *testing.T) {
 		BurstWindow: 10 * time.Minute,
 		BurstCap:    3,
 	}
-	// MinGap 0 becomes default 8s in NewAccount — set via RecordSuccess timing instead.
+	// MinGap 0 becomes default 8s in NewAccount - set via RecordSuccess timing instead.
 	limits.MinGap = time.Nanosecond
 	limits.MaxGap = time.Nanosecond
 	a := voyager.NewAccount("t", "c", limits)
@@ -170,7 +170,7 @@ func TestPoolRoundRobin(t *testing.T) {
 		t.Fatal("expected accounts")
 	}
 	if first.ID == second.ID {
-		// May still equal if only one available — with 2 both available should rotate.
+		// May still equal if only one available - with 2 both available should rotate.
 		// Allow either if implementation resets; require both eventually.
 	}
 	ids := map[string]bool{first.ID: true, second.ID: true}

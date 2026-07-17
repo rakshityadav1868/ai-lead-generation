@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Linkedin, Search, Plus, MoreHorizontal, ExternalLink, Radio } from "lucide-react";
+import { Linkedin, Search, Plus, MoreHorizontal, ExternalLink } from "lucide-react";
 import { contacts, type Contact, type Agent } from "@/lib/data";
 import { Avatar } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 // ── Fire score ──────────────────────────────────────────────────────────────
-// Maps confidence (0–100) to 1–3 fires.
+// Maps confidence (0-100) to 1-3 fires.
 // 1 fire  = confidence < 55   (cool lead)
-// 2 fires = confidence 55–79  (warm lead)
+// 2 fires = confidence 55-79  (warm lead)
 // 3 fires = confidence >= 80  (hot lead)
 function FireScore({ confidence }: { confidence: number }) {
   const filled = confidence >= 80 ? 3 : confidence >= 55 ? 2 : 1;
@@ -32,7 +32,7 @@ function FireScore({ confidence }: { confidence: number }) {
 
 // ── Formatted date ──────────────────────────────────────────────────────────
 function fmtDate(iso: string): string {
-  if (!iso) return "—";
+  if (!iso) return "-";
   try {
     return new Intl.DateTimeFormat("en-US", {
       month: "numeric",
@@ -107,9 +107,9 @@ export function ContactsView({
 }: {
   initialContacts?: Contact[];
   initialAgents?: Agent[];
-  /** Agent is actively listening — empty state is calm, not "stuck". */
+  /** Agent is actively listening - empty state is calm, not "stuck". */
   listening?: boolean;
-  /** Most recently arrived contact id — highlights 1-by-1 stream. */
+  /** Most recently arrived contact id - highlights 1-by-1 stream. */
   latestNewId?: string | null;
 }) {
   const [filter, setFilter] = useState<Filter>("All contacts");
@@ -154,30 +154,12 @@ export function ContactsView({
       !q ||
       c.name.toLowerCase().includes(q) ||
       c.company.toLowerCase().includes(q) ||
-      c.role.toLowerCase().includes(q) ||
-      c.email.toLowerCase().includes(q);
+      c.role.toLowerCase().includes(q);
     return statusOk && searchOk;
   });
 
   return (
     <div className="space-y-4">
-      {listening && (
-        <div
-          className="flex items-start gap-2.5 rounded-2xl border border-leaf-200/80 bg-leaf-50/80 px-3.5 py-2.5"
-          role="status"
-        >
-          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-leaf-600 shadow-sm">
-            <Radio className="size-3.5" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-ink">Active · watching for intent</p>
-            <p className="mt-0.5 text-[12px] leading-snug text-mist">
-              New matches show up here one by one — no long wait screen. Safe pacing protects your LinkedIn session.
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* ── Top bar ── */}
       <div className="flex flex-wrap items-center gap-3">
         {/* Search */}
@@ -185,7 +167,7 @@ export function ContactsView({
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-mist" />
           <input
             type="search"
-            placeholder="Search by name, email, company, job…"
+            placeholder="Search by name, company, job…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full h-9 rounded-xl border border-ink/10 bg-white pl-8 pr-3 text-[13px] text-ink placeholder:text-mist outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
@@ -205,8 +187,10 @@ export function ContactsView({
           ))}
         </select>
 
-        {/* Lead count */}
-        <span className="text-[13px] text-ink-soft">{all.length} leads</span>
+        {/* Lead count - product contacts for this agent (search/filter may hide some rows) */}
+        <span className="text-[13px] text-ink-soft">
+          {list.length === all.length ? `${all.length} leads` : `${list.length} of ${all.length} leads`}
+        </span>
 
         {/* Add lead sources */}
         <button
@@ -225,7 +209,7 @@ export function ContactsView({
             <>
               <p className="text-[13px] font-medium text-ink">Listening for the first match</p>
               <p className="max-w-sm text-[12px] leading-relaxed text-mist">
-                Your agent is active. Profiles appear here as soon as we spot intent — one at a time.
+                Your agent is active. Profiles appear here as soon as we spot intent - one at a time.
               </p>
             </>
           ) : (
@@ -234,10 +218,10 @@ export function ContactsView({
         </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-ink/8 bg-white">
-          <table className="w-full min-w-[900px] border-collapse text-[13px]">
+          <table className="w-full min-w-[720px] border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-ink/8">
-                {["CONTACT", "SIGNAL / WHY", "PROOF", "SCORE", "EMAIL", "OUTREACH STEP", "CREATED", "SOURCE", ""].map(
+                {["CONTACT", "SIGNAL / WHY", "SCORE", "OUTREACH STEP", "CREATED", "SOURCE", ""].map(
                   (h) => (
                     <th
                       key={h || "actions"}
@@ -306,7 +290,7 @@ function ContactRow({ contact: c, isNew }: { contact: Contact; isNew?: boolean }
         </div>
       </td>
 
-      {/* SIGNAL / WHY — "LinkedIn post" is a live link to the post when proofUrl exists */}
+      {/* SIGNAL / WHY - "LinkedIn post" is a live link to the post when proofUrl exists */}
       <td className="px-4 py-3 max-w-[280px]">
         <p className="text-[12px] font-medium text-ink leading-snug line-clamp-3">
           <TextWithPostLink
@@ -337,45 +321,9 @@ function ContactRow({ contact: c, isNew }: { contact: Contact; isNew?: boolean }
         ) : null}
       </td>
 
-      {/* PROOF — same post link as backup button */}
-      <td className="px-4 py-3">
-        {c.proofUrl ? (
-          <a
-            href={c.proofUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-leaf-200 bg-leaf-50 px-2.5 py-1 text-[11.5px] font-medium text-leaf-800 hover:bg-leaf-100 transition-colors"
-            title={c.proofUrl}
-          >
-            <ExternalLink className="size-3 shrink-0" />
-            {c.proofKind === "post"
-              ? "Open post"
-              : c.proofKind === "profile"
-              ? "Open profile"
-              : "Open proof"}
-          </a>
-        ) : (
-          <span className="text-mist text-[12px]">—</span>
-        )}
-      </td>
-
       {/* SCORE (fire) */}
       <td className="px-4 py-3">
         <FireScore confidence={c.confidence} />
-      </td>
-
-      {/* EMAIL */}
-      <td className="px-4 py-3">
-        {c.email ? (
-          <a
-            href={`mailto:${c.email}`}
-            className="inline-flex items-center rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11.5px] font-medium text-amber-700 hover:bg-amber-100 transition-colors"
-          >
-            {c.status === "Contacted" || c.status === "Replied" ? "Sent" : "Enrich"}
-          </a>
-        ) : (
-          <span className="text-mist text-[12px]">—</span>
-        )}
       </td>
 
       {/* OUTREACH STEP */}
@@ -387,7 +335,7 @@ function ContactRow({ contact: c, isNew }: { contact: Contact; isNew?: boolean }
             ? "Replied"
             : c.status === "Meeting Booked"
             ? "Meeting booked"
-            : "—"}
+            : "-"}
         </span>
       </td>
 

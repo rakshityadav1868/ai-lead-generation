@@ -42,7 +42,7 @@ func (s *server) runJob(userID, campaignID, kind string, stages []store.JobStage
 		}()
 
 		result, err := fn(jobCtx, jobID)
-		// Persist the outcome with a fresh context — jobCtx may have expired.
+		// Persist the outcome with a fresh context - jobCtx may have expired.
 		doneCtx, cancelDone := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancelDone()
 		if err != nil {

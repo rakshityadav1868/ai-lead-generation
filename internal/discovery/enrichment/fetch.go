@@ -16,7 +16,7 @@ import (
 
 const (
 	maxBodyBytes = 1 * 1024 * 1024 // 1 MB per page, matching market/collector
-	maxMarkdown  = 8000            // chars — keeps LLM prompts manageable
+	maxMarkdown  = 8000            // chars - keeps LLM prompts manageable
 )
 
 // FetchedPage is a downloaded, cleaned page.
@@ -97,7 +97,7 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, pageURL string) (*FetchedPage, 
 			md = converted
 		}
 	}
-	if md == "" { // cleaning failed — degrade to raw text extraction
+	if md == "" { // cleaning failed - degrade to raw text extraction
 		if docErr == nil {
 			md = strings.TrimSpace(doc.Find("body").Text())
 		}

@@ -17,7 +17,7 @@ import (
 //
 // Verified  = the channel was directly observed in a source (published on-page).
 // Inferred  = the channel was pattern-derived (e.g. an email guessed from the
-//             name + company domain) — never observed, so it scores lower.
+//             name + company domain) - never observed, so it scores lower.
 // Unavailable = a channel we looked for but could neither observe nor infer.
 
 var (
@@ -116,8 +116,8 @@ func discoverContacts(name string, page *gather.FetchedPage, companyWebsite, sou
 	return deduped
 }
 
-// personBlock returns the text window around the person's name — the line
-// containing their (first-name-anchored) mention plus the following few lines —
+// personBlock returns the text window around the person's name - the line
+// containing their (first-name-anchored) mention plus the following few lines -
 // so contacts are attributed to the right person on a multi-person team page.
 // Falls back to the whole page when the name is not located (single-profile
 // pages).
@@ -307,7 +307,7 @@ func hasType(cs []ContactMethod, t ContactType) bool {
 }
 
 // hasVerifiedContact reports whether the person has at least one directly
-// observed (non-inferred) channel — used by confidence scoring.
+// observed (non-inferred) channel - used by confidence scoring.
 func hasVerifiedContact(cs []ContactMethod) bool {
 	for _, c := range cs {
 		if c.Status == ContactVerified {

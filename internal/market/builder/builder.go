@@ -330,7 +330,7 @@ func (b *Builder) Apply(g *graph.KnowledgeGraph, inferences *research.MarketInfe
 		addRedesignedGraph(graph.NodeTypeCompetitor, graph.RelTypeCompetesWith, item)
 	}
 
-	// Tech signals — Technology nodes with TARGETS relationship
+	// Tech signals - Technology nodes with TARGETS relationship
 	for _, ts := range inferences.TechSignals {
 		if ts.Technology == "" || ts.Confidence < b.minConfidence {
 			continue

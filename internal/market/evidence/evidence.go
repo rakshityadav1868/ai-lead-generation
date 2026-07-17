@@ -1,6 +1,6 @@
 // Package evidence defines the canonical Evidence type that flows through the
 // entire Market Understanding Engine pipeline. Every research module produces
-// and consumes []evidence.Evidence — never raw HTML, never ad-hoc structs.
+// and consumes []evidence.Evidence - never raw HTML, never ad-hoc structs.
 package evidence
 
 import (
@@ -53,9 +53,9 @@ type Evidence struct {
 	SourceType SourceType
 	// RetrievedAt is the wall-clock time when this page was fetched.
 	RetrievedAt time.Time
-	// Relevance is the normalised relevance score (0.0–1.0) assigned by the processor.
+	// Relevance is the normalised relevance score (0.0-1.0) assigned by the processor.
 	Relevance float64
-	// Confidence is the overall quality score (0.0–1.0) assigned by the processor.
+	// Confidence is the overall quality score (0.0-1.0) assigned by the processor.
 	Confidence float64
 	// ClusterID is assigned by the topic clusterer. Pages in the same cluster
 	// share the same dominant keyword set.
@@ -63,7 +63,7 @@ type Evidence struct {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// Authority weights — used by the processor for scoring.
+// Authority weights - used by the processor for scoring.
 // ────────────────────────────────────────────────────────────────────────────
 
 // AuthorityScore returns a domain-based authority weight in [0.0, 1.0].

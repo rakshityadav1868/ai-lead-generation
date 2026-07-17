@@ -8,11 +8,11 @@ import "fmt"
 type ParseErrorCode string
 
 const (
-	// ErrNotCompanyLike — the URL classified as a non-company kind (person,
+	// ErrNotCompanyLike - the URL classified as a non-company kind (person,
 	// post, group, school-tab, etc.). Never becomes a candidate company.
 	ErrNotCompanyLike ParseErrorCode = "not_company_like"
 
-	// Blocked / interstitial pages — the HTML is not a real company profile.
+	// Blocked / interstitial pages - the HTML is not a real company profile.
 	ErrLoginWall     ParseErrorCode = "login_wall"
 	ErrAccessDenied  ParseErrorCode = "access_denied"
 	ErrCloudflare    ParseErrorCode = "cloudflare"

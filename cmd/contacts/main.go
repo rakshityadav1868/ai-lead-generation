@@ -57,7 +57,7 @@ func main() {
 	// ── Inputs ────────────────────────────────────────────────────────────────
 	oppsData, err := os.ReadFile(*oppsFlag)
 	if err != nil {
-		logger.Error("failed to read opportunities — run cmd/qualify first", "path", *oppsFlag, "error", err)
+		logger.Error("failed to read opportunities - run cmd/qualify first", "path", *oppsFlag, "error", err)
 		os.Exit(1)
 	}
 	var qualResult qualify.Result
@@ -74,7 +74,7 @@ func main() {
 
 	plan, err := intake.LoadPlannerStrategy(*plannerFlag)
 	if err != nil {
-		logger.Warn("planner strategy unavailable — using PRD default buying-committee targets", "path", *plannerFlag, "error", err)
+		logger.Warn("planner strategy unavailable - using PRD default buying-committee targets", "path", *plannerFlag, "error", err)
 	}
 
 	// ── Provider ──────────────────────────────────────────────────────────────
@@ -84,8 +84,8 @@ func main() {
 		provider = llm.NewGeminiProvider("", *modelFlag)
 	case "deepseek", "openrouter":
 		modelName := *modelFlag
-		if modelName == "gemini-2.5-flash" || modelName == "deepseek-chat" {
-			modelName = "deepseek/deepseek-chat"
+		if modelName == "gemini-2.5-flash" || modelName == "deepseek-v4-flash" {
+			modelName = "deepseek/deepseek-v4-flash"
 		}
 		provider = llm.NewOpenRouterProvider("", modelName)
 	default:

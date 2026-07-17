@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Inbox — Scout" };
+export const metadata = { title: "Inbox - Scout" };
 
 export default async function InboxPage() {
   const conversations = await getConversations();
@@ -14,7 +14,7 @@ export default async function InboxPage() {
     <div className="space-y-8">
       <PageHeader
         title="Inbox"
-        subtitle="Email and LinkedIn conversations in one place — your agents draft, you talk."
+        subtitle="Email and LinkedIn conversations in one place - your agents draft, you talk."
       />
       <InboxView initialConversations={conversations} initialContacts={contacts} />
     </div>

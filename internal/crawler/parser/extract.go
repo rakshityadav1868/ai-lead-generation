@@ -31,7 +31,7 @@ func New(profile config.CrawlProfile, baseHost string) *HTMLParser {
 }
 
 // Parse extracts all structured content from a RawPage.
-// It does not perform any cleaning or Markdown conversion — those are handled
+// It does not perform any cleaning or Markdown conversion - those are handled
 // by the cleaner and markdown packages respectively.
 func (p *HTMLParser) Parse(raw types.RawPage) (types.ParsedPage, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(raw.RawHTML))

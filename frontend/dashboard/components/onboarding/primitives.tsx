@@ -1,6 +1,6 @@
 "use client";
 
-// Shared building blocks for the onboarding wizard. Pure presentation — all
+// Shared building blocks for the onboarding wizard. Pure presentation - all
 // data flows through server actions.
 
 import { useState } from "react";
@@ -93,7 +93,7 @@ export function TextArea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement
   );
 }
 
-// Editable list of tags with add/remove — used for industries, titles,
+// Editable list of tags with add/remove - used for industries, titles,
 // keywords, exclusions across every step.
 export function TagEditor({
   label,
