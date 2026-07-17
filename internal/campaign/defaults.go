@@ -8,9 +8,8 @@ func DefaultConfig() CampaignConfig {
 		IdealCustomer: IdealCustomer{
 			Industries:   []string{"SaaS", "Developer Tools", "Ai Infrastructure"},
 			Countries:    []string{"United States", "United Kingdom", "Canada"},
+			// Size = market labels only (SMB / Mid / Enterprise) — no employee_min/max.
 			CompanySizes: []CompanySize{CompanySizeSMB, CompanySizeMidMarket},
-			EmployeeMin:  20,
-			EmployeeMax:  500,
 		},
 		DecisionMakerRoles: []string{"CTO", "VP Engineering", "Engineering Manager", "Founder"},
 		BuyingSignals: []BuyingSignal{

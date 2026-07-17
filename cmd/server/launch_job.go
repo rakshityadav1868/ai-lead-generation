@@ -258,8 +258,8 @@ func (s *server) fetchClayLeads(ctx context.Context, exp *clay.ExportRequest) ([
 	if len(found) == 0 {
 		return nil, "No people found for this ICP - widen titles/regions or check search credits. " + clay.ConfigHint()
 	}
-	// Defense-in-depth: company-fit gate (mapClayPersonRecord already filters;
-	// this catches fixture/webhook paths that skip the mapper).
+	// FindLeads already runs company enrich when configured; ensure gate sees size/HQ.
+	// Defense-in-depth: company-fit gate after firmographics.
 	before := len(found)
 	found, skipped := clay.FilterQualifiedAgainstExport(exp, found)
 	note := fmt.Sprintf("%d people found", len(found))

@@ -126,7 +126,7 @@ func (s *server) handleClayRun(w http.ResponseWriter, r *http.Request) {
 	if campaignID == "" {
 		campaignID = body.CampaignID
 	}
-	// Company-fit + person-signal gate before warm-lead write.
+	// Company-fit + person-signal gate (size already filtered at people search).
 	var gateDropped int
 	if len(leads) > 0 {
 		before := len(leads)

@@ -28,14 +28,13 @@ func matchSkip(reason string) MatchResult {
 
 // ICPCriteria is the lookup row for company + person fit (Table 1 in the Clay workflow).
 // Sourced from the campaign ICP already stored on the business profile / campaign.
+// Size is CompanySizes only (SMB / Mid Market / Enterprise) — no employee_min/max.
 type ICPCriteria struct {
-	Industries       []string
-	EmployeeMin      int
-	EmployeeMax      int
-	CompanySizes     []string // Startup/SMB/… used when employee count bands map
-	Regions          []string // concrete countries
-	Exclusions       []string // company names / keywords to block
-	Competitors      []string
+	Industries   []string
+	CompanySizes []string // SMB | Mid Market | Enterprise (and Startup)
+	Regions      []string // concrete countries
+	Exclusions   []string // company names / keywords to block
+	Competitors  []string
 	JobChangeMaxDays int
 	TargetTitles     []string
 }
@@ -52,8 +51,6 @@ func CriteriaFromExport(exp *ExportRequest) ICPCriteria {
 	}
 	return ICPCriteria{
 		Industries:       append([]string{}, exp.Industries...),
-		EmployeeMin:      exp.EmployeeMin,
-		EmployeeMax:      exp.EmployeeMax,
 		CompanySizes:     append([]string{}, exp.CompanySizes...),
 		Regions:          append([]string{}, exp.Regions...),
 		Exclusions:       append([]string{}, exp.ExcludeCompanies...),
@@ -198,10 +195,37 @@ func industryMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 
 // companyHardBlocked is true for clear non-ICP verticals readable from
 // title/company/domain without full enrichment (shipping, realty, bank, …).
+// Name markers run FIRST so false-positive ICP hits (e.g. "ai" inside
+// "container") cannot soft-pass a logistics company.
 func companyHardBlocked(title, company, domain string) (bool, string) {
-	// Reuse CompanyICPFit: if it hard-rejects for outside vertical / no real
-	// employer, treat as blocked. "does not match ICP industries (no SaaS…)"
-	// for unknown brands is NOT a hard block (soft-pass above).
+	blob := strings.ToLower(strings.Join([]string{title, company, domain}, " "))
+	for _, m := range []string{
+		// Logistics / shipping / containers
+		"shipping container", "container lines", "container shipping",
+		"container services", "universal container", "maritime shipping",
+		"freight shipping", "cargo shipping", "port operations",
+		"container logistics", " container ",
+		// Hospitality / F&B (not B2B SaaS buyers for sales tools)
+		"hotel", "hotels", "motel", "resort", "catering",
+		// Consumer mortgage / traditional lenders (name-level)
+		"mortgage company", "mortgage", "realty", "real estate",
+		// Industrial / wholesale noise often leaking past free Clay search
+		" bootz", "bootz ", "payroll and accountancy",
+	} {
+		if m == " container " {
+			// Word-ish: "container" not substring of something else.
+			if strings.Contains(blob, "container") {
+				return true, "company outside ICP industries (container)"
+			}
+			continue
+		}
+		if strings.Contains(blob, m) {
+			return true, "company outside ICP industries (" + strings.TrimSpace(m) + ")"
+		}
+	}
+
+	// Reuse CompanyICPFit hard rejects only (outside vertical / no employer).
+	// "does not match" / false "ai" hits are NOT used as free-pass here.
 	ok, why := signalstore.CompanyICPFit(title, company, domain, signalstore.DefaultB2BICPIndustries())
 	if ok {
 		return false, ""
@@ -213,24 +237,17 @@ func companyHardBlocked(title, company, domain string) (bool, string) {
 		strings.Contains(low, "location, not a company") {
 		return true, why
 	}
-	// Extra pure-play logistics / shipping markers (motivating container case
-	// when industry enrichment is absent but name is descriptive).
-	blob := strings.ToLower(strings.Join([]string{title, company, domain}, " "))
-	for _, m := range []string{
-		"shipping container", "container lines", "container shipping",
-		"maritime shipping", "freight shipping", "cargo shipping",
-		"port operations", "container logistics",
-	} {
-		if strings.Contains(blob, m) {
-			return true, "company outside ICP industries (" + m + ")"
-		}
-	}
 	return false, ""
 }
 
 func sizeMatch(icp ICPCriteria, lead PersonLead) MatchResult {
-	hasBand := icp.EmployeeMin > 0 || icp.EmployeeMax > 0 || len(icp.CompanySizes) > 0
-	if !hasBand {
+	// Size is SMB / Mid Market / Enterprise labels only (no employee_min/max).
+	if len(icp.CompanySizes) == 0 {
+		return matchTrue("no size criteria")
+	}
+
+	lo, hi := sizeBounds(icp)
+	if lo <= 0 && hi <= 0 {
 		return matchTrue("no size criteria")
 	}
 
@@ -242,17 +259,70 @@ func sizeMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 		}
 	}
 	if count <= 0 {
-		// Soft-pass: free Clay people search rarely returns headcount; size was
-		// already applied as company_sizes filter when possible. When enrichment
-		// later fills employee_count, hard BETWEEN check applies.
-		return matchTrue("SKIP: no size data (search filter assumed)")
+		// Headcount not on the person row — primary size gate already ran at
+		// Clay people search (company_sizes). Internal name denylist may still
+		// reject obvious oversized brands; never surface that list in the reason.
+		if hi > 0 && hi < 5000 && oversizedEmployerName(lead.CompanyName) {
+			// User-facing: plain size fail only — no mega-list / no headcount.
+			return matchFalse(sizeFailReason(icp, 0))
+		}
+		return matchTrue("size via people-search filter")
 	}
 
-	lo, hi := sizeBounds(icp)
+	// hi == 0 means no upper limit (enterprise).
 	if count < lo || (hi > 0 && count > hi) {
-		return matchFalse(fmt.Sprintf("employee count %d outside %d–%d", count, lo, hi))
+		return matchFalse(sizeFailReason(icp, count))
 	}
 	return matchTrue("size match")
+}
+
+// sizeFailReason is the only user-facing size skip text.
+// Never mentions mega lists or internal denylists. Prefer market labels over raw numbers.
+func sizeFailReason(icp ICPCriteria, count int) string {
+	labels := strings.Join(icp.CompanySizes, ", ")
+	if labels == "" {
+		labels = "ICP company size"
+	}
+	// When we have a real headcount, keep it for audit; when 0, size-only reason.
+	if count > 0 {
+		return fmt.Sprintf("company size does not match %s", labels)
+	}
+	return fmt.Sprintf("company size does not match %s", labels)
+}
+
+// oversizedEmployerName is an INTERNAL safety net only (not shown in UI reasons).
+// True for well-known employers that are never SMB/Mid when headcount is missing.
+func oversizedEmployerName(company string) bool {
+	name := strings.ToLower(strings.TrimSpace(company))
+	if name == "" {
+		return false
+	}
+	// Internal only — never concatenate these into SKIPPED labels.
+	mega := []string{
+		"new relic", "salesforce", "service now", "servicenow", "workday",
+		"snowflake", "databricks", "atlassian", "hubspot", "zendesk",
+		"microsoft", "google", "alphabet", "amazon", "aws", "meta platforms",
+		"facebook", "apple", "oracle", "sap ", " sap", "ibm", "adobe",
+		"cisco", "intel", "nvidia", "uber", "airbnb", "stripe", "twilio",
+		"zoom video", "zoom ", "splunk", "elastic", "datadog", "mongodb",
+		"crowdstrike", "okta", "palo alto", "vmware", "dell ", "hp enterprise",
+		"accenture", "deloitte", "pwc", "kpmg", "ey ", "infosys", "tcs",
+		"wipro", "cognizant", "capgemini", "epam",
+		"gong.io", "gong", "outreach.io", "salesloft",
+		"rightmove", "reed elsevier", "relx",
+		"epicor", "oracle netsuite", "netsuite",
+		"job&talent", "job and talent",
+		"docebo", "mapbox", "launchdarkly", "launch darkly", "teachable",
+	}
+	for _, m := range mega {
+		if len(m) < 3 {
+			continue
+		}
+		if name == m || strings.Contains(name, m) || strings.Contains(m, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func regionMatch(icp ICPCriteria, lead PersonLead) MatchResult {
@@ -405,27 +475,13 @@ func containsAny(blob string, toks []string) bool {
 	return false
 }
 
+// sizeBounds returns [lo, hi] from company size labels only (SMB / Mid / Enterprise).
+// employee_min / employee_max are ignored — product uses market labels alone.
+// hi == 0 means no upper cap (enterprise).
 func sizeBounds(icp ICPCriteria) (lo, hi int) {
-	lo, hi = icp.EmployeeMin, icp.EmployeeMax
-	if lo <= 0 && hi <= 0 && len(icp.CompanySizes) > 0 {
-		// Derive rough band from labels.
-		lo, hi = 1, 1<<30
-		minLo, maxHi := 1<<30, 0
-		for _, s := range icp.CompanySizes {
-			a, b := companySizeBand(string(s))
-			if a < minLo {
-				minLo = a
-			}
-			if b > maxHi {
-				maxHi = b
-			}
-		}
-		if minLo < 1<<30 {
-			lo = minLo
-		}
-		if maxHi > 0 {
-			hi = maxHi
-		}
+	lo, hi = productSizeBounds(icp.CompanySizes)
+	if lo <= 0 && hi == 0 {
+		return 0, 0
 	}
 	if lo <= 0 {
 		lo = 1
@@ -433,20 +489,67 @@ func sizeBounds(icp ICPCriteria) (lo, hi int) {
 	return lo, hi
 }
 
+// productSizeBounds implements the Scout ICP size ladder from labels alone.
+// hi == 0 means no upper limit.
+func productSizeBounds(sizes []string) (lo, hi int) {
+	if len(sizes) == 0 {
+		return 0, 0
+	}
+	var hasStartup, hasSMB, hasMid, hasEnt bool
+	for _, s := range sizes {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "startup":
+			hasStartup = true
+		case "smb", "small", "small business":
+			hasSMB = true
+		case "mid market", "mid-market", "midmarket", "mid":
+			hasMid = true
+		case "enterprise":
+			hasEnt = true
+		}
+	}
+	// Mid only → 250–500
+	if hasMid && !hasSMB && !hasStartup && !hasEnt {
+		return 250, 500
+	}
+	// Enterprise only → 500+ no cap
+	if hasEnt && !hasSMB && !hasStartup && !hasMid {
+		return 500, 0
+	}
+	// Enterprise mixed with smaller → open upper
+	if hasEnt {
+		lo = 1
+		if hasMid && !hasSMB && !hasStartup {
+			lo = 250
+		}
+		return lo, 0
+	}
+	// SMB / Startup only (no mid) → 1–250 (startup alone tighter)
+	if (hasSMB || hasStartup) && !hasMid {
+		if hasStartup && !hasSMB {
+			return 1, 50
+		}
+		return 1, 250
+	}
+	// SMB + Mid (and/or Startup) → 1–500
+	if hasSMB || hasMid || hasStartup {
+		return 1, 500
+	}
+	return 0, 0
+}
+
 func companySizeBand(label string) (lo, hi int) {
 	switch strings.ToLower(strings.TrimSpace(label)) {
 	case "startup":
 		return 1, 50
-	case "smb":
-		return 11, 200
-	case "mid market", "mid-market", "midmarket":
-		return 51, 1000
+	case "smb", "small", "small business":
+		return 1, 250
+	case "mid market", "mid-market", "midmarket", "mid":
+		return 250, 500
 	case "enterprise":
-		return 1001, 1 << 30
+		return 500, 0 // 0 = no upper limit
 	default:
-		// Clay band "51-200"
 		if n, ok := parseEmployeeCount(label); ok {
-			// Use midpoint as single-point; for ranges parse both sides.
 			if i := strings.Index(label, "-"); i >= 0 {
 				a, _ := strconv.Atoi(strings.ReplaceAll(strings.TrimSpace(label[:i]), ",", ""))
 				bStr := strings.TrimSpace(label[i+1:])

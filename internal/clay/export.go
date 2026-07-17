@@ -84,8 +84,9 @@ func Export(cfg *campaign.CampaignConfig) (*ExportRequest, error) {
 		Industries:       append([]string{}, cfg.IdealCustomer.Industries...),
 		Regions:          append([]string{}, cfg.IdealCustomer.Countries...),
 		CompanySizes:     sizes,
-		EmployeeMin:      cfg.IdealCustomer.EmployeeMin,
-		EmployeeMax:      cfg.IdealCustomer.EmployeeMax,
+		// Size = market labels only (SMB / Mid / Enterprise). No employee_min/max.
+		EmployeeMin:      0,
+		EmployeeMax:      0,
 		CompetitorURLs:   append([]string{}, cfg.CompetitorURLs...),
 		ExcludeCompanies: excl,
 		// Product discovery: three signals (Clay-only discovery, no LinkedIn crawl).

@@ -234,9 +234,17 @@ func (c *PublicClient) searchPeopleForKind(
 	}
 	base := peopleFiltersForSignal(exp, signalKind)
 	if broaden {
-		// Broader second pass: drop industry enum (often over-filters) so we
-		// can fill toward ~40–50 unique ICP-matching people.
+		// Broader second pass: drop industry enum only (often over-filters).
+		// NEVER drop company_sizes — size is enforced at search time (SMB/Mid/Enterprise).
 		delete(base, "company_industries_include")
+	}
+	// Defense: size filter must stay on every people search when ICP has sizes.
+	if exp != nil && len(exp.CompanySizes) > 0 {
+		if _, ok := base["company_sizes"]; !ok {
+			if sizes := mapCompanySizesToClay(exp.CompanySizes, 0, 0); len(sizes) > 0 {
+				base["company_sizes"] = sizes
+			}
+		}
 	}
 	batches := titleKeywordBatches(base)
 	if len(batches) == 0 {
@@ -461,8 +469,9 @@ func peopleFiltersFromExport(exp *ExportRequest) map[string]any {
 	if inds := mapIndustriesToClay(exp.Industries); len(inds) > 0 {
 		f["company_industries_include"] = inds
 	}
-	// Company size bands Clay accepts: 1, 2-10, 11-50, 51-200, 201-500, …
-	if sizes := mapCompanySizesToClay(exp.CompanySizes, exp.EmployeeMin, exp.EmployeeMax); len(sizes) > 0 {
+	// PRIMARY size gate — filter at people search (not soft-pass later).
+	// Mid only → Clay "201-500" (~250–500). SMB+Mid → 1 … 201-500. Enterprise → 501+.
+	if sizes := mapCompanySizesToClay(exp.CompanySizes, 0, 0); len(sizes) > 0 {
 		f["company_sizes"] = sizes
 	}
 
@@ -615,8 +624,11 @@ func mapIndustriesToClay(in []string) []string {
 	return out
 }
 
-// mapCompanySizesToClay maps SMB/Mid Market / employee band → Clay company_sizes enums.
+// mapCompanySizesToClay maps SMB / Mid Market / Enterprise labels → Clay company_sizes enums.
+// employee_min/max are ignored (product uses market labels only).
 func mapCompanySizesToClay(sizes []string, empMin, empMax int) []string {
+	_ = empMin
+	_ = empMax
 	// Clay: "1","2-10","11-50","51-200","201-500","501-1,000","1,001-5,000","5,001-10,000","10,001+"
 	clayBands := []struct {
 		label string
@@ -635,51 +647,65 @@ func mapCompanySizesToClay(sizes []string, empMin, empMax int) []string {
 	}
 
 	want := map[string]bool{}
-	// From numeric band
-	if empMin > 0 || empMax > 0 {
-		lo, hi := empMin, empMax
-		if lo <= 0 {
-			lo = 1
-		}
-		if hi <= 0 {
-			hi = 100000
-		}
-		for _, b := range clayBands {
-			bhi := b.max
-			if bhi == 0 {
-				bhi = 1 << 30
-			}
-			// overlap?
-			if b.min <= hi && bhi >= lo {
-				want[b.label] = true
-			}
-		}
-	}
-	// From labels
+	// Product ladder (matches sizeBounds / productSizeBounds):
+	//   SMB + Mid → 1–500 | Mid only → 250–500 | SMB only → 1–250 | Enterprise → 500+
+	var hasStartup, hasSMB, hasMid, hasEnt bool
 	for _, s := range sizes {
 		switch strings.ToLower(strings.TrimSpace(s)) {
 		case "startup":
-			want["2-10"] = true
-			want["11-50"] = true
-		case "smb":
-			want["11-50"] = true
-			want["51-200"] = true
-		case "mid market", "mid-market", "midmarket":
-			want["51-200"] = true
-			want["201-500"] = true
-			want["501-1,000"] = true
+			hasStartup = true
+		case "smb", "small", "small business":
+			hasSMB = true
+		case "mid market", "mid-market", "midmarket", "mid":
+			hasMid = true
 		case "enterprise":
-			want["1,001-5,000"] = true
-			want["5,001-10,000"] = true
-			want["10,001+"] = true
+			hasEnt = true
 		default:
-			// already a clay band?
 			for _, b := range clayBands {
 				if strings.EqualFold(b.label, strings.TrimSpace(s)) {
 					want[b.label] = true
 				}
 			}
 		}
+	}
+	switch {
+	case hasMid && !hasSMB && !hasStartup && !hasEnt:
+		// Mid only → ~250–500
+		want["201-500"] = true
+	case hasEnt && !hasSMB && !hasStartup && !hasMid:
+		// Enterprise only → 500+ no upper
+		want["501-1,000"] = true
+		want["1,001-5,000"] = true
+		want["5,001-10,000"] = true
+		want["10,001+"] = true
+	case hasEnt:
+		// Enterprise + smaller: all bands from lo up (open upper)
+		if hasMid && !hasSMB && !hasStartup {
+			want["201-500"] = true
+		} else {
+			want["1"] = true
+			want["2-10"] = true
+			want["11-50"] = true
+			want["51-200"] = true
+			want["201-500"] = true
+		}
+		want["501-1,000"] = true
+		want["1,001-5,000"] = true
+		want["5,001-10,000"] = true
+		want["10,001+"] = true
+	case (hasSMB || hasStartup) && !hasMid:
+		// SMB / startup only → ≤250
+		want["1"] = true
+		want["2-10"] = true
+		want["11-50"] = true
+		want["51-200"] = true
+	case hasSMB || hasMid || hasStartup:
+		// SMB + Mid → 1–500
+		want["1"] = true
+		want["2-10"] = true
+		want["11-50"] = true
+		want["51-200"] = true
+		want["201-500"] = true
 	}
 	var out []string
 	for _, b := range clayBands {

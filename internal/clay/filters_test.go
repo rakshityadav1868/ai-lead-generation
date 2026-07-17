@@ -13,8 +13,6 @@ func TestPeopleFilters_MapsInvalidIndustries(t *testing.T) {
 		Industries:       []string{"SaaS", "Developer Tools", "Ai Infrastructure", "Mlops"},
 		Regions:          []string{"United States", "United Kingdom"},
 		CompanySizes:     []string{"SMB", "Mid Market"},
-		EmployeeMin:      20,
-		EmployeeMax:      500,
 		JobChangeMaxDays: 150,
 	}
 	f := clay.PeopleFiltersForTest(exp)
@@ -47,6 +45,53 @@ func TestPeopleFilters_MapsInvalidIndustries(t *testing.T) {
 	sizes, _ := f["company_sizes"].([]string)
 	if len(sizes) == 0 {
 		t.Fatalf("missing sizes: %v", f)
+	}
+	// SMB + Mid Market must NOT open enterprise Clay bands.
+	for _, s := range sizes {
+		switch s {
+		case "501-1,000", "1,001-5,000", "5,001-10,000", "10,001+":
+			t.Fatalf("enterprise band %q leaked into SMB/Mid filter %v", s, sizes)
+		}
+	}
+	joined := strings.Join(sizes, ",")
+	if !strings.Contains(joined, "51-200") && !strings.Contains(joined, "201-500") {
+		t.Fatalf("expected SMB/mid bands under 500, got %v", sizes)
+	}
+}
+
+func TestPeopleFilters_MidOnly(t *testing.T) {
+	exp := &clay.ExportRequest{
+		Titles:       []string{"VP Sales"},
+		Industries:   []string{"SaaS"},
+		Regions:      []string{"United States"},
+		CompanySizes: []string{"Mid Market"},
+	}
+	f := clay.PeopleFiltersForTest(exp)
+	sizes, _ := f["company_sizes"].([]string)
+	// Clay has no exact 250–500 band; product Mid = 201-500 (closest to 250–500).
+	if len(sizes) != 1 || sizes[0] != "201-500" {
+		t.Fatalf("mid-only want [201-500] at people search, got %v", sizes)
+	}
+}
+
+func TestPeopleFilters_SMBPlusMid_SearchTime(t *testing.T) {
+	exp := &clay.ExportRequest{
+		Titles:       []string{"VP Sales"},
+		Industries:   []string{"SaaS"},
+		Regions:      []string{"United States"},
+		CompanySizes: []string{"SMB", "Mid Market"},
+	}
+	f := clay.PeopleFiltersForTest(exp)
+	sizes, _ := f["company_sizes"].([]string)
+	// Must filter at search: 1–500 bands only, never enterprise.
+	want := map[string]bool{"1": true, "2-10": true, "11-50": true, "51-200": true, "201-500": true}
+	for _, s := range sizes {
+		if !want[s] {
+			t.Fatalf("unexpected size band at search %q in %v", s, sizes)
+		}
+	}
+	if len(sizes) < 4 {
+		t.Fatalf("expected full SMB+Mid clay bands, got %v", sizes)
 	}
 }
 

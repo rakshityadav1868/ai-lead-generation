@@ -190,8 +190,9 @@ func (s *Store) LoadCampaignConfig(ctx context.Context, campaignID string) (*cam
 	return cfg, err
 }
 
-// applyICPJSONOverlay merges employee_min/max, job_change_max_days, and job_titles
-// from the onboarding icp jsonb blob onto CampaignConfig when columns are sparse.
+// applyICPJSONOverlay merges job_change_max_days, titles, sizes, etc. from the
+// onboarding icp jsonb blob onto CampaignConfig when columns are sparse.
+// employee_min/max are intentionally ignored (size = market labels only).
 func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 	if cfg == nil || len(raw) == 0 {
 		return
@@ -201,8 +202,6 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 		Industries       []string `json:"industries"`
 		CompanySizes     []string `json:"company_sizes"`
 		Regions          []string `json:"regions"`
-		EmployeeMin      int      `json:"employee_min"`
-		EmployeeMax      int      `json:"employee_max"`
 		JobChangeMaxDays int      `json:"job_change_max_days"`
 		Competitors      []string `json:"competitors"`
 		BuyingSignals    []string `json:"buying_signals"`
@@ -210,12 +209,9 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 	if err := json.Unmarshal(raw, &draft); err != nil {
 		return
 	}
-	if draft.EmployeeMin > 0 {
-		cfg.IdealCustomer.EmployeeMin = draft.EmployeeMin
-	}
-	if draft.EmployeeMax > 0 {
-		cfg.IdealCustomer.EmployeeMax = draft.EmployeeMax
-	}
+	// Always clear numeric employee band — product uses SMB/Mid/Enterprise only.
+	cfg.IdealCustomer.EmployeeMin = 0
+	cfg.IdealCustomer.EmployeeMax = 0
 	if draft.JobChangeMaxDays > 0 {
 		cfg.JobChangeMaxDays = draft.JobChangeMaxDays
 	}

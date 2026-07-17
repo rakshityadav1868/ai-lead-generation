@@ -26,8 +26,7 @@ export function LaunchStep({
     industries: string[];
     regions: string[];
     company_sizes: string[];
-    employee_min?: number;
-    employee_max?: number;
+
     job_change_max_days?: number;
     buying_signals: string[];
   } | null;
@@ -90,9 +89,7 @@ export function LaunchStep({
               <div>
                 <span className="font-medium text-ink">Size: </span>
                 {(icpSummary.company_sizes ?? []).join(", ") || "-"}
-                {icpSummary.employee_min || icpSummary.employee_max
-                  ? ` · ${icpSummary.employee_min ?? "?"}-${icpSummary.employee_max ?? "?"} employees`
-                  : ""}
+
               </div>
               <div>
                 <span className="font-medium text-ink">Discovery: </span>

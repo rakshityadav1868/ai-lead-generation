@@ -242,9 +242,8 @@ RULES:
 - job_titles = who holds budget for this product (4-8 exact titles). Derive from value prop - no generic filler.
   Sales tools→VP Sales/CRO; marketing→CMO/Demand Gen; dev/infra→CTO/VP Eng; etc.
 - industries: 3-5 specific verticals (not only "SaaS" alone if more specific exists).
-- company_sizes: subset of Startup, SMB, Mid Market, Enterprise - prefer SMB + Mid Market.
+- company_sizes: subset of Startup, SMB, Mid Market, Enterprise only (prefer SMB + Mid Market). NO employee_min/max.
 - regions: 2-4 CONCRETE countries (United States, United Kingdom, Canada, Germany…). NEVER use Global/Worldwide alone.
-- employee_min / employee_max: numeric band e.g. 20 and 500.
 - job_change_max_days: always 150.
 - buying_signals MUST start with: "job_change", "hiring" (Matches your ICP) then optional short extras.
 - keywords: 6-10 buyer pain phrases (not product feature names).
@@ -258,8 +257,6 @@ Return JSON with exactly these fields:
   "company_sizes": ["SMB","Mid Market"],
   "company_types": ["B2B SaaS"],
   "regions": ["United States","United Kingdom"],
-  "employee_min": 20,
-  "employee_max": 500,
   "job_change_max_days": 150,
   "exclusions": ["intern","student","recruiter"],
   "competitors": [],
@@ -301,8 +298,6 @@ type generatedICP struct {
 	Competitors      []string         `json:"competitors"`
 	Keywords         []string         `json:"keywords"`
 	BuyingSignals    []string         `json:"buying_signals"`
-	EmployeeMin      int              `json:"employee_min"`
-	EmployeeMax      int              `json:"employee_max"`
 	JobChangeMaxDays int              `json:"job_change_max_days"`
 }
 
@@ -343,15 +338,6 @@ func hardenGeneratedICP(icp *generatedICP) {
 	}
 	if len(icp.CompanySizes) == 0 {
 		icp.CompanySizes = []string{"SMB", "Mid Market"}
-	}
-	if icp.EmployeeMin <= 0 {
-		icp.EmployeeMin = 20
-	}
-	if icp.EmployeeMax <= 0 {
-		icp.EmployeeMax = 500
-	}
-	if icp.EmployeeMin > icp.EmployeeMax {
-		icp.EmployeeMin, icp.EmployeeMax = 20, 500
 	}
 	if icp.JobChangeMaxDays <= 0 || icp.JobChangeMaxDays > 365 {
 		icp.JobChangeMaxDays = 150

@@ -45,8 +45,8 @@ type IdealCustomer struct {
 	Industries   []string      `json:"industries"`
 	Countries    []string      `json:"countries"`
 	CompanySizes []CompanySize `json:"company_sizes"`
-	// EmployeeMin/Max are numeric headcount bounds for Clay-style providers.
-	// Prefer these over vague size labels when both are set.
+	// EmployeeMin/Max are deprecated — product uses company_sizes labels only
+	// (SMB / Mid Market / Enterprise). Kept for JSON compat; always zeroed on export.
 	EmployeeMin int `json:"employee_min,omitempty"`
 	EmployeeMax int `json:"employee_max,omitempty"`
 }
