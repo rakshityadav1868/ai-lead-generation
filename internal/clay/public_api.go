@@ -729,6 +729,9 @@ func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind stri
 		email = strField(raw, "work_email")
 	}
 	start := strField(raw, "latest_experience_start_date")
+	if start == "" {
+		start = strField(raw, "job_change_date")
+	}
 
 	name = strings.TrimSpace(name)
 	title = strings.TrimSpace(title)
@@ -738,37 +741,105 @@ func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind stri
 		return PersonLead{}, false
 	}
 
-	icpTitles := []string{}
-	if exp != nil {
-		icpTitles = exp.Titles
+	// Company enrichment fields when Clay / Clearbit / scraper return them.
+	industry := firstStrField(raw,
+		"company_industry", "industry", "latest_experience_company_industry",
+		"organization_industry", "companyIndustry")
+	hq := firstStrField(raw,
+		"company_hq_country", "company_country", "hq_country", "headquarters_country",
+		"company_location_country", "organization_country")
+	desc := firstStrField(raw,
+		"company_description", "organization_description", "company_about", "description")
+	sizeLabel := firstStrField(raw,
+		"company_size", "company_sizes", "employee_count_range", "organization_size")
+	empCount := intField(raw, "company_employee_count", "employee_count", "employees", "organization_headcount")
+	if empCount <= 0 && sizeLabel != "" {
+		if n, ok := parseEmployeeCount(sizeLabel); ok {
+			empCount = n
+		}
 	}
-	if len(icpTitles) > 0 && !titleMatchesICP(title, icpTitles) {
-		return PersonLead{}, false
+	coLI := firstStrField(raw, "company_linkedin_url", "company_url", "latest_experience_company_linkedin_url")
+
+	lead := PersonLead{
+		SignalKind:           kind,
+		Name:                 name,
+		Title:                title,
+		CompanyName:          company,
+		CompanyDomain:        domainFromMap(raw),
+		LinkedInURL:          li,
+		Email:                strings.TrimSpace(email),
+		PhotoURL:             photoURLFromLinkedIn(li, raw),
+		SourceURL:            li,
+		JobChangeDate:        start,
+		CompanyIndustry:      industry,
+		CompanyEmployeeCount: empCount,
+		CompanySizeLabel:     sizeLabel,
+		CompanyHQCountry:     hq,
+		CompanyDescription:   desc,
+		CompanyLinkedInURL:   coLI,
 	}
 
 	window := 150
 	if exp != nil && exp.JobChangeMaxDays > 0 {
 		window = exp.JobChangeMaxDays
 	}
-	// Date window only for job_change - other free searches skip it.
-	if kind == signalstore.KindJobChange && start != "" && !isWithinDays(start, window) {
-		return PersonLead{}, false
+	lead.Snippet = claySnippet(kind, title, company, start, window)
+
+	// Company-fit + person-signal gate (AND). Drops wrong industry/region/
+	// excluded cos even when person title + job-change window matched.
+	if exp != nil {
+		dec := QualifyLead(CriteriaFromExport(exp), lead)
+		if !dec.Qualified {
+			return PersonLead{}, false
+		}
+	} else {
+		// Minimal person checks when export missing (fixtures / tests).
+		if kind == signalstore.KindJobChange && start != "" && !isWithinDays(start, window) {
+			return PersonLead{}, false
+		}
 	}
 
-	snip := claySnippet(kind, title, company, start, window)
+	return lead, true
+}
 
-	return PersonLead{
-		SignalKind:    kind,
-		Name:          name,
-		Title:         title,
-		CompanyName:   company,
-		CompanyDomain: domainFromMap(raw),
-		LinkedInURL:   li,
-		Email:         strings.TrimSpace(email),
-		PhotoURL:      photoURLFromLinkedIn(li, raw),
-		SourceURL:     li,
-		Snippet:       snip,
-	}, true
+func firstStrField(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v := strField(m, k); strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func intField(m map[string]any, keys ...string) int {
+	for _, k := range keys {
+		if m == nil {
+			return 0
+		}
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		switch t := v.(type) {
+		case int:
+			if t > 0 {
+				return t
+			}
+		case int64:
+			if t > 0 {
+				return int(t)
+			}
+		case float64:
+			if t > 0 {
+				return int(t)
+			}
+		case string:
+			if n, ok := parseEmployeeCount(t); ok {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 func claySnippet(kind, title, company, start string, window int) string {

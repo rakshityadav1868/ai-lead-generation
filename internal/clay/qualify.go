@@ -1,0 +1,570 @@
+package clay
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
+)
+
+// MatchResult is a formula cell: TRUE, FALSE, or SKIP with reason (missing data).
+// Mirrors Clay formula columns in the company-fit gate workflow.
+type MatchResult struct {
+	// OK is true only for TRUE. FALSE and SKIP are both not OK.
+	OK bool
+	// Skip is true when the input was missing (do not treat as hard FALSE).
+	Skip bool
+	// Reason is human-readable ("industry match", "SKIP: no industry data", …).
+	Reason string
+}
+
+func matchTrue(reason string) MatchResult  { return MatchResult{OK: true, Reason: reason} }
+func matchFalse(reason string) MatchResult { return MatchResult{OK: false, Reason: reason} }
+func matchSkip(reason string) MatchResult {
+	return MatchResult{OK: false, Skip: true, Reason: "SKIP: " + reason}
+}
+
+// ICPCriteria is the lookup row for company + person fit (Table 1 in the Clay workflow).
+// Sourced from the campaign ICP already stored on the business profile / campaign.
+type ICPCriteria struct {
+	Industries       []string
+	EmployeeMin      int
+	EmployeeMax      int
+	CompanySizes     []string // Startup/SMB/… used when employee count bands map
+	Regions          []string // concrete countries
+	Exclusions       []string // company names / keywords to block
+	Competitors      []string
+	JobChangeMaxDays int
+	TargetTitles     []string
+}
+
+// CriteriaFromExport maps a Clay ExportRequest (already built from campaign ICP)
+// into the qualification criteria used by the company-fit gate.
+func CriteriaFromExport(exp *ExportRequest) ICPCriteria {
+	if exp == nil {
+		return ICPCriteria{JobChangeMaxDays: 150}
+	}
+	days := exp.JobChangeMaxDays
+	if days <= 0 {
+		days = 150
+	}
+	return ICPCriteria{
+		Industries:       append([]string{}, exp.Industries...),
+		EmployeeMin:      exp.EmployeeMin,
+		EmployeeMax:      exp.EmployeeMax,
+		CompanySizes:     append([]string{}, exp.CompanySizes...),
+		Regions:          append([]string{}, exp.Regions...),
+		Exclusions:       append([]string{}, exp.ExcludeCompanies...),
+		Competitors:      append([]string{}, exp.CompetitorURLs...), // URLs still useful as substring blocks
+		JobChangeMaxDays: days,
+		TargetTitles:     append([]string{}, exp.Titles...),
+	}
+}
+
+// QualifyDecision is the STEP 4 final gate output.
+type QualifyDecision struct {
+	// Qualified is true only when both company_fit and person_fit are TRUE.
+	Qualified bool
+	// Label is "QUALIFIED" or "SKIPPED: …".
+	Label string
+	// FailReasons lists each failing / skip reason (for Clay-style audit).
+	FailReasons []string
+
+	IndustryMatch MatchResult
+	SizeMatch     MatchResult
+	RegionMatch   MatchResult
+	NotExcluded   MatchResult
+	TitleMatch    MatchResult
+	SignalRecency MatchResult
+
+	CompanyFit bool
+	PersonFit  bool
+}
+
+// QualifyLead runs the company-fit AND person-signal gate.
+// A lead only qualifies when BOTH company_fit and person_fit are true.
+//
+// Policy when enrichment is missing:
+//   - industry: name/title CompanyICPFit fallback (never free-pass for clear non-ICP)
+//   - size / HQ region: soft-pass when empty (Clay people search already applied
+//     size/geo filters; free search rarely returns enriched fields). When fields
+//     ARE present, BETWEEN / IN checks are hard fail.
+//   - exclusions / competitors: always hard-checked
+//
+// When enrichment is present and wrong (e.g. shipping container co in UK while
+// ICP is US SaaS), the lead is SKIPPED with an explicit reason.
+func QualifyLead(icp ICPCriteria, lead PersonLead) QualifyDecision {
+	d := QualifyDecision{}
+
+	d.IndustryMatch = industryMatch(icp, lead)
+	d.SizeMatch = sizeMatch(icp, lead)
+	d.RegionMatch = regionMatch(icp, lead)
+	d.NotExcluded = notExcluded(icp, lead)
+	d.TitleMatch = titleMatch(icp, lead)
+	d.SignalRecency = signalRecencyMatch(icp, lead)
+
+	// company_fit = industry AND size AND region AND not_excluded
+	// Any SKIP propagates as not-OK (lead is not QUALIFIED).
+	d.CompanyFit = d.IndustryMatch.OK && d.SizeMatch.OK && d.RegionMatch.OK && d.NotExcluded.OK
+	d.PersonFit = d.TitleMatch.OK && d.SignalRecency.OK
+
+	var fails []string
+	appendFail := func(m MatchResult) {
+		if !m.OK && m.Reason != "" {
+			fails = append(fails, m.Reason)
+		}
+	}
+	appendFail(d.IndustryMatch)
+	appendFail(d.SizeMatch)
+	appendFail(d.RegionMatch)
+	appendFail(d.NotExcluded)
+	appendFail(d.TitleMatch)
+	appendFail(d.SignalRecency)
+	d.FailReasons = fails
+
+	if d.CompanyFit && d.PersonFit {
+		d.Qualified = true
+		d.Label = "QUALIFIED"
+		return d
+	}
+	if len(fails) == 0 {
+		d.Label = "SKIPPED: failed company/person fit"
+		return d
+	}
+	d.Label = "SKIPPED: " + strings.Join(fails, "; ")
+	return d
+}
+
+// FilterQualified keeps only leads that pass QualifyLead.
+// Non-qualified leads are dropped (caller may log decision.Label).
+func FilterQualified(icp ICPCriteria, leads []PersonLead) (pass []PersonLead, skipped []QualifyDecision) {
+	for _, lead := range leads {
+		dec := QualifyLead(icp, lead)
+		if dec.Qualified {
+			pass = append(pass, lead)
+			continue
+		}
+		skipped = append(skipped, dec)
+	}
+	return pass, skipped
+}
+
+// FilterQualifiedAgainstExport is a convenience wrapper for discovery callers
+// that already hold an ExportRequest.
+func FilterQualifiedAgainstExport(exp *ExportRequest, leads []PersonLead) (pass []PersonLead, skipped []QualifyDecision) {
+	return FilterQualified(CriteriaFromExport(exp), leads)
+}
+
+// ─── STEP 3 match columns ───────────────────────────────────────────────────
+
+func industryMatch(icp ICPCriteria, lead PersonLead) MatchResult {
+	industry := strings.TrimSpace(lead.CompanyIndustry)
+	desc := strings.TrimSpace(lead.CompanyDescription)
+	allow := icp.Industries
+
+	// Prefer enriched industry / description (hard match — container co case).
+	if industry != "" || desc != "" {
+		blob := strings.ToLower(industry + " " + desc)
+		if industryContainsAny(blob, allow) {
+			return matchTrue("industry match")
+		}
+		// Explicit industry present but not in ICP → hard fail.
+		if industry != "" {
+			return matchFalse(fmt.Sprintf("industry %q not in ICP", industry))
+		}
+		// Description only, no match.
+		return matchFalse("company description does not match ICP industries")
+	}
+
+	if len(allow) == 0 {
+		return matchTrue("no ICP industries configured")
+	}
+
+	// No enrichment: Clay people search already applied industry filters when
+	// possible. We only hard-block clear non-ICP verticals from name/title
+	// (realty, bank, shipping containers, …). Unknown multi-word brands soft-pass
+	// so free search volume is not zeroed by name-only industry guessing.
+	if blocked, why := companyHardBlocked(lead.Title, lead.CompanyName, lead.CompanyDomain); blocked {
+		return matchFalse(why)
+	}
+	// Positive name signal still counts as a match (nice for audit labels).
+	if ok, why := signalstore.CompanyICPFit(lead.Title, lead.CompanyName, lead.CompanyDomain, allow); ok {
+		return matchTrue(why)
+	}
+	return matchTrue("industry unknown - Clay industry filter assumed")
+}
+
+// companyHardBlocked is true for clear non-ICP verticals readable from
+// title/company/domain without full enrichment (shipping, realty, bank, …).
+func companyHardBlocked(title, company, domain string) (bool, string) {
+	// Reuse CompanyICPFit: if it hard-rejects for outside vertical / no real
+	// employer, treat as blocked. "does not match ICP industries (no SaaS…)"
+	// for unknown brands is NOT a hard block (soft-pass above).
+	ok, why := signalstore.CompanyICPFit(title, company, domain, signalstore.DefaultB2BICPIndustries())
+	if ok {
+		return false, ""
+	}
+	low := strings.ToLower(why)
+	if strings.Contains(low, "outside icp") ||
+		strings.Contains(low, "no real company") ||
+		strings.Contains(low, "self-employed") ||
+		strings.Contains(low, "location, not a company") {
+		return true, why
+	}
+	// Extra pure-play logistics / shipping markers (motivating container case
+	// when industry enrichment is absent but name is descriptive).
+	blob := strings.ToLower(strings.Join([]string{title, company, domain}, " "))
+	for _, m := range []string{
+		"shipping container", "container lines", "container shipping",
+		"maritime shipping", "freight shipping", "cargo shipping",
+		"port operations", "container logistics",
+	} {
+		if strings.Contains(blob, m) {
+			return true, "company outside ICP industries (" + m + ")"
+		}
+	}
+	return false, ""
+}
+
+func sizeMatch(icp ICPCriteria, lead PersonLead) MatchResult {
+	hasBand := icp.EmployeeMin > 0 || icp.EmployeeMax > 0 || len(icp.CompanySizes) > 0
+	if !hasBand {
+		return matchTrue("no size criteria")
+	}
+
+	count := lead.CompanyEmployeeCount
+	if count <= 0 {
+		// Try parse from size label if present ("51-200").
+		if n, ok := parseEmployeeCount(lead.CompanySizeLabel); ok {
+			count = n
+		}
+	}
+	if count <= 0 {
+		// Soft-pass: free Clay people search rarely returns headcount; size was
+		// already applied as company_sizes filter when possible. When enrichment
+		// later fills employee_count, hard BETWEEN check applies.
+		return matchTrue("SKIP: no size data (search filter assumed)")
+	}
+
+	lo, hi := sizeBounds(icp)
+	if count < lo || (hi > 0 && count > hi) {
+		return matchFalse(fmt.Sprintf("employee count %d outside %d–%d", count, lo, hi))
+	}
+	return matchTrue("size match")
+}
+
+func regionMatch(icp ICPCriteria, lead PersonLead) MatchResult {
+	regions := concreteRegions(icp.Regions)
+	if len(regions) == 0 {
+		return matchTrue("no region criteria")
+	}
+	country := strings.TrimSpace(lead.CompanyHQCountry)
+	if country == "" {
+		// Soft-pass without HQ enrichment (same rationale as size). Hard fail
+		// only when HQ country is known and outside ICP regions.
+		return matchTrue("SKIP: no region data (search filter assumed)")
+	}
+	if countryInRegions(country, regions) {
+		return matchTrue("region match")
+	}
+	return matchFalse(fmt.Sprintf("HQ country %q not in ICP regions", country))
+}
+
+func notExcluded(icp ICPCriteria, lead PersonLead) MatchResult {
+	name := strings.ToLower(strings.TrimSpace(lead.CompanyName))
+	if name == "" {
+		return matchFalse("empty company name")
+	}
+	for _, ex := range icp.Exclusions {
+		ex = strings.ToLower(strings.TrimSpace(ex))
+		if ex == "" {
+			continue
+		}
+		if name == ex || strings.Contains(name, ex) || strings.Contains(ex, name) {
+			return matchFalse("company in exclusions: " + strings.TrimSpace(ex))
+		}
+	}
+	for _, c := range icp.Competitors {
+		c = strings.ToLower(strings.TrimSpace(c))
+		if c == "" {
+			continue
+		}
+		// Competitors may be URLs or names.
+		if strings.Contains(name, c) || strings.Contains(c, name) {
+			return matchFalse("company is a competitor: " + strings.TrimSpace(c))
+		}
+		// LinkedIn company URL path slug match.
+		if strings.Contains(c, "linkedin.com") {
+			slug := lastPathSegment(c)
+			if slug != "" && strings.Contains(name, slug) {
+				return matchFalse("company is a competitor")
+			}
+		}
+	}
+	return matchTrue("not excluded")
+}
+
+func titleMatch(icp ICPCriteria, lead PersonLead) MatchResult {
+	title := strings.TrimSpace(lead.Title)
+	if title == "" {
+		return matchFalse("empty person title")
+	}
+	if len(icp.TargetTitles) == 0 {
+		return matchFalse("no target titles configured")
+	}
+	if titleMatchesICP(title, icp.TargetTitles) {
+		return matchTrue("title match")
+	}
+	return matchFalse(fmt.Sprintf("title %q does not match ICP titles", title))
+}
+
+func signalRecencyMatch(icp ICPCriteria, lead PersonLead) MatchResult {
+	kind := NormalizeSignalKind(lead.SignalKind)
+	// Only job_change enforces the date window. hiring / icp_match pass.
+	if kind != "" && kind != signalstore.KindJobChange {
+		return matchTrue("signal " + kind + " has no recency window")
+	}
+	days := icp.JobChangeMaxDays
+	if days <= 0 {
+		days = 150
+	}
+	dateStr := strings.TrimSpace(lead.JobChangeDate)
+	if dateStr == "" {
+		// Clay free search sometimes omits start date after facet filter.
+		// Treat missing date as soft-pass for job_change (search already applied
+		// current_role_max_months_since_start_date). Hard fail only when date
+		// is present and outside window.
+		return matchTrue("job change date unknown - search window assumed")
+	}
+	if isWithinDays(dateStr, days) {
+		return matchTrue(fmt.Sprintf("job change within %dd", days))
+	}
+	return matchFalse(fmt.Sprintf("job change older than %dd", days))
+}
+
+// ─── helpers ────────────────────────────────────────────────────────────────
+
+func industryContainsAny(blob string, industries []string) bool {
+	blob = strings.ToLower(blob)
+	for _, ind := range industries {
+		ind = strings.ToLower(strings.TrimSpace(ind))
+		if ind == "" {
+			continue
+		}
+		if strings.Contains(blob, ind) {
+			return true
+		}
+		// Token overlap for multi-word (e.g. "Software Development" vs "software").
+		for _, tok := range strings.Fields(ind) {
+			if len(tok) >= 4 && strings.Contains(blob, tok) {
+				return true
+			}
+		}
+	}
+	// Clay enum ↔ free-text ICP aliases
+	aliases := map[string][]string{
+		"software development": {"saas", "software", "b2b", "developer"},
+		"technology, information and internet": {"tech", "saas", "ai", "internet", "software"},
+		"financial services": {"fintech", "finance", "financial"},
+		"information technology and services": {"it services", "technology", "software"},
+	}
+	for clayInd, keys := range aliases {
+		if !strings.Contains(blob, clayInd) && !containsAny(blob, strings.Fields(clayInd)) {
+			// also check if blob is the clay enum form
+			if !strings.EqualFold(strings.TrimSpace(blob), clayInd) {
+				continue
+			}
+		}
+		for _, k := range keys {
+			for _, ind := range industries {
+				if strings.Contains(strings.ToLower(ind), k) || strings.Contains(k, strings.ToLower(ind)) {
+					return true
+				}
+			}
+		}
+	}
+	// Reverse: ICP industry maps to common Clay enums present in blob.
+	for _, ind := range industries {
+		for _, clayEnum := range mapIndustriesToClay([]string{ind}) {
+			if strings.Contains(blob, strings.ToLower(clayEnum)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func containsAny(blob string, toks []string) bool {
+	for _, t := range toks {
+		if len(t) >= 4 && strings.Contains(blob, strings.ToLower(t)) {
+			return true
+		}
+	}
+	return false
+}
+
+func sizeBounds(icp ICPCriteria) (lo, hi int) {
+	lo, hi = icp.EmployeeMin, icp.EmployeeMax
+	if lo <= 0 && hi <= 0 && len(icp.CompanySizes) > 0 {
+		// Derive rough band from labels.
+		lo, hi = 1, 1<<30
+		minLo, maxHi := 1<<30, 0
+		for _, s := range icp.CompanySizes {
+			a, b := companySizeBand(string(s))
+			if a < minLo {
+				minLo = a
+			}
+			if b > maxHi {
+				maxHi = b
+			}
+		}
+		if minLo < 1<<30 {
+			lo = minLo
+		}
+		if maxHi > 0 {
+			hi = maxHi
+		}
+	}
+	if lo <= 0 {
+		lo = 1
+	}
+	return lo, hi
+}
+
+func companySizeBand(label string) (lo, hi int) {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "startup":
+		return 1, 50
+	case "smb":
+		return 11, 200
+	case "mid market", "mid-market", "midmarket":
+		return 51, 1000
+	case "enterprise":
+		return 1001, 1 << 30
+	default:
+		// Clay band "51-200"
+		if n, ok := parseEmployeeCount(label); ok {
+			// Use midpoint as single-point; for ranges parse both sides.
+			if i := strings.Index(label, "-"); i >= 0 {
+				a, _ := strconv.Atoi(strings.ReplaceAll(strings.TrimSpace(label[:i]), ",", ""))
+				bStr := strings.TrimSpace(label[i+1:])
+				bStr = strings.TrimSuffix(bStr, "+")
+				b, _ := strconv.Atoi(strings.ReplaceAll(bStr, ",", ""))
+				if a > 0 {
+					lo = a
+				}
+				if b > 0 {
+					hi = b
+				}
+				return lo, hi
+			}
+			return n, n
+		}
+		return 1, 1 << 30
+	}
+}
+
+func parseEmployeeCount(s string) (int, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	// "150", "1,001", "51-200" (use high end for upper-bound checks via midpoint)
+	s = strings.ReplaceAll(s, ",", "")
+	if i := strings.Index(s, "-"); i >= 0 {
+		a, err1 := strconv.Atoi(strings.TrimSpace(s[:i]))
+		bStr := strings.TrimSpace(s[i+1:])
+		bStr = strings.TrimSuffix(bStr, "+")
+		b, err2 := strconv.Atoi(bStr)
+		if err1 == nil && err2 == nil && a > 0 {
+			// Midpoint is fine for BETWEEN checks against wide ICP bands.
+			return (a + b) / 2, true
+		}
+	}
+	s = strings.TrimSuffix(s, "+")
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func concreteRegions(regions []string) []string {
+	var out []string
+	for _, r := range regions {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		low := strings.ToLower(r)
+		if isVagueRegionName(low) {
+			continue
+		}
+		out = append(out, normalizeCountryName(r))
+	}
+	return out
+}
+
+func countryInRegions(country string, regions []string) bool {
+	c := strings.ToLower(normalizeCountryName(country))
+	for _, r := range regions {
+		r = strings.ToLower(normalizeCountryName(r))
+		if c == r || strings.Contains(c, r) || strings.Contains(r, c) {
+			return true
+		}
+		// Common aliases
+		if countryAliasMatch(c, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func countryAliasMatch(a, b string) bool {
+	aliases := [][]string{
+		{"united states", "usa", "us", "u.s.", "u.s.a.", "america"},
+		{"united kingdom", "uk", "gb", "great britain", "england"},
+	}
+	for _, group := range aliases {
+		inA, inB := false, false
+		for _, g := range group {
+			if a == g || strings.Contains(a, g) {
+				inA = true
+			}
+			if b == g || strings.Contains(b, g) {
+				inB = true
+			}
+		}
+		if inA && inB {
+			return true
+		}
+	}
+	return false
+}
+
+func lastPathSegment(url string) string {
+	url = strings.TrimSpace(strings.ToLower(url))
+	url = strings.TrimSuffix(url, "/")
+	if i := strings.LastIndex(url, "/"); i >= 0 && i+1 < len(url) {
+		return url[i+1:]
+	}
+	return url
+}
+
+// ParseJobChangeAgeDays returns days since job_change_date, or -1 if unknown.
+func ParseJobChangeAgeDays(dateStr string) int {
+	dateStr = strings.TrimSpace(dateStr)
+	if dateStr == "" {
+		return -1
+	}
+	if len(dateStr) >= 10 {
+		dateStr = dateStr[:10]
+	}
+	t, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		return -1
+	}
+	return int(time.Since(t).Hours() / 24)
+}

@@ -8,20 +8,33 @@ import (
 )
 
 // PersonLead is a person-level row from Clay (or Clay-shaped webhook/fixture).
+// Company enrichment fields power the company-fit qualification gate
+// (industry / size / HQ / description) — see QualifyLead.
 type PersonLead struct {
-	// SignalKind: job_change | hiring (Matches your ICP).
-	SignalKind        string `json:"signal_kind"`
-	Name              string `json:"name"`
-	Title             string `json:"title"`
-	CompanyName       string `json:"company_name"`
-	CompanyDomain     string `json:"company_domain,omitempty"`
-	LinkedInURL       string `json:"linkedin_url,omitempty"`
-	Email             string `json:"email,omitempty"`
-	Phone             string `json:"phone,omitempty"`
-	SourceURL         string `json:"source_url,omitempty"`
-	Snippet           string `json:"snippet,omitempty"`
-	PhotoURL          string `json:"photo_url,omitempty"`
-	ObservedAt        string `json:"observed_at,omitempty"` // RFC3339 optional
+	// SignalKind: job_change | hiring | icp_match (Matches your ICP).
+	SignalKind    string `json:"signal_kind"`
+	Name          string `json:"name"`
+	Title         string `json:"title"`
+	CompanyName   string `json:"company_name"`
+	CompanyDomain string `json:"company_domain,omitempty"`
+	LinkedInURL   string `json:"linkedin_url,omitempty"`
+	Email         string `json:"email,omitempty"`
+	Phone         string `json:"phone,omitempty"`
+	SourceURL     string `json:"source_url,omitempty"`
+	Snippet       string `json:"snippet,omitempty"`
+	PhotoURL      string `json:"photo_url,omitempty"`
+	ObservedAt    string `json:"observed_at,omitempty"` // RFC3339 optional
+
+	// JobChangeDate is latest role start (YYYY-MM-DD) for signal_recency_match.
+	JobChangeDate string `json:"job_change_date,omitempty"`
+
+	// Company enrichment (Clay Find Company / Clearbit / LinkedIn scraper).
+	CompanyIndustry      string `json:"company_industry,omitempty"`
+	CompanyEmployeeCount int    `json:"company_employee_count,omitempty"`
+	CompanySizeLabel     string `json:"company_size_label,omitempty"` // e.g. "51-200"
+	CompanyHQCountry     string `json:"company_hq_country,omitempty"`
+	CompanyDescription   string `json:"company_description,omitempty"`
+	CompanyLinkedInURL   string `json:"company_linkedin_url,omitempty"`
 }
 
 // ContactEntry is one person_contacts row (linkedin / email / phone).

@@ -112,6 +112,20 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 						leads = fresh
 					}
 					if len(leads) > 0 {
+						// Company-fit + person-signal gate (AND). Drops wrong
+						// industry/region/excluded cos before warm-lead write.
+						before := len(leads)
+						var skipped []clay.QualifyDecision
+						leads, skipped = clay.FilterQualifiedAgainstExport(exp, leads)
+						if n := len(skipped); n > 0 {
+							s.logger.Info("clay company-fit gate",
+								"dropped", n, "kept", len(leads), "of", before)
+							if clayNote == "" {
+								clayNote = fmt.Sprintf("company-fit gate dropped %d of %d", n, before)
+							}
+						}
+					}
+					if len(leads) > 0 {
 						n, errs := s.store.IngestClayLeads(ctx, req.CampaignID, leads)
 						clayIngested = n
 						if len(errs) > 0 {
@@ -244,7 +258,19 @@ func (s *server) fetchClayLeads(ctx context.Context, exp *clay.ExportRequest) ([
 	if len(found) == 0 {
 		return nil, "No people found for this ICP - widen titles/regions or check search credits. " + clay.ConfigHint()
 	}
-	return clay.CapLeads(found, exp.MaxLeads), fmt.Sprintf("%d people found", len(found))
+	// Defense-in-depth: company-fit gate (mapClayPersonRecord already filters;
+	// this catches fixture/webhook paths that skip the mapper).
+	before := len(found)
+	found, skipped := clay.FilterQualifiedAgainstExport(exp, found)
+	note := fmt.Sprintf("%d people found", len(found))
+	if n := len(skipped); n > 0 {
+		note = fmt.Sprintf("%d people after company-fit gate (%d dropped of %d)", len(found), n, before)
+		s.logger.Info("clay company-fit gate", "dropped", n, "kept", len(found), "of", before)
+	}
+	if len(found) == 0 {
+		return nil, note + " - all failed company/person fit. " + clay.ConfigHint()
+	}
+	return clay.CapLeads(found, exp.MaxLeads), note
 }
 
 

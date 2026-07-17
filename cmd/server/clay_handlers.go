@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -125,6 +126,19 @@ func (s *server) handleClayRun(w http.ResponseWriter, r *http.Request) {
 	if campaignID == "" {
 		campaignID = body.CampaignID
 	}
+	// Company-fit + person-signal gate before warm-lead write.
+	var gateDropped int
+	if len(leads) > 0 {
+		before := len(leads)
+		var skipped []clay.QualifyDecision
+		leads, skipped = clay.FilterQualifiedAgainstExport(exp, leads)
+		gateDropped = len(skipped)
+		if gateDropped > 0 {
+			liveNote = strings.TrimSpace(liveNote + fmt.Sprintf(
+				" ; company-fit gate dropped %d of %d", gateDropped, before))
+		}
+	}
+
 	ingested := 0
 	var errMsgs []string
 	if len(leads) > 0 && campaignID != "" {
@@ -136,11 +150,12 @@ func (s *server) handleClayRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"export":    exp,
-		"leads":     len(leads),
-		"ingested":  ingested,
-		"live_note": liveNote,
-		"errors":    errMsgs,
-		"priority":  exp.PriorityOrder,
+		"export":         exp,
+		"leads":          len(leads),
+		"ingested":       ingested,
+		"gate_dropped":   gateDropped,
+		"live_note":      liveNote,
+		"errors":         errMsgs,
+		"priority":       exp.PriorityOrder,
 	})
 }
