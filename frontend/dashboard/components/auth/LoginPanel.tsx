@@ -269,15 +269,16 @@ export function LoginPanel({ configured }: { configured: boolean }) {
                   "text-[13px] leading-relaxed text-amber-600"
                 )}
               >
-                Supabase isn&rsquo;t configured yet - add
+                Supabase isn&rsquo;t configured. In Vercel → Settings →
+                Environment Variables add{" "}
                 <code className="mx-1 font-mono text-[12px]">
                   NEXT_PUBLIC_SUPABASE_URL
-                </code>
-                and
+                </code>{" "}
+                and{" "}
                 <code className="mx-1 font-mono text-[12px]">
                   NEXT_PUBLIC_SUPABASE_ANON_KEY
                 </code>
-                to <code className="font-mono text-[12px]">.env.local</code>.
+                , then Redeploy.
               </p>
             ) : null}
           </div>
