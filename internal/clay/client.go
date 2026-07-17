@@ -79,6 +79,7 @@ func (c *EnvClient) FindLeads(ctx context.Context, req *ExportRequest) ([]Person
 		if err != nil {
 			return nil, err
 		}
+		// Size is enforced at people search via company_sizes filters (fast path).
 		return CapLeads(leads, max), nil
 	}
 

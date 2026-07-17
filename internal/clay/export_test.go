@@ -43,8 +43,11 @@ func TestExport_PriorityAndWindow(t *testing.T) {
 	if len(exp.Titles) == 0 || len(exp.Industries) == 0 || len(exp.Regions) == 0 {
 		t.Fatalf("missing ICP fields: %+v", exp)
 	}
-	if exp.EmployeeMin != 20 || exp.EmployeeMax != 500 {
-		t.Fatalf("employee band: min=%d max=%d", exp.EmployeeMin, exp.EmployeeMax)
+	if exp.EmployeeMin != 0 || exp.EmployeeMax != 0 {
+		t.Fatalf("employee_min/max must be zeroed (labels only): min=%d max=%d", exp.EmployeeMin, exp.EmployeeMax)
+	}
+	if len(exp.CompanySizes) == 0 {
+		t.Fatalf("expected company size labels, got %+v", exp)
 	}
 	wantOrder := []string{
 		signalstore.KindJobChange,

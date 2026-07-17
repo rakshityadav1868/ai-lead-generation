@@ -282,14 +282,16 @@ func CompanyICPFit(personTitle, companyName, companyDomain string, industries []
 		}
 	}
 
-	// Positive hit on campaign industries or generic B2B SaaS markers
+	// Positive hit on campaign industries or generic B2B SaaS markers.
+	// Short tokens (ai, api, ml, …) require word boundaries so "ai" does not
+	// match inside "container" / "retail" / "payment".
 	for _, ind := range allowToks {
-		if ind != "" && strings.Contains(blob, ind) {
+		if ind != "" && tokenInBlob(blob, ind) {
 			return true, "company matches ICP industry"
 		}
 	}
 	for _, m := range positiveB2BCompanyMarkers() {
-		if strings.Contains(blob, m) {
+		if tokenInBlob(blob, m) {
 			return true, "company looks B2B/tech ICP"
 		}
 	}
@@ -302,6 +304,29 @@ func CompanyICPFit(personTitle, companyName, companyDomain string, industries []
 	}
 
 	return false, "company does not match ICP industries (no SaaS/tech/B2B signal)"
+}
+
+// tokenInBlob matches needle in blob. Tokens longer than 3 chars keep
+// substring match (e.g. "software" in "software development"). Short tokens
+// require a word boundary on both sides to avoid "ai" ⊂ "container".
+func tokenInBlob(blob, needle string) bool {
+	needle = strings.ToLower(strings.TrimSpace(needle))
+	if needle == "" {
+		return false
+	}
+	// Multi-word phrases and longer tokens: plain contains is fine.
+	if len(needle) > 3 || strings.Contains(needle, " ") {
+		return strings.Contains(blob, needle)
+	}
+	// Short token: scan as whole word.
+	for _, w := range strings.FieldsFunc(blob, func(r rune) bool {
+		return r == ' ' || r == '/' || r == '|' || r == ',' || r == '-' || r == '_' || r == '.' || r == '(' || r == ')'
+	}) {
+		if w == needle {
+			return true
+		}
+	}
+	return false
 }
 
 func stripRoleNoise(blob string) string {

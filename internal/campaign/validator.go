@@ -63,11 +63,11 @@ func (c *CampaignConfig) Validate() error {
 			return fmt.Errorf("ideal customer: %w", err)
 		}
 	}
-	if err := validateEmployeeBand(c.IdealCustomer.EmployeeMin, c.IdealCustomer.EmployeeMax); err != nil {
-		return fmt.Errorf("ideal customer: %w", err)
-	}
-	if len(c.IdealCustomer.CompanySizes) == 0 && c.IdealCustomer.EmployeeMin == 0 && c.IdealCustomer.EmployeeMax == 0 {
-		return errors.New("ideal customer: company size labels or employee_min/employee_max band is required")
+	// Size = market labels only (SMB / Mid / Enterprise). employee_min/max ignored.
+	c.IdealCustomer.EmployeeMin = 0
+	c.IdealCustomer.EmployeeMax = 0
+	if len(c.IdealCustomer.CompanySizes) == 0 {
+		return errors.New("ideal customer: at least one company size is required (SMB, Mid Market, or Enterprise)")
 	}
 
 	// 3. Decision Maker Roles (buyer titles) - required for job-change people search

@@ -316,11 +316,9 @@ export type ICPDraft = {
   competitors: string[];
   keywords: string[];
   buying_signals: string[];
-  /** Numeric headcount band for discovery providers (preferred over vague size alone). */
-  employee_min?: number;
-  employee_max?: number;
   /** Strategic job-change window; product default 150 days. */
   job_change_max_days?: number;
+  // employee_min/max removed — size is company_sizes only (SMB / Mid / Enterprise).
 };
 
 const VAGUE_REGIONS = new Set([
@@ -350,21 +348,8 @@ function validateICPDraft(icp: ICPDraft): string | null {
   if (onlyVague) {
     return "Regions must be concrete countries (e.g. United States), not only Global.";
   }
-  const hasSizes = (icp.company_sizes?.length ?? 0) > 0;
-  const hasBand =
-    (icp.employee_min != null && icp.employee_min > 0) ||
-    (icp.employee_max != null && icp.employee_max > 0);
-  if (!hasSizes && !hasBand) {
-    return "Add company size labels or an employee min/max band.";
-  }
-  if (
-    icp.employee_min != null &&
-    icp.employee_max != null &&
-    icp.employee_min > 0 &&
-    icp.employee_max > 0 &&
-    icp.employee_min > icp.employee_max
-  ) {
-    return "employee_min cannot exceed employee_max.";
+  if (!(icp.company_sizes?.length > 0)) {
+    return "Add at least one company size (SMB, Mid Market, or Enterprise).";
   }
   const days = icp.job_change_max_days ?? 150;
   if (days < 1 || days > 365) {
@@ -380,14 +365,22 @@ export async function getICPDraft(): Promise<ICPDraft | null> {
   const [row] = await sql<{ icp: unknown }[]>`
     select icp from campaigns where id = ${ctx.campaignId}`;
   if (!row || !row.icp) return null;
+  let draft: ICPDraft | null = null;
   if (typeof row.icp === "string") {
     try {
-      return JSON.parse(row.icp) as ICPDraft;
+      draft = JSON.parse(row.icp) as ICPDraft;
     } catch {
       return null;
     }
+  } else {
+    draft = row.icp as ICPDraft;
   }
-  return row.icp as ICPDraft;
+  if (draft) {
+    // Legacy fields — size is company_sizes labels only.
+    delete (draft as { employee_min?: number }).employee_min;
+    delete (draft as { employee_max?: number }).employee_max;
+  }
+  return draft;
 }
 
 export async function saveICP(
@@ -397,11 +390,14 @@ export async function saveICP(
   if (!ctx?.campaignId) return { error: "No campaign yet." };
 
   // Harden ICP before discovery use (titles, geo, size, 150d window).
+  // Strip legacy employee_min/max — size is market labels only.
+  const { employee_min: _emin, employee_max: _emax, ...rest } = icp as ICPDraft & {
+    employee_min?: number;
+    employee_max?: number;
+  };
   const normalized: ICPDraft = {
-    ...icp,
+    ...rest,
     job_change_max_days: icp.job_change_max_days ?? 150,
-    employee_min: icp.employee_min ?? undefined,
-    employee_max: icp.employee_max ?? undefined,
     buying_signals:
       icp.buying_signals?.length > 0
         ? icp.buying_signals

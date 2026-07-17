@@ -38,8 +38,7 @@ export default async function LaunchPage() {
               industries: icp.industries ?? [],
               regions: icp.regions ?? [],
               company_sizes: icp.company_sizes ?? [],
-              employee_min: icp.employee_min,
-              employee_max: icp.employee_max,
+
               job_change_max_days: icp.job_change_max_days ?? 150,
               buying_signals: icp.buying_signals ?? [],
             }

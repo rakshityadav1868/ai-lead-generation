@@ -13,9 +13,7 @@ import (
 func saasICP() clay.ICPCriteria {
 	return clay.ICPCriteria{
 		Industries:       []string{"SaaS", "Software", "AI Infrastructure", "Developer Tools"},
-		EmployeeMin:      20,
-		EmployeeMax:      500,
-		CompanySizes:     []string{"SMB", "Mid Market"},
+		CompanySizes:     []string{"SMB", "Mid Market"}, // labels only — no employee_min/max
 		Regions:          []string{"United States", "United Kingdom", "Canada"},
 		Exclusions:       []string{"intern", "student"},
 		Competitors:      []string{"CompetitorCorp", "https://www.linkedin.com/company/rival-saas"},
@@ -171,7 +169,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 				CompanyHQCountry:     "United States",
 			},
 			want:    false,
-			failSub: "employee count",
+			failSub: "size",
 		},
 		{
 			name: "fail_competitor_company",
@@ -288,17 +286,151 @@ func TestCriteriaFromExport_MapsICP(t *testing.T) {
 		Titles:           []string{"CTO", "VP Sales"},
 		Industries:       []string{"SaaS"},
 		Regions:          []string{"United States"},
-		EmployeeMin:      20,
-		EmployeeMax:      500,
+		CompanySizes:     []string{"SMB", "Mid Market"},
 		ExcludeCompanies: []string{"BadCo"},
 		JobChangeMaxDays: 150,
 	}
 	c := clay.CriteriaFromExport(exp)
-	if len(c.TargetTitles) != 2 || c.EmployeeMin != 20 || c.JobChangeMaxDays != 150 {
+	if len(c.TargetTitles) != 2 || c.JobChangeMaxDays != 150 {
 		t.Fatalf("%+v", c)
+	}
+	if len(c.CompanySizes) != 2 {
+		t.Fatalf("sizes %v", c.CompanySizes)
 	}
 	if c.Exclusions[0] != "BadCo" {
 		t.Fatalf("exclusions %v", c.Exclusions)
+	}
+}
+
+func TestProductSizeBounds_Ladder(t *testing.T) {
+	// SMB + Mid → 1–500
+	icp := clay.ICPCriteria{CompanySizes: []string{"SMB", "Mid Market"}}
+	dec := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
+		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
+		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
+		CompanyEmployeeCount: 400,
+	})
+	// Need titles for person fit — set full saasICP fields except sizes
+	icp = saasICP()
+	icp.CompanySizes = []string{"SMB", "Mid Market"}
+	dec = clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
+		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
+		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
+		CompanyEmployeeCount: 400,
+	})
+	if !dec.Qualified {
+		t.Fatalf("400 should pass SMB+Mid 1-500: %s", dec.Label)
+	}
+	dec = clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
+		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
+		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
+		CompanyEmployeeCount: 800,
+	})
+	if dec.Qualified {
+		t.Fatalf("800 must fail SMB+Mid max 500: %s", dec.Label)
+	}
+
+	// Mid only → 250–500
+	icp.CompanySizes = []string{"Mid Market"}
+	dec = clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
+		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
+		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
+		CompanyEmployeeCount: 100,
+	})
+	if dec.Qualified {
+		t.Fatalf("100 must fail Mid-only min 250: %s", dec.Label)
+	}
+	dec = clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
+		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
+		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
+		CompanyEmployeeCount: 300,
+	})
+	if !dec.Qualified {
+		t.Fatalf("300 should pass Mid-only 250-500: %s", dec.Label)
+	}
+
+	// Enterprise only → 500+, no upper
+	icp.CompanySizes = []string{"Enterprise"}
+	dec = clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
+		CompanyName: "Mega Corp", JobChangeDate: recentStart(),
+		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
+		CompanyEmployeeCount: 12000,
+	})
+	if !dec.Qualified {
+		t.Fatalf("12k should pass Enterprise 500+: %s", dec.Label)
+	}
+	dec = clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
+		CompanyName: "Tiny Co", JobChangeDate: recentStart(),
+		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
+		CompanyEmployeeCount: 100,
+	})
+	if dec.Qualified {
+		t.Fatalf("100 must fail Enterprise min 500: %s", dec.Label)
+	}
+}
+
+func TestSizeMatch_BlocksWellKnownEnterpriseWithoutHeadcount(t *testing.T) {
+	icp := saasICP() // SMB + Mid Market
+	// No CompanyEmployeeCount — free Clay path.
+	dec := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:    signalstore.KindJobChange,
+		Name:          "Josh",
+		Title:         "Director, Enterprise Sales",
+		CompanyName:   "New Relic",
+		JobChangeDate: recentStart(),
+		CompanyIndustry:  "Software Development",
+		CompanyHQCountry: "United States",
+	})
+	if dec.Qualified {
+		t.Fatalf("New Relic must fail size gate: %s", dec.Label)
+	}
+	// User-facing reason: plain size fail only — never mega-list wording.
+	low := strings.ToLower(dec.Label)
+	if !strings.Contains(low, "size") {
+		t.Fatalf("want size fail reason, got %q", dec.Label)
+	}
+	for _, ban := range []string{"mega", "well-known", "large employer", "new relic"} {
+		if strings.Contains(low, ban) {
+			t.Fatalf("must not expose mega list in reason (found %q): %s", ban, dec.Label)
+		}
+	}
+
+	// True mid-market unknown brand still soft-passes without headcount.
+	dec2 := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:       signalstore.KindJobChange,
+		Name:             "Ada",
+		Title:            "VP Sales",
+		CompanyName:      "Northstar Analytics",
+		JobChangeDate:    recentStart(),
+		CompanyIndustry:  "SaaS",
+		CompanyHQCountry: "United States",
+	})
+	if !dec2.Qualified {
+		t.Fatalf("unknown SMB/mid brand should still qualify: %s", dec2.Label)
+	}
+}
+
+func TestSizeMatch_HardFailWhenCountOutsideBand(t *testing.T) {
+	icp := saasICP()
+	dec := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:           signalstore.KindJobChange,
+		Name:                 "Hank",
+		Title:                "VP Sales",
+		CompanyName:          "MegaSoft Inc",
+		JobChangeDate:        recentStart(),
+		CompanyIndustry:      "Software Development",
+		CompanyEmployeeCount: 12000,
+		CompanyHQCountry:     "United States",
+	})
+	if dec.Qualified {
+		t.Fatalf("12k employees must fail: %s", dec.Label)
 	}
 }
 
