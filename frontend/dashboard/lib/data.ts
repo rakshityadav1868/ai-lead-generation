@@ -116,6 +116,35 @@ export interface Contact {
   proofUrl: string;
   /** "post" | "profile" | "link" - drives the Proof button label. */
   proofKind: string;
+  /** Campaign id for hide/unhide API. */
+  campaignId?: string;
+  /** Buyer-side classification (Phase 2+). */
+  classification?: {
+    sellsToType?: string;
+    industries?: string[];
+    buyerMarketSize?: string;
+    salesMotion?: string;
+    isSoftware?: boolean;
+    buildsOwnTooling?: boolean;
+    productCategory?: string;
+    productCategoryConfidence?: number;
+    confidence?: number;
+    reason?: string;
+  };
+  /** Visibility: visible | auto_hidden | hidden | unhidden */
+  visibilityState?: string;
+  hideReason?: string;
+  hideRule?: string;
+  /** True when auto/user hidden (excluded from default list). */
+  isHidden?: boolean;
+  /** True when Match flagged (e.g. low conf / own tooling) but still shown. */
+  classFlag?: boolean;
+  /**
+   * User-relative relation from product_category matrix:
+   * competitor | partner | different_market | normal | unknown
+   */
+  relation?: string;
+  classCompanyId?: string;
 }
 
 export interface Draft {

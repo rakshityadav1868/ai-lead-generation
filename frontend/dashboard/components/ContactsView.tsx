@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Linkedin, Search, Plus, MoreHorizontal, ExternalLink } from "lucide-react";
 import { contacts, type Contact, type Agent } from "@/lib/data";
 import { Avatar } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { correctRelation, hideContact, unhideContact } from "@/lib/api/classification";
 
 // ── Fire score ──────────────────────────────────────────────────────────────
 // Maps real fit confidence (0-100) to 1-3 fires.
@@ -92,16 +93,51 @@ function TextWithPostLink({
 }
 
 // ── Filter tabs ─────────────────────────────────────────────────────────────
-const FILTERS = ["All contacts", "Qualified", "Contacted", "Replied", "Meeting Booked"] as const;
+const FILTERS = [
+  "All contacts",
+  "Hidden",
+  "Qualified",
+  "Contacted",
+  "Replied",
+  "Meeting Booked",
+] as const;
 type Filter = (typeof FILTERS)[number];
 
 const filterToStatus: Record<Filter, string | null> = {
   "All contacts": null,
+  Hidden: null,
   Qualified: "Qualified",
   Contacted: "Contacted",
   Replied: "Replied",
   "Meeting Booked": "Meeting Booked",
 };
+
+function hideBannerLines(all: Contact[]): { total: number; lines: string[] } {
+  const hidden = all.filter((c) => c.isHidden);
+  const byRule = new Map<string, number>();
+  for (const c of hidden) {
+    const key = c.hideRule || c.hideReason || "filtered";
+    byRule.set(key, (byRule.get(key) || 0) + 1);
+  }
+  const lines = Array.from(byRule.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([rule, n]) => {
+      const label =
+        rule === "sells_to_type"
+          ? "sell outside your buyer type"
+          : rule === "sells_to_industry"
+            ? "sell outside your target verticals"
+            : rule === "buyer_market_size"
+              ? "small addressable market — likely named-account sales"
+              : rule === "sales_motion"
+                ? "excluded sales motion"
+                : rule === "user_hide"
+                  ? "manually hidden"
+                  : rule;
+      return `${n}  ${label}`;
+    });
+  return { total: hidden.length, lines };
+}
 
 export function ContactsView({
   initialContacts,
@@ -122,6 +158,9 @@ export function ContactsView({
   const seenRef = useRef<Set<string>>(new Set());
 
   const all = initialContacts ?? contacts;
+  const banner = hideBannerLines(all);
+  const visibleAll = all.filter((c) => !c.isHidden);
+  const hiddenAll = all.filter((c) => c.isHidden);
 
   // Mark newly arrived rows for a soft highlight (1, then 1, then 1).
   useEffect(() => {
@@ -151,19 +190,43 @@ export function ContactsView({
     return () => clearTimeout(t);
   }, [all, latestNewId]);
 
-  const list = all.filter((c) => {
-    const statusOk = !filterToStatus[filter] || c.status === filterToStatus[filter];
+  const pool = filter === "Hidden" ? hiddenAll : visibleAll;
+  const list = pool.filter((c) => {
+    if (filter !== "Hidden" && filter !== "All contacts") {
+      const want = filterToStatus[filter];
+      if (want && c.status !== want) return false;
+    }
     const q = search.toLowerCase();
-    const searchOk =
+    return (
       !q ||
       c.name.toLowerCase().includes(q) ||
       c.company.toLowerCase().includes(q) ||
-      c.role.toLowerCase().includes(q);
-    return statusOk && searchOk;
+      c.role.toLowerCase().includes(q)
+    );
   });
 
   return (
     <div className="space-y-4">
+      {banner.total > 0 && filter !== "Hidden" ? (
+        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/80 px-4 py-3 text-[13px] text-ink">
+          <p className="font-semibold text-ink">
+            {banner.total} lead{banner.total === 1 ? "" : "s"} hidden
+          </p>
+          <ul className="mt-1 space-y-0.5 text-[12px] text-ink-soft">
+            {banner.lines.slice(0, 6).map((line) => (
+              <li key={line}>· {line}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => setFilter("Hidden")}
+            className="mt-2 text-[12px] font-medium text-leaf-700 underline-offset-2 hover:underline"
+          >
+            Review hidden leads
+          </button>
+        </div>
+      ) : null}
+
       {/* ── Top bar ── */}
       <div className="flex flex-wrap items-center gap-3">
         {/* Search */}
@@ -186,14 +249,18 @@ export function ContactsView({
         >
           {FILTERS.map((f) => (
             <option key={f} value={f}>
-              {f}
+              {f === "Hidden" ? `Hidden (${hiddenAll.length})` : f}
             </option>
           ))}
         </select>
 
-        {/* Lead count - product contacts for this agent (search/filter may hide some rows) */}
+        {/* Lead count */}
         <span className="text-[13px] text-ink-soft">
-          {list.length === all.length ? `${all.length} leads` : `${list.length} of ${all.length} leads`}
+          {filter === "Hidden"
+            ? `${list.length} hidden`
+            : list.length === visibleAll.length
+              ? `${visibleAll.length} leads`
+              : `${list.length} of ${visibleAll.length} leads`}
         </span>
 
         {/* Add lead sources */}
@@ -208,9 +275,26 @@ export function ContactsView({
 
       {/* ── Table ── */}
       {list.length === 0 ? (
-        <div className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-ink/10 p-6 text-center">
+        <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-ink/10 p-6 text-center">
           {listening ? (
             <>
+              {/* Small white status chip while discovery is running */}
+              <div
+                className="relative overflow-hidden rounded-xl border border-ink/8 bg-white px-4 py-2.5 shadow-soft"
+                role="status"
+                aria-live="polite"
+              >
+                <div className="finding-leads-shimmer pointer-events-none absolute inset-0" aria-hidden />
+                <div className="relative flex items-center gap-2.5">
+                  <span className="relative flex size-2 shrink-0">
+                    <span className="pulse-dot absolute inline-flex size-full rounded-full bg-leaf-400 opacity-60" />
+                    <span className="relative inline-flex size-2 rounded-full bg-leaf-500" />
+                  </span>
+                  <span className="text-[12px] font-medium tracking-tight text-ink">
+                    Finding leads…
+                  </span>
+                </div>
+              </div>
               <p className="text-[13px] font-medium text-ink">Listening for the first match</p>
               <p className="max-w-sm text-[12px] leading-relaxed text-mist">
                 Your agent is active. Profiles appear here as soon as we spot intent - one at a time.
@@ -225,21 +309,33 @@ export function ContactsView({
           <table className="w-full min-w-[720px] border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-ink/8">
-                {["CONTACT", "SIGNAL / WHY", "SCORE", "OUTREACH STEP", "CREATED", "SOURCE", ""].map(
-                  (h) => (
-                    <th
-                      key={h || "actions"}
-                      className="px-4 py-3 text-left text-[11px] font-semibold tracking-[0.08em] text-mist first:pl-5 last:pr-4"
-                    >
-                      {h}
-                    </th>
-                  ),
-                )}
+                {[
+                  "CONTACT",
+                  "SIGNAL / WHY",
+                  "BUYER FIT",
+                  "SCORE",
+                  "OUTREACH STEP",
+                  "CREATED",
+                  "SOURCE",
+                  "",
+                ].map((h) => (
+                  <th
+                    key={h || "actions"}
+                    className="px-4 py-3 text-left text-[11px] font-semibold tracking-[0.08em] text-mist first:pl-5 last:pr-4"
+                  >
+                    {h}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-ink/6">
               {list.map((c) => (
-                <ContactRow key={c.id} contact={c} isNew={flashIds.has(c.id)} />
+                <ContactRow
+                  key={c.id}
+                  contact={c}
+                  isNew={flashIds.has(c.id)}
+                  showUnhide={filter === "Hidden"}
+                />
               ))}
             </tbody>
           </table>
@@ -250,15 +346,58 @@ export function ContactsView({
 }
 
 // ── Row component ────────────────────────────────────────────────────────────
-function ContactRow({ contact: c, isNew }: { contact: Contact; isNew?: boolean }) {
+function ContactRow({
+  contact: c,
+  isNew,
+  showUnhide,
+}: {
+  contact: Contact;
+  isNew?: boolean;
+  showUnhide?: boolean;
+}) {
   const [rejected, setRejected] = useState(false);
+  const [pending, startTransition] = useTransition();
   if (rejected) return null;
+
+  const conf = c.classification?.confidence;
+  const missingAbout = /missing company about/i.test(c.classification?.reason || "");
+  // Prefer prose reason (with market size) — already normalized in helper.
+  let buyerLabel = c.classification?.reason || "";
+  if (!buyerLabel && !missingAbout && c.classification?.sellsToType) {
+    const parts = [
+      `Sells ${c.classification.sellsToType}`,
+      c.classification.industries?.slice(0, 2).join(", "),
+      c.classification.buyerMarketSize && c.classification.buyerMarketSize !== "unknown"
+        ? `market ${c.classification.buyerMarketSize}`
+        : "",
+    ].filter(Boolean);
+    buyerLabel = parts.join(" · ");
+  }
+  if (missingAbout && !buyerLabel) {
+    buyerLabel = "Not classified — need company About";
+  }
+  if (
+    buyerLabel &&
+    typeof conf === "number" &&
+    conf > 0 &&
+    conf < 0.5 &&
+    !missingAbout &&
+    !/· review$/i.test(buyerLabel)
+  ) {
+    buyerLabel = `${buyerLabel} · review`;
+  }
+  // Only show relation badges when meaningful (not normal / unknown).
+  const showRelation =
+    c.relation === "competitor" ||
+    c.relation === "partner" ||
+    c.relation === "different_market";
 
   return (
     <tr
       className={cn(
         "group transition-colors",
         isNew ? "bg-leaf-50/90 animate-[contactIn_0.45s_ease-out]" : "hover:bg-paper/60",
+        c.isHidden && "opacity-80",
       )}
     >
       {/* CONTACT */}
@@ -327,6 +466,52 @@ function ContactRow({ contact: c, isNew }: { contact: Contact; isNew?: boolean }
         ) : null}
       </td>
 
+      {/* BUYER FIT (classification) + relation badges */}
+      <td className="px-4 py-3 max-w-[220px]">
+        {c.isHidden && c.hideReason ? (
+          <p className="text-[11px] font-medium text-amber-800 leading-snug" title={c.hideReason}>
+            Hidden: {c.hideReason}
+          </p>
+        ) : (
+          <div className="space-y-1">
+            {showRelation && c.relation === "competitor" ? (
+              <span className="inline-flex rounded-md bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-red-700">
+                Competitor
+              </span>
+            ) : null}
+            {showRelation && c.relation === "partner" ? (
+              <span className="inline-flex rounded-md bg-leaf-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-leaf-800">
+                Partner
+              </span>
+            ) : null}
+            {showRelation && c.relation === "different_market" ? (
+              <span className="inline-flex rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                Adjacent
+              </span>
+            ) : null}
+            {buyerLabel ? (
+              <p
+                className={cn(
+                  "text-[11px] leading-snug line-clamp-3",
+                  c.relation === "competitor" ? "text-red-800 font-medium" : "text-ink-soft",
+                )}
+                title={buyerLabel}
+              >
+                {buyerLabel}
+              </p>
+            ) : (
+              <span className="text-[11px] text-mist">—</span>
+            )}
+            {c.classification?.productCategory &&
+            c.classification.productCategory !== "other" ? (
+              <p className="text-[10px] text-mist">
+                {c.classification.productCategory.replace(/_/g, " ")}
+              </p>
+            ) : null}
+          </div>
+        )}
+      </td>
+
       {/* SCORE (fire) */}
       <td className="px-4 py-3">
         <FireScore confidence={c.confidence} />
@@ -358,13 +543,82 @@ function ContactRow({ contact: c, isNew }: { contact: Contact; isNew?: boolean }
       {/* ACTIONS */}
       <td className="px-4 py-3 pr-4">
         <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-          <button
-            type="button"
-            onClick={() => setRejected(true)}
-            className="text-[12px] font-medium text-ink-soft hover:text-red-600 transition-colors"
-          >
-            Reject
-          </button>
+          {showUnhide || c.isHidden ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                startTransition(async () => {
+                  try {
+                    await unhideContact(c.id, c.campaignId);
+                    setRejected(true); // drop from hidden list until refresh
+                  } catch {
+                    /* ignore */
+                  }
+                });
+              }}
+              className="text-[12px] font-medium text-leaf-700 hover:text-leaf-800 transition-colors"
+            >
+              {pending ? "…" : "Unhide"}
+            </button>
+          ) : (
+            <>
+              {c.relation === "competitor" ? (
+                <button
+                  type="button"
+                  disabled={pending}
+                  title="Not a competitor for me"
+                  onClick={() => {
+                    startTransition(async () => {
+                      try {
+                        await correctRelation(c.id, "not_competitor", c.campaignId);
+                      } catch {
+                        /* ignore */
+                      }
+                    });
+                  }}
+                  className="text-[11px] font-medium text-ink-soft hover:text-ink"
+                >
+                  Not competitor
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={pending}
+                  title="Mark as competitor"
+                  onClick={() => {
+                    startTransition(async () => {
+                      try {
+                        await correctRelation(c.id, "competitor", c.campaignId);
+                      } catch {
+                        /* ignore */
+                      }
+                    });
+                  }}
+                  className="text-[11px] font-medium text-ink-soft hover:text-red-700"
+                >
+                  Competitor
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  startTransition(async () => {
+                    try {
+                      await hideContact(c.id, "manually hidden by user", c.campaignId);
+                      setRejected(true);
+                    } catch {
+                      setRejected(true);
+                    }
+                  });
+                }}
+                className="text-[12px] font-medium text-ink-soft hover:text-red-600 transition-colors"
+              >
+                Reject
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="rounded-lg p-1 text-mist hover:bg-paper hover:text-ink transition-colors"

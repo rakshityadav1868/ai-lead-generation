@@ -122,6 +122,22 @@ export interface PersonRow {
    * Backfills older contacts that only stored a keyword as signal url.
    */
   proof_source_url?: string | null;
+  /** Global companyclass id (plat:/dom:/name:). */
+  class_company_id?: string | null;
+  /** lead_visibility.state: visible | auto_hidden | hidden | unhidden */
+  visibility_state?: string | null;
+  hide_reason?: string | null;
+  hide_rule?: string | null;
+  class_sells_to_type?: string | null;
+  class_sells_to_industry?: string[] | null;
+  class_buyer_market_size?: string | null;
+  class_sales_motion?: string | null;
+  class_is_software?: boolean | null;
+  class_builds_own_tooling?: boolean | null;
+  class_product_category?: string | null;
+  class_product_category_confidence?: number | null;
+  class_confidence?: number | null;
+  class_reason?: string | null;
 }
 
 export interface QualificationRow {

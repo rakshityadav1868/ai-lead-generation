@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/companyclass"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/providerbridge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/linkedin"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
@@ -30,6 +31,11 @@ type server struct {
 	logger   *slog.Logger
 	provider llm.Provider
 	model    string
+
+	// Dedicated cheap model for company classification (deepseek-v4-flash).
+	// Independent of the server-wide provider used for strategy/drafts.
+	classProvider llm.Provider
+	classModel    string
 
 	// Browser/discovery settings (env-driven).
 	headless       bool
@@ -83,11 +89,21 @@ func main() {
 	logger.Info("database ready", "voyager_signal_store", true)
 
 	provider, model := buildProvider(logger, *providerFlag, *modelFlag)
+	// Company classification always uses cheapest capable model (deepseek-v4-flash),
+	// not the server-wide default (may be Gemini for other jobs).
+	classProv, classModel := companyclass.NewClassifyProvider()
+	logger.Info("company classification provider",
+		"model", classModel,
+		"cheap", companyclass.IsCheapClassifyModel(classModel),
+		"shadow", companyclass.ShadowEnabled(),
+	)
 	srv := &server{
 		store:          st,
 		logger:         logger,
 		provider:       provider,
 		model:          model,
+		classProvider:  classProv,
+		classModel:     classModel,
 		headless:       *headless,
 		browserEngine:  *browserFlag,
 		chromeProfile:  *chromeProf,
@@ -141,6 +157,15 @@ func main() {
 	mux.HandleFunc("POST /v1/clay/export", srv.handleClayExport)
 	mux.HandleFunc("POST /v1/clay/ingest", srv.handleClayIngest)
 	mux.HandleFunc("POST /v1/clay/run", srv.handleClayRun)
+
+	// Company classification layer (Phases 2–4): summary, hide/unhide, ICP filter.
+	mux.HandleFunc("GET /v1/classification/summary", srv.handleClassificationSummary)
+	mux.HandleFunc("POST /v1/classification/unhide", srv.handleClassificationUnhide)
+	mux.HandleFunc("POST /v1/classification/hide", srv.handleClassificationHide)
+	mux.HandleFunc("POST /v1/classification/icp", srv.handleClassificationICP)
+	mux.HandleFunc("POST /v1/classification/reapply", srv.handleClassificationReapply)
+	mux.HandleFunc("POST /v1/classification/product-category", srv.handleSetProductCategory)
+	mux.HandleFunc("POST /v1/classification/correct", srv.handleClassificationCorrect)
 	// Local agent: LinkedIn Voyager runs on the USER machine; server never sees li_at.
 	mux.HandleFunc("GET /v1/local-agent/campaign", srv.handleLocalAgentCampaign)
 	mux.HandleFunc("GET /v1/local-agent/jobs", srv.handleLocalAgentClaimJobs)

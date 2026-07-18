@@ -178,3 +178,20 @@ func (d *DeepSeekProvider) Complete(ctx context.Context, req CompletionRequest) 
 		},
 	}, nil
 }
+
+// IsRetryable reports transient DeepSeek API / network failures.
+func (d *DeepSeekProvider) IsRetryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	errMsg := err.Error()
+	return strings.Contains(errMsg, "429") ||
+		strings.Contains(errMsg, "RESOURCE_EXHAUSTED") ||
+		strings.Contains(errMsg, "500") ||
+		strings.Contains(errMsg, "502") ||
+		strings.Contains(errMsg, "503") ||
+		strings.Contains(errMsg, "connection reset") ||
+		strings.Contains(errMsg, "connection refused") ||
+		strings.Contains(errMsg, "EOF") ||
+		strings.Contains(errMsg, "timeout")
+}

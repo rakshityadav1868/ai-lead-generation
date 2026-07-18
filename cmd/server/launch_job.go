@@ -126,11 +126,13 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 						}
 					}
 					if len(leads) > 0 {
+						// Ingest first so class_company_id is on company rows, then classify + hide.
 						n, errs := s.store.IngestClayLeads(ctx, req.CampaignID, leads)
 						clayIngested = n
 						if len(errs) > 0 {
 							clayNote = strings.TrimSpace(clayNote + " ; ingest: " + errs[0].Error())
 						}
+						s.shadowClassifyCompaniesForCampaign(ctx, req.CampaignID, leads)
 						s.stageLabel(jobID,
 							fmt.Sprintf("%d new contacts (existing kept)", clayIngested), 42)
 					} else if clayNote == "" {

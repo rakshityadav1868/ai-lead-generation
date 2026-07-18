@@ -204,6 +204,8 @@ export type CampaignAnswers = {
   priority: string; // reply_rate | meetings | pipeline | revenue
   pain_points: string[];
   objections: string[];
+  /** Closed product category for competitor/partner detection (once per campaign). */
+  product_category?: string;
 };
 
 // Maps onboarding goals onto the pipeline's campaign goal enum.
@@ -234,6 +236,7 @@ export async function saveCampaignGoals(
   const answersJson = JSON.stringify({ ...answers, onboarding_goal: answers.goal });
 
   let campaignId = ctx.campaignId;
+  const productCat = (answers.product_category || "").trim();
   if (campaignId) {
     await sql`
       update campaigns set
@@ -243,6 +246,7 @@ export async function saveCampaignGoals(
         communication_style = ${TONE_MAP[answers.tone] ?? "professional"},
         custom_instructions = '',
         qualification_preferences = ${answersJson},
+        product_category = ${productCat},
         icp = null,
         strategy = null
       where id = ${campaignId}`;
@@ -250,12 +254,13 @@ export async function saveCampaignGoals(
     const [row] = await sql<{ id: string }[]>`
       insert into campaigns (
         user_id, business_profile_id, name, goal,
-        communication_style, custom_instructions, qualification_preferences, status
+        communication_style, custom_instructions, qualification_preferences,
+        product_category, status
       ) values (
         ${ctx.dbUserId}, ${ctx.businessProfileId}, ${answers.name},
         ${GOAL_MAP[answers.goal] ?? "find_new_customers"},
         ${TONE_MAP[answers.tone] ?? "professional"},
-        '', ${answersJson}, 'draft'
+        '', ${answersJson}, ${productCat}, 'draft'
       ) returning id`;
     campaignId = row.id;
   }

@@ -17,6 +17,20 @@ export const PeopleRepository = {
         c.website              as company_website,
         c.status               as company_status,
         c.qualification_status as company_qualification_status,
+        coalesce(c.class_company_id, '') as class_company_id,
+        coalesce(lv.state, 'visible') as visibility_state,
+        coalesce(lv.reason, '') as hide_reason,
+        coalesce(lv.rule, '') as hide_rule,
+        cc.sells_to_type as class_sells_to_type,
+        cc.sells_to_industry as class_sells_to_industry,
+        cc.buyer_market_size as class_buyer_market_size,
+        cc.sales_motion as class_sales_motion,
+        cc.is_software as class_is_software,
+        cc.builds_own_data_tooling as class_builds_own_tooling,
+        coalesce(cc.product_category, '') as class_product_category,
+        coalesce(cc.product_category_confidence, 0) as class_product_category_confidence,
+        cc.confidence as class_confidence,
+        coalesce(cc.reason, '') as class_reason,
         (
           select ls.source_url
           from linkedin_signals ls
@@ -38,6 +52,10 @@ export const PeopleRepository = {
         ) as proof_source_url
       from people p
       join companies c on c.id = p.company_id
+      left join lead_visibility lv
+        on lv.person_id = p.id and lv.campaign_id = p.campaign_id
+      left join company_classification cc
+        on cc.company_id = c.class_company_id
       where (${campaignId ?? null}::uuid is null or p.campaign_id = ${campaignId ?? null}::uuid)
         -- Soft-removed leads (invite expired unaccepted) drop out of Contacts.
         and coalesce(p.status, '') <> 'removed'

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/companyclass"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
@@ -130,16 +131,29 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 		return "", false, nil
 	}
 	nodeID := "warm_" + personKey
+	// Global classification key (plat:/dom:/name:) — join to company_classification.
+	classID := companyclass.ResolveID(sig.CompanyLinkedInURL, sig.CompanyDomain, coName)
+	coLI := strings.TrimSpace(sig.CompanyLinkedInURL)
+	coDomain := companyclass.NormalizeDomain(sig.CompanyDomain)
 	var companyID string
+	coAbout := strings.TrimSpace(sig.CompanyDescription)
+	coInd := strings.TrimSpace(sig.CompanyIndustry)
 	err = s.pool.QueryRow(ctx, `
 		insert into companies (
-			campaign_id, graph_node_id, source_key, name, linkedin_url, status, confidence
-		) values ($1, $2, $3, $4, $5, 'qualified', 80)
+			campaign_id, graph_node_id, source_key, name, website, linkedin_url,
+			description, about, industry, class_company_id, status, confidence
+		) values ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, 'qualified', 80)
 		on conflict (campaign_id, graph_node_id) do update set
-			name = excluded.name,
-			status = 'qualified'
+			name             = excluded.name,
+			website          = case when excluded.website <> '' then excluded.website else companies.website end,
+			linkedin_url     = case when excluded.linkedin_url <> '' then excluded.linkedin_url else companies.linkedin_url end,
+			description      = case when excluded.description <> '' then excluded.description else companies.description end,
+			about            = case when excluded.about <> '' then excluded.about else companies.about end,
+			industry         = case when excluded.industry <> '' then excluded.industry else companies.industry end,
+			class_company_id = case when excluded.class_company_id <> '' then excluded.class_company_id else companies.class_company_id end,
+			status           = 'qualified'
 		returning id`,
-		sig.CampaignID, nodeID, nodeID, coName, "",
+		sig.CampaignID, nodeID, nodeID, coName, coDomain, coLI, coAbout, coInd, classID,
 	).Scan(&companyID)
 	if err != nil {
 		return "", false, fmt.Errorf("store: warm lead company: %w", err)

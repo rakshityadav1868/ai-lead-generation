@@ -424,6 +424,100 @@ function mapCompanyStatus(row: CompanyRow): CompanyStatus {
   return "Reviewing";
 }
 
+/** Who typically buys this product — used for relation matrix (not full Clay ICP). */
+function defaultBuyersForProduct(cat: string): string[] {
+  switch (cat) {
+    case "lead_generation":
+    case "sales_engagement":
+    case "sales_intelligence":
+    case "data_enrichment":
+    case "crm":
+      return ["software_tech", "enterprise", "developers"];
+    case "marketing_automation":
+      return ["software_tech", "enterprise", "retail_ecommerce", "agencies_services"];
+    default:
+      return ["software_tech", "enterprise"];
+  }
+}
+
+/** Complementary GTM products only (Partner requires this + buyer overlap). */
+function isComplementaryProduct(userCat: string, coCat: string): boolean {
+  if (userCat === coCat) return false;
+  const pairs: Record<string, string[]> = {
+    lead_generation: ["sales_engagement", "data_enrichment", "sales_intelligence", "crm"],
+    sales_engagement: ["lead_generation", "data_enrichment", "sales_intelligence", "crm"],
+    data_enrichment: ["lead_generation", "sales_engagement", "sales_intelligence", "crm"],
+    sales_intelligence: ["lead_generation", "sales_engagement", "data_enrichment", "crm"],
+    crm: ["lead_generation", "sales_engagement", "data_enrichment", "marketing_automation"],
+  };
+  return (pairs[userCat] || []).includes(coCat);
+}
+
+function mapUserBuyerIndustries(labels: string[], productCategory?: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const lab of labels) {
+    const low = (lab || "").toLowerCase();
+    let v = "";
+    // For GTM products, do NOT map "Financial Services" into buyer set —
+    // that was marking bank software (Onyx) as Partner. Keep software/IT only.
+    if (/software|saas|tech|it service/.test(low)) v = "software_tech";
+    else if (/professional service|agency/.test(low)) v = "agencies_services";
+    else if (/enterprise|smb|mid.?market/.test(low)) v = "enterprise";
+    // finance_banking only if user product is vertical/fintech, not lead gen
+    else if (
+      /financ|bank/.test(low) &&
+      productCategory &&
+      !["lead_generation", "sales_engagement", "data_enrichment", "crm"].includes(
+        productCategory,
+      )
+    ) {
+      v = "finance_banking";
+    }
+    if (v && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  if (out.length === 0 && productCategory) {
+    return defaultBuyersForProduct(productCategory);
+  }
+  // Intersect with product defaults when both exist.
+  if (productCategory) {
+    const def = new Set(defaultBuyersForProduct(productCategory));
+    const inter = out.filter((x) => def.has(x));
+    if (inter.length > 0) return inter;
+  }
+  return out;
+}
+
+/**
+ * Relation matrix — Partner requires buyer_overlap AND complementary category.
+ * Normal → no badge.
+ */
+function relationOf(
+  productCategory: string | null | undefined,
+  companyBuyers: string[] | null | undefined,
+  userCategory: string,
+  userBuyers: string[],
+): string {
+  const co = (productCategory || "").toLowerCase().trim();
+  const us = (userCategory || "").toLowerCase().trim();
+  if (!us || us === "other" || !co || co === "other") return "unknown";
+
+  let ub = (userBuyers || []).map((x) => x.toLowerCase());
+  if (ub.length === 0) ub = defaultBuyersForProduct(us);
+
+  const buyers = (companyBuyers || []).map((x) => x.toLowerCase());
+  const sameCat = co === us;
+  const sameBuyer = ub.length > 0 && buyers.some((b) => ub.includes(b));
+
+  if (sameCat && sameBuyer) return "competitor";
+  if (sameCat && !sameBuyer) return "different_market"; // Adjacent
+  if (!sameCat && sameBuyer && isComplementaryProduct(us, co)) return "partner";
+  return "normal";
+}
+
 function buildGtmData(
   agentRows: AgentRow[],
   companyRows: CompanyRow[],
@@ -433,8 +527,15 @@ function buildGtmData(
   outreachRows: OutreachRow[],
   conversationRows: ConversationRow[],
   profileWebsite: string,
-  planContext: { qualificationRules: string; buyingSignalLabels: string[] }
+  planContext: {
+    qualificationRules: string;
+    buyingSignalLabels: string[];
+    userProductCategory?: string;
+    userBuyerIndustries?: string[];
+  }
 ): GtmData {
+  const userCat = planContext.userProductCategory || "";
+  const userBuyers = planContext.userBuyerIndustries || [];
   const qualByCompany = new Map<string, QualificationRow>();
   for (const q of qualificationRows) qualByCompany.set(q.company_id, q);
 
@@ -784,6 +885,73 @@ function buildGtmData(
       source: sourceLabel,
     });
 
+    const vis = (p.visibility_state || "visible").toLowerCase();
+    const isHidden = vis === "auto_hidden" || vis === "hidden";
+    const classConf = typeof p.class_confidence === "number" ? p.class_confidence : undefined;
+    // "review" only when we have a real classification but low confidence (<0.5).
+    // Missing-about (conf 0 / empty reason) is a different state — not "review" spam.
+    const missingAbout =
+      !p.class_reason ||
+      /missing company about/i.test(p.class_reason || "") ||
+      (classConf === 0 && !p.class_sells_to_type);
+    const relation = relationOf(
+      p.class_product_category,
+      p.class_sells_to_industry,
+      userCat,
+      userBuyers,
+    );
+    const catConf =
+      typeof p.class_product_category_confidence === "number"
+        ? p.class_product_category_confidence
+        : undefined;
+    const classFlag =
+      !missingAbout &&
+      !isHidden &&
+      ((!!p.class_builds_own_tooling) ||
+        (typeof classConf === "number" && classConf > 0 && classConf < 0.5) ||
+        relation === "competitor" ||
+        relation === "partner" ||
+        (typeof catConf === "number" && catConf > 0 && catConf < 0.5));
+
+    // Consistent structured buyer line (always same shape when we have fields).
+    let classReason = "";
+    if (missingAbout || /missing company about/i.test(p.class_reason || "")) {
+      classReason = "missing company about text";
+    } else if (p.class_sells_to_type || p.class_sells_to_industry?.length) {
+      const parts = [
+        p.class_sells_to_type ? `Sells ${p.class_sells_to_type}` : "",
+        p.class_sells_to_industry?.length
+          ? p.class_sells_to_industry.slice(0, 2).join(", ")
+          : "",
+        p.class_buyer_market_size && p.class_buyer_market_size !== "unknown"
+          ? `market ${p.class_buyer_market_size}`
+          : "",
+        p.class_sales_motion && p.class_sales_motion !== "unknown"
+          ? p.class_sales_motion.replace(/_/g, " ")
+          : "",
+      ].filter(Boolean);
+      classReason = parts.join(" · ");
+      // Prefer short buyer prose when it is better than structured skeleton.
+      const prose = (p.class_reason || "").trim();
+      if (
+        prose &&
+        prose.length <= 70 &&
+        !/domain|likely b2b|assume b2b|sells b2b ·/i.test(prose)
+      ) {
+        classReason = prose;
+        // Always append market size when missing from prose.
+        if (
+          p.class_buyer_market_size &&
+          p.class_buyer_market_size !== "unknown" &&
+          !/market /i.test(prose)
+        ) {
+          classReason += ` · market ${p.class_buyer_market_size}`;
+        }
+      }
+    } else if (p.class_reason) {
+      classReason = p.class_reason;
+    }
+
     contacts.push({
       id: p.id,
       name: p.name,
@@ -805,6 +973,29 @@ function buildGtmData(
       source: sourceLabel,
       proofUrl,
       proofKind,
+      campaignId: p.campaign_id,
+      classCompanyId: p.class_company_id || undefined,
+      classification:
+        p.class_sells_to_type || classReason || p.class_product_category
+          ? {
+              sellsToType: p.class_sells_to_type ?? undefined,
+              industries: p.class_sells_to_industry ?? undefined,
+              buyerMarketSize: p.class_buyer_market_size ?? undefined,
+              salesMotion: p.class_sales_motion ?? undefined,
+              isSoftware: p.class_is_software ?? undefined,
+              buildsOwnTooling: p.class_builds_own_tooling ?? undefined,
+              productCategory: p.class_product_category || undefined,
+              productCategoryConfidence: catConf,
+              confidence: classConf,
+              reason: classReason || undefined,
+            }
+          : undefined,
+      visibilityState: vis,
+      hideReason: p.hide_reason || undefined,
+      hideRule: p.hide_rule || undefined,
+      isHidden,
+      classFlag,
+      relation,
     });
 
     // Real drafts come from outreach_messages; when the pipeline has qualified
@@ -958,6 +1149,22 @@ export async function processGtmData(): Promise<GtmData> {
       PlannerRepository.getLatest(campaignId),
     ]);
 
+    // User product category for competitor/partner matrix (campaign-scoped).
+    let userProductCategory = "";
+    let campaignIndustries: string[] = [];
+    try {
+      const { getSql } = await import("../db/client");
+      const sql = getSql();
+      const [crow] = await sql<{ product_category: string; industries: string[] }[]>`
+        select coalesce(product_category, '') as product_category,
+               coalesce(industries, '{}') as industries
+        from campaigns where id = ${campaignId}`;
+      userProductCategory = crow?.product_category ?? "";
+      campaignIndustries = crow?.industries ?? [];
+    } catch {
+      /* column may not exist pre-migrate */
+    }
+
     const planContext = {
       qualificationRules:
         plan?.strategy ||
@@ -965,6 +1172,11 @@ export async function processGtmData(): Promise<GtmData> {
       buyingSignalLabels: (plan?.buying_signals ?? [])
         .map((s) => s.label)
         .filter(Boolean),
+      userProductCategory,
+      userBuyerIndustries: mapUserBuyerIndustries(
+        campaignIndustries,
+        userProductCategory,
+      ),
     };
 
     const data = buildGtmData(
