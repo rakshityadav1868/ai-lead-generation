@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
@@ -72,41 +75,50 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 	if name == "" {
 		return "", false, nil
 	}
-	li := strings.TrimSpace(sig.PersonLinkedInURL)
+	// Canonical /in/ URL only — drop broken / empty / company-page links.
+	li := clay.NormalizeLinkedInProfileURL(sig.PersonLinkedInURL)
+	if li == "" {
+		return "", false, nil
+	}
 	// Final gate: never write UI labels as contacts ("Available Positions", etc.).
 	if !signalstore.IsPlausibleWarmLead(name, sig.PersonTitle, li, "") {
 		return "", false, nil
 	}
 
-	// Unique by LinkedIn URL within campaign (preferred), else by person_key stub.
-	if li != "" {
-		var existed bool
-		if qerr := s.pool.QueryRow(ctx, `
-			select exists(
-				select 1 from people
-				where campaign_id = $1 and linkedin_url = $2 and linkedin_url <> ''
-			)`, sig.CampaignID, li).Scan(&existed); qerr != nil {
-			return "", false, fmt.Errorf("store: warm lead exists check: %w", qerr)
-		}
-		isNew = !existed
+	// Stable person_key across vanity renames (femi-i-XXX vs oluwafemi-…-XXX).
+	idKey := clay.LinkedInIdentityKey(li)
+	personKey := idKey
+	if personKey == "" {
+		personKey = sanitizeKey(li)
 	}
 
-	personKey := li
-	if personKey == "" {
-		personKey = "warm_" + sanitizeKey(name)
-	} else {
-		personKey = sanitizeKey(personKey)
+	// Unique by identity key or exact LinkedIn URL within campaign.
+	var existingID string
+	qerr := s.pool.QueryRow(ctx, `
+		select id::text from people
+		where campaign_id = $1 and (
+			person_key = $2
+			or (linkedin_url <> '' and linkedin_url = $3)
+		)
+		limit 1`, sig.CampaignID, personKey, li).Scan(&existingID)
+	if qerr == nil && existingID != "" {
+		// Already have this person — prefer longer/canonical vanity URL.
+		_, _ = s.pool.Exec(ctx, `
+			update people set
+				linkedin_url = case
+					when length($2) > length(coalesce(linkedin_url, '')) then $2
+					else linkedin_url
+				end,
+				person_key = $5,
+				title = coalesce(nullif($3, ''), title),
+				name = coalesce(nullif($4, ''), name)
+			where id = $1::uuid`, existingID, li, strings.TrimSpace(sig.PersonTitle), name, personKey)
+		return existingID, false, nil
 	}
-	if li == "" {
-		var existed bool
-		if qerr := s.pool.QueryRow(ctx, `
-			select exists(
-				select 1 from people where campaign_id = $1 and person_key = $2
-			)`, sig.CampaignID, personKey).Scan(&existed); qerr != nil {
-			return "", false, fmt.Errorf("store: warm lead key check: %w", qerr)
-		}
-		isNew = !existed
+	if qerr != nil && !errors.Is(qerr, pgx.ErrNoRows) {
+		return "", false, fmt.Errorf("store: warm lead exists check: %w", qerr)
 	}
+	isNew = true
 
 	// Real employer only - never invent "Warm lead" stubs for self-employed people.
 	coName := strings.TrimSpace(sig.CompanyName)
