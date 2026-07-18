@@ -221,8 +221,16 @@ func softwareBuyerRequired(icp ICPCriteria, blob, companyIndustry string) bool {
 	if isSoftwareNativeIndustry(companyIndustry) {
 		return false
 	}
-	// Matched a software-native ICP allow label (e.g. SaaS) → gate not needed.
-	if matchedSoftwareNativeAllow(blob, icp.Industries) {
+	// Pure operator vertical on the company (Financial Services, Healthcare, …)
+	// ALWAYS requires a real software-buyer signal. Do NOT skip this gate just
+	// because the marketing description contains "technology" and the ICP also
+	// lists "Technology" — that was the Concord false-positive path.
+	if isPureOperatorVertical(companyIndustry) {
+		return true
+	}
+	// Only treat software-native ICP labels as a free pass when they match the
+	// company INDUSTRY field (not fluffy description text).
+	if matchedSoftwareNativeAllow(companyIndustry, icp.Industries) {
 		return false
 	}
 	// Explicit industry_entries from ICP generation.
@@ -246,12 +254,19 @@ func softwareBuyerRequired(icp ICPCriteria, blob, companyIndustry string) bool {
 	return isPureOperatorVertical(companyIndustry) || matchedPureOperatorAllow(blob, icp.Industries)
 }
 
-func matchedSoftwareNativeAllow(blob string, allow []string) bool {
+// matchedSoftwareNativeAllow checks whether the company industry field itself
+// matches a software-native ICP allow label. Description text is intentionally
+// ignored ("technology-driven solutions" must not count as industry=Technology).
+func matchedSoftwareNativeAllow(companyIndustry string, allow []string) bool {
+	co := strings.ToLower(strings.TrimSpace(companyIndustry))
+	if co == "" {
+		return false
+	}
 	for _, ind := range allow {
 		if !isSoftwareNativeIndustry(ind) {
 			continue
 		}
-		if industryLabelInBlob(blob, ind) {
+		if industryLabelsOverlap(co, ind) || industryLabelInBlob(co, ind) {
 			return true
 		}
 	}
@@ -298,10 +313,19 @@ func industryLabelsOverlap(a, b string) bool {
 // looksLikeSoftwareBuyer is true when industry/description suggests the company
 // sells or buys software/tech (not a pure sector operator).
 func looksLikeSoftwareBuyer(blob, companyIndustry string) bool {
+	// Strong product/software evidence wins (loan origination SOFTWARE platform).
+	if hasStrongSoftwareBuyerSignal(blob) {
+		return true
+	}
+	// Pure operator ops language without product evidence
+	// ("credit administration", "$60B under administration", …).
+	if looksLikePureOperator(blob) {
+		return false
+	}
 	if isSoftwareNativeIndustry(companyIndustry) {
 		return true
 	}
-	return hasSoftwareBuyerSignal(blob)
+	return false
 }
 
 func isSoftwareNativeIndustry(s string) bool {
@@ -353,23 +377,76 @@ func isPureOperatorVertical(s string) bool {
 	return false
 }
 
-func hasSoftwareBuyerSignal(blob string) bool {
+// looksLikePureOperator detects credit admins / loan servicers / banks / hospitals
+// etc. even when marketing copy says "technology-driven".
+func looksLikePureOperator(blob string) bool {
+	blob = strings.ToLower(blob)
+	markers := []string{
+		// Concord-class: credit admin / loan servicing operators
+		"credit administration", "credit admin", "loan servicing", "loan servicer",
+		"under administration", "under admin", "accounts under administration",
+		"asset-backed finance", "asset backed finance", "loan administration",
+		"credit originators", "servicing for institutional",
+		"mortgage servicing", "loan portfolio servicing",
+		"payment processing for lenders", "billion under administration",
+		// Traditional finance operators (not fintech product cos)
+		"commercial bank", "retail bank", "private bank", "credit union",
+		"insurance carrier", "insurance company", "life insurance",
+		// Healthcare / education operators
+		"hospital network", "acute care hospital", "nursing home",
+		"school district", "university campus",
+		// Industrial / logistics pure ops
+		"shipping container", "freight forward", "port operator",
+	}
+	for _, m := range markers {
+		if strings.Contains(blob, m) {
+			return true
+		}
+	}
+	// "$Xb under administration" / "billion under administration"
+	if strings.Contains(blob, "under administration") ||
+		(strings.Contains(blob, "billion") && strings.Contains(blob, "administration")) {
+		return true
+	}
+	return false
+}
+
+// hasStrongSoftwareBuyerSignal requires product/software evidence — not vague
+// "technology-driven" marketing or "technology investor" (that's the PE firm).
+func hasStrongSoftwareBuyerSignal(blob string) bool {
 	blob = strings.ToLower(blob)
 	signals := []string{
-		"saas", "software", "platform", "fintech", "automation", "api",
-		"cloud", "b2b", "product-led", "product led", "developer",
-		"machine learning", "artificial intelligence", "digital product",
-		"tech company", "technology company", "enterprise software",
-		"app ", " application", "devops", "mlops", "cybersecurity",
-		"subscription software", "workflow software", "analytics software",
-		"sells software", "software vendor", "software company",
+		"saas", "software company", "software vendor", "software platform",
+		"enterprise software", "software product", "sells software",
+		"b2b saas", "cloud software", "subscription software",
+		"workflow software", "analytics software", "loan origination software",
+		"fintech platform", "fintech company", "fintech startup",
+		"developer tools", "api platform", "api-first", "api first",
+		"product-led", "product led growth",
+		"machine learning platform", "ai platform", "mlops",
+		"devops platform", "cybersecurity platform", "cybersecurity software",
+		// Clear product language
+		"our software", "our platform", "our saas", "software that",
+		"platform for", "saas for", "cloud platform",
 	}
 	for _, s := range signals {
 		if strings.Contains(blob, s) {
 			return true
 		}
 	}
+	// Standalone "software" / "saas" still count (product cos).
+	for _, tok := range []string{" saas ", " saas,", "saas ", " software ", " software,", "software "} {
+		padded := " " + blob + " "
+		if strings.Contains(padded, tok) {
+			return true
+		}
+	}
 	return false
+}
+
+// hasSoftwareBuyerSignal is kept for callers; delegates to strong signals.
+func hasSoftwareBuyerSignal(blob string) bool {
+	return hasStrongSoftwareBuyerSignal(blob)
 }
 
 // companyHardBlocked is true for clear non-ICP verticals readable from
