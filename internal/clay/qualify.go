@@ -190,18 +190,82 @@ func industryMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 		return matchTrue("no ICP industries configured")
 	}
 
-	// No enrichment: Clay people search already applied industry filters when
-	// possible. We only hard-block clear non-ICP verticals from name/title
-	// (realty, bank, shipping containers, …). Unknown multi-word brands soft-pass
-	// so free search volume is not zeroed by name-only industry guessing.
+	// No enrichment: Clay free people search often returns name-only rows.
+	// Hard-block clear non-ICP verticals; require a positive B2B/tech name
+	// signal when the ICP includes pure operator verticals (Financial Services
+	// framing) so name-only "Concord" cannot soft-pass.
+	nameBlob := strings.ToLower(strings.Join([]string{
+		lead.Title, lead.CompanyName, lead.CompanyDomain,
+	}, " "))
 	if blocked, why := companyHardBlocked(lead.Title, lead.CompanyName, lead.CompanyDomain); blocked {
 		return matchFalse(why)
 	}
-	// Positive name signal still counts as a match (nice for audit labels).
+	if looksLikePureOperator(nameBlob) {
+		return matchFalse("company looks like pure operator (no industry enrichment)")
+	}
 	if ok, why := signalstore.CompanyICPFit(lead.Title, lead.CompanyName, lead.CompanyDomain, allow); ok {
+		// Explicit B2B/tech or allowlist hit → pass.
+		lowWhy := strings.ToLower(why)
+		if strings.Contains(lowWhy, "matches icp") || strings.Contains(lowWhy, "b2b") || strings.Contains(lowWhy, "tech icp") {
+			return matchTrue(why)
+		}
+		// "unknown" soft-pass from CompanyICPFit: only allow when ICP is not
+		// framing pure operator verticals (otherwise Concord-class names pass).
+		if strings.Contains(lowWhy, "unknown") && softwareBuyerGateActive(icp) {
+			if hasStrongSoftwareBuyerSignal(nameBlob) || hasB2BNameMarker(nameBlob) {
+				return matchTrue("company looks B2B/tech without industry enrich")
+			}
+			return matchFalse("company industry unknown - cannot verify software buyer")
+		}
 		return matchTrue(why)
 	}
+	if softwareBuyerGateActive(icp) {
+		if hasB2BNameMarker(nameBlob) {
+			return matchTrue("company name looks B2B/tech ICP")
+		}
+		return matchFalse("no company industry data - cannot verify software buyer")
+	}
 	return matchTrue("industry unknown - Clay industry filter assumed")
+}
+
+// softwareBuyerGateActive is true when the ICP includes pure operator verticals
+// (or explicit requires_software_buyer entries) so name-only soft-pass is unsafe.
+func softwareBuyerGateActive(icp ICPCriteria) bool {
+	for _, e := range icp.IndustryEntries {
+		label := strings.TrimSpace(e.Industry)
+		if label == "" {
+			continue
+		}
+		if e.RequiresSoftwareBuyer != nil {
+			if *e.RequiresSoftwareBuyer {
+				return true
+			}
+			continue
+		}
+		if isPureOperatorVertical(label) {
+			return true
+		}
+	}
+	for _, ind := range icp.Industries {
+		if isPureOperatorVertical(ind) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasB2BNameMarker(blob string) bool {
+	blob = strings.ToLower(blob)
+	for _, m := range []string{
+		"saas", "software", "fintech", "ai ", " ai", "cloud", "platform",
+		"tech", "devops", "mlops", "cyber", "data ", "analytics", "api",
+		"b2b", "startup", "labs", "systems", "digital",
+	} {
+		if strings.Contains(blob, m) {
+			return true
+		}
+	}
+	return false
 }
 
 func industryOrSector(industry string, allow []string) string {

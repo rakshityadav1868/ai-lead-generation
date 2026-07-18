@@ -394,6 +394,27 @@ func TestIndustryMatch_LegacyFlatIndustries_RejectsOperator(t *testing.T) {
 	}
 }
 
+// Clay free search often returns name-only rows (no industry/description).
+// Concord must not soft-pass when ICP includes Financial Services framing.
+func TestIndustryMatch_NoEnrichment_RejectsConcordNameOnly(t *testing.T) {
+	icp := saasICP()
+	icp.Industries = []string{"B2B SaaS", "Financial Services", "Technology"}
+	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
+
+	dec := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:    signalstore.KindJobChange,
+		Name:          "Andrew Coffey",
+		Title:         "Senior Vice President of Enterprise Sales | Partnerships",
+		CompanyName:   "Concord",
+		JobChangeDate: recentStart(),
+		// No CompanyIndustry / CompanyDescription — the real free-search path.
+		CompanyHQCountry: "United States",
+	})
+	if dec.Qualified {
+		t.Fatalf("name-only Concord must not soft-pass: %s industry=%+v", dec.Label, dec.IndustryMatch)
+	}
+}
+
 func TestProductSizeBounds_Ladder(t *testing.T) {
 	// SMB + Mid → 1–500
 	icp := clay.ICPCriteria{CompanySizes: []string{"SMB", "Mid Market"}}

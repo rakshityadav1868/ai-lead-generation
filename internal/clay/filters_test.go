@@ -59,6 +59,34 @@ func TestPeopleFilters_MapsInvalidIndustries(t *testing.T) {
 	}
 }
 
+// Bare "Financial Services" must not become Clay company_industries_include —
+// that flood returns pure operators (Concord). Search uses software/tech enums.
+func TestPeopleFilters_DropsBareFinancialServices(t *testing.T) {
+	exp := &clay.ExportRequest{
+		Titles:     []string{"VP Sales", "Head of Sales"},
+		Industries: []string{"B2B SaaS", "Financial Services", "Technology", "Professional Services"},
+		Regions:    []string{"United States"},
+	}
+	f := clay.PeopleFiltersForTest(exp)
+	inds, _ := f["company_industries_include"].([]string)
+	if len(inds) == 0 {
+		t.Fatalf("expected software/tech industries, got none: %v", f)
+	}
+	for _, ind := range inds {
+		if strings.EqualFold(ind, "Financial Services") {
+			t.Fatalf("bare Financial Services must not be a Clay search filter: %v", inds)
+		}
+		if strings.EqualFold(ind, "Professional Services") {
+			t.Fatalf("Professional Services must not be a Clay search filter: %v", inds)
+		}
+	}
+	// SaaS + Technology should still produce software-ish Clay enums.
+	joined := strings.ToLower(strings.Join(inds, " "))
+	if !strings.Contains(joined, "software") && !strings.Contains(joined, "technology") {
+		t.Fatalf("expected Software/Technology Clay enums, got %v", inds)
+	}
+}
+
 func TestPeopleFilters_MidOnly(t *testing.T) {
 	exp := &clay.ExportRequest{
 		Titles:       []string{"VP Sales"},

@@ -511,7 +511,16 @@ func isVagueRegionName(low string) bool {
 	}
 }
 
-// mapIndustriesToClay converts free-form ICP industries into Clay enum labels.
+// mapIndustriesToClay converts free-form ICP industries into Clay enum labels
+// used for company_industries_include (search recall).
+//
+// IMPORTANT: bare sector labels like "Financial Services" / "Professional Services"
+// must NOT be sent to Clay as-is. Clay's "Financial Services" enum returns pure
+// operators (loan servicers like Concord) AND fintech vendors. Scout is a B2B
+// software buyer finder — search should pull software/tech cos; the company-fit
+// gate then applies sector framing. Only explicit fintech/healthtech-style labels
+// map into vertical Clay enums.
+//
 // Unknown labels are dropped (better than 400). Defaults to Software Development
 // when the ICP clearly targets tech/SaaS but no enum matched.
 func mapIndustriesToClay(in []string) []string {
@@ -520,8 +529,8 @@ func mapIndustriesToClay(in []string) []string {
 	}
 	// Keyword → Clay allowed industry enum (from Public API fields catalog).
 	keywordMap := []struct {
-		keys  []string
-		clay  string
+		keys []string
+		clay string
 	}{
 		{[]string{"software development", "software"}, "Software Development"},
 		{[]string{"saas", "b2b saas"}, "Software Development"},
@@ -531,16 +540,19 @@ func mapIndustriesToClay(in []string) []string {
 		{[]string{"information technology", "it services", "it consulting"}, "Information Technology and Services"},
 		{[]string{"data infrastructure", "data analytics", "analytics"}, "Data Infrastructure and Analytics"},
 		{[]string{"computer and network security", "cybersecurity", "security software"}, "Computer and Network Security"},
-		{[]string{"fintech", "financial services", "finance"}, "Financial Services"},
+		// Fintech product cos only — NOT bare "financial services" / "finance"
+		// (those flood loan servicers / credit admins into Scout).
+		{[]string{"fintech", "insurtech", "wealthtech", "regtech"}, "Financial Services"},
 		{[]string{"marketing", "martech", "advertising"}, "Advertising Services"},
 		{[]string{"enterprise software"}, "Software Development"},
 		{[]string{"media"}, "Technology, Information and Media"},
 		{[]string{"marketplace"}, "Internet Marketplace Platforms"},
 		{[]string{"computer hardware"}, "Computer Hardware"},
 		{[]string{"biotech", "biotechnology"}, "Biotechnology"},
-		{[]string{"health", "healthcare", "healthtech"}, "Hospitals and Health Care"},
-		{[]string{"education", "edtech"}, "Education"},
-		{[]string{"ecommerce", "e-commerce", "retail"}, "Retail"},
+		// Healthtech software — not hospital operators.
+		{[]string{"healthtech", "health tech", "digital health"}, "Technology, Information and Internet"},
+		{[]string{"edtech", "ed tech"}, "Technology, Information and Internet"},
+		{[]string{"ecommerce", "e-commerce"}, "Internet Marketplace Platforms"},
 	}
 
 	// Exact Clay enums we commonly use (subset; full catalog is 457 values).
@@ -577,6 +589,24 @@ func mapIndustriesToClay(in []string) []string {
 		out = append(out, v)
 	}
 
+	// Pure operator Clay enums: never use as search filters unless the ICP
+	// label was an explicit *tech* vertical (handled via keywordMap above).
+	// Bare ICP "Financial Services" must not expand to Clay Financial Services.
+	operatorOnlyClay := map[string]bool{
+		"financial services":         true,
+		"hospitals and health care":  true,
+		"education":                  true,
+		"retail":                     true,
+		"professional services":      true,
+	}
+	// ICP free-text that is sector framing only (not a Clay search industry).
+	skipSearchLabels := map[string]bool{
+		"financial services": true, "finance": true, "banking": true,
+		"professional services": true, "healthcare": true, "health care": true,
+		"hospital": true, "hospitals": true, "education": true, "retail": true,
+		"manufacturing": true, "real estate": true, "insurance": true,
+	}
+
 	techHint := false
 	for _, raw := range in {
 		s := strings.TrimSpace(raw)
@@ -584,8 +614,21 @@ func mapIndustriesToClay(in []string) []string {
 			continue
 		}
 		low := strings.ToLower(s)
+		// Sector-framing labels stay on the ICP for the qualify gate, but are
+		// not sent to Clay people search (Concord-class false positives).
+		if skipSearchLabels[low] {
+			techHint = true // still prefer software/tech default below
+			continue
+		}
 		if exact, ok := knownExact[low]; ok {
+			if operatorOnlyClay[strings.ToLower(exact)] {
+				techHint = true
+				continue
+			}
 			add(exact)
+			if strings.Contains(exact, "Software") || strings.Contains(exact, "Technology") || strings.Contains(exact, "IT ") {
+				techHint = true
+			}
 			continue
 		}
 		matched := false
@@ -615,6 +658,7 @@ func mapIndustriesToClay(in []string) []string {
 	}
 	if len(out) == 0 && techHint {
 		add("Software Development")
+		add("Technology, Information and Internet")
 		add("Technology, Information and Internet")
 	}
 	// Cap to a few industries - keeps search focused + credits lower.
