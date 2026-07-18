@@ -311,11 +311,14 @@ func (c *PublicClient) peopleAtCompanyWithTitles(
 			if !companyNamesMatch(lead.CompanyName, companyName) {
 				continue
 			}
-			key := strings.ToLower(strings.TrimSpace(lead.LinkedInURL))
-			if key == "" || seenLI[key] {
+			idKey := LinkedInIdentityKey(lead.LinkedInURL)
+			if idKey == "" {
+				idKey = strings.ToLower(strings.TrimSpace(lead.LinkedInURL))
+			}
+			if idKey == "" || seenLI[idKey] {
 				continue
 			}
-			seenLI[key] = true
+			seenLI[idKey] = true
 			lead.SignalKind = kind
 			out = append(out, lead)
 			if len(out) >= limit {

@@ -33,15 +33,33 @@ func (s *Store) IngestClayLead(ctx context.Context, campaignID string, lead clay
 }
 
 // IngestClayLeads sorts by priority (job_change → hiring / Matches your ICP) then ingests.
+// Dedupes by LinkedIn identity key within the batch so vanity renames of the same
+// person (femi-i-XXX vs oluwafemi-…-XXX) only write once.
 func (s *Store) IngestClayLeads(ctx context.Context, campaignID string, leads []clay.PersonLead) (ingested int, errs []error) {
 	sorted := clay.SortPersonLeads(leads)
+	seenID := map[string]bool{}
 	for _, lead := range sorted {
-		_, _, err := s.IngestClayLead(ctx, campaignID, lead)
+		// Normalize + drop invalid LinkedIn before DB write.
+		lead.LinkedInURL = clay.NormalizeLinkedInProfileURL(lead.LinkedInURL)
+		if lead.LinkedInURL == "" {
+			continue
+		}
+		key := clay.LinkedInIdentityKey(lead.LinkedInURL)
+		if key == "" {
+			key = strings.ToLower(lead.LinkedInURL)
+		}
+		if seenID[key] {
+			continue
+		}
+		seenID[key] = true
+		_, isNew, err := s.IngestClayLead(ctx, campaignID, lead)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		ingested++
+		if isNew {
+			ingested++
+		}
 	}
 	return ingested, errs
 }

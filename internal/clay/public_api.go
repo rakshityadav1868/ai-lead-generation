@@ -808,8 +808,12 @@ func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind stri
 	name = strings.TrimSpace(name)
 	title = strings.TrimSpace(title)
 	company = strings.TrimSpace(company)
-	li = strings.TrimSpace(li)
-	if name == "" || li == "" || company == "" {
+	li = NormalizeLinkedInProfileURL(li)
+	if name == "" || company == "" {
+		return PersonLead{}, false
+	}
+	// Never ingest contacts without a usable LinkedIn /in/ profile URL.
+	if li == "" {
 		return PersonLead{}, false
 	}
 
