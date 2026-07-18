@@ -305,10 +305,22 @@ export async function startICPGeneration(): Promise<JobStart> {
   });
 }
 
+/** Per-industry buyer framing from ICP generation (software buyer vs pure operator). */
+export type IndustryEntry = {
+  industry: string;
+  buyer_framing?: string;
+  /** When true, company-fit requires a software/tech buyer signal beyond sector tag. */
+  requires_software_buyer?: boolean;
+  note?: string;
+};
+
 export type ICPDraft = {
   buyer_personas: { title: string; department?: string; seniority?: string; why?: string }[];
   job_titles: string[];
+  /** Short sector labels for Clay filters (e.g. "Financial Services"). */
   industries: string[];
+  /** Structured industry metadata (vendor vs operator / software buyer). Optional. */
+  industry_entries?: IndustryEntry[];
   company_sizes: string[];
   company_types: string[];
   regions: string[];

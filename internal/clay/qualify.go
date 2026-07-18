@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
@@ -30,11 +31,12 @@ func matchSkip(reason string) MatchResult {
 // Sourced from the campaign ICP already stored on the business profile / campaign.
 // Size is CompanySizes only (SMB / Mid Market / Enterprise) — no employee_min/max.
 type ICPCriteria struct {
-	Industries   []string
-	CompanySizes []string // SMB | Mid Market | Enterprise (and Startup)
-	Regions      []string // concrete countries
-	Exclusions   []string // company names / keywords to block
-	Competitors  []string
+	Industries      []string
+	IndustryEntries []campaign.IndustryEntry // optional; drives software-buyer gate
+	CompanySizes    []string                 // SMB | Mid Market | Enterprise (and Startup)
+	Regions         []string                 // concrete countries
+	Exclusions      []string                 // company names / keywords to block
+	Competitors     []string
 	JobChangeMaxDays int
 	TargetTitles     []string
 }
@@ -51,6 +53,7 @@ func CriteriaFromExport(exp *ExportRequest) ICPCriteria {
 	}
 	return ICPCriteria{
 		Industries:       append([]string{}, exp.Industries...),
+		IndustryEntries:  append([]campaign.IndustryEntry{}, exp.IndustryEntries...),
 		CompanySizes:     append([]string{}, exp.CompanySizes...),
 		Regions:          append([]string{}, exp.Regions...),
 		Exclusions:       append([]string{}, exp.ExcludeCompanies...),
@@ -164,15 +167,23 @@ func industryMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 	// Prefer enriched industry / description (hard match — container co case).
 	if industry != "" || desc != "" {
 		blob := strings.ToLower(industry + " " + desc)
-		if industryContainsAny(blob, allow) {
-			return matchTrue("industry match")
+		if !industryContainsAny(blob, allow) {
+			// Explicit industry present but not in ICP → hard fail.
+			if industry != "" {
+				return matchFalse(fmt.Sprintf("industry %q not in ICP", industry))
+			}
+			// Description only, no match.
+			return matchFalse("company description does not match ICP industries")
 		}
-		// Explicit industry present but not in ICP → hard fail.
-		if industry != "" {
-			return matchFalse(fmt.Sprintf("industry %q not in ICP", industry))
+		// Sector matched. Reject pure operators when the ICP industry requires a
+		// software/tech buyer (e.g. Concord tagged "Financial Services" but is a
+		// loan servicer, not a software buyer).
+		if softwareBuyerRequired(icp, blob, industry) && !looksLikeSoftwareBuyer(blob, industry) {
+			return matchFalse(fmt.Sprintf(
+				"industry %q matches sector but company is a pure operator, not a software buyer",
+				industryOrSector(industry, allow)))
 		}
-		// Description only, no match.
-		return matchFalse("company description does not match ICP industries")
+		return matchTrue("industry match")
 	}
 
 	if len(allow) == 0 {
@@ -191,6 +202,174 @@ func industryMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 		return matchTrue(why)
 	}
 	return matchTrue("industry unknown - Clay industry filter assumed")
+}
+
+func industryOrSector(industry string, allow []string) string {
+	if strings.TrimSpace(industry) != "" {
+		return industry
+	}
+	if len(allow) > 0 {
+		return allow[0]
+	}
+	return "unknown"
+}
+
+// softwareBuyerRequired is true when a sector match alone is insufficient —
+// the company must also look like a software/tech buyer (not a pure operator).
+func softwareBuyerRequired(icp ICPCriteria, blob, companyIndustry string) bool {
+	// Company already tagged as software-native → no extra gate.
+	if isSoftwareNativeIndustry(companyIndustry) {
+		return false
+	}
+	// Matched a software-native ICP allow label (e.g. SaaS) → gate not needed.
+	if matchedSoftwareNativeAllow(blob, icp.Industries) {
+		return false
+	}
+	// Explicit industry_entries from ICP generation.
+	if len(icp.IndustryEntries) > 0 {
+		for _, e := range icp.IndustryEntries {
+			label := strings.TrimSpace(e.Industry)
+			if label == "" {
+				continue
+			}
+			if !industryLabelInBlob(blob, label) && !industryLabelsOverlap(companyIndustry, label) {
+				continue
+			}
+			if e.RequiresSoftwareBuyer != nil {
+				return *e.RequiresSoftwareBuyer
+			}
+			// Entry present without flag: default true for pure verticals.
+			return !isSoftwareNativeIndustry(label)
+		}
+	}
+	// Legacy flat industries only: pure operator verticals require software buyer.
+	return isPureOperatorVertical(companyIndustry) || matchedPureOperatorAllow(blob, icp.Industries)
+}
+
+func matchedSoftwareNativeAllow(blob string, allow []string) bool {
+	for _, ind := range allow {
+		if !isSoftwareNativeIndustry(ind) {
+			continue
+		}
+		if industryLabelInBlob(blob, ind) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchedPureOperatorAllow(blob string, allow []string) bool {
+	for _, ind := range allow {
+		if isSoftwareNativeIndustry(ind) {
+			continue
+		}
+		if isPureOperatorVertical(ind) && industryLabelInBlob(blob, ind) {
+			return true
+		}
+	}
+	return false
+}
+
+func industryLabelInBlob(blob, label string) bool {
+	label = strings.ToLower(strings.TrimSpace(label))
+	if label == "" {
+		return false
+	}
+	if strings.Contains(blob, label) {
+		return true
+	}
+	for _, tok := range strings.Fields(label) {
+		if len(tok) >= 4 && strings.Contains(blob, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func industryLabelsOverlap(a, b string) bool {
+	a = strings.ToLower(strings.TrimSpace(a))
+	b = strings.ToLower(strings.TrimSpace(b))
+	if a == "" || b == "" {
+		return false
+	}
+	return a == b || strings.Contains(a, b) || strings.Contains(b, a)
+}
+
+// looksLikeSoftwareBuyer is true when industry/description suggests the company
+// sells or buys software/tech (not a pure sector operator).
+func looksLikeSoftwareBuyer(blob, companyIndustry string) bool {
+	if isSoftwareNativeIndustry(companyIndustry) {
+		return true
+	}
+	return hasSoftwareBuyerSignal(blob)
+}
+
+func isSoftwareNativeIndustry(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	if low == "" {
+		return false
+	}
+	natives := []string{
+		"saas", "b2b saas", "software", "software development", "developer tools",
+		"devtools", "technology, information and internet", "information technology",
+		"fintech", "martech", "salestech", "hrtech", "edtech", "healthtech", "insurtech",
+		"artificial intelligence", "machine learning", "cybersecurity", "cloud",
+		"enterprise software", "internet", "computer software", "it services",
+		"technology",
+	}
+	for _, n := range natives {
+		if low == n || strings.Contains(low, n) {
+			return true
+		}
+	}
+	return false
+}
+
+// isPureOperatorVertical flags sector labels that often match non-software operators
+// on LinkedIn (loan servicers, hospitals, banks, manufacturers, …).
+func isPureOperatorVertical(s string) bool {
+	if isSoftwareNativeIndustry(s) {
+		return false
+	}
+	low := strings.ToLower(strings.TrimSpace(s))
+	if low == "" {
+		return false
+	}
+	// Fintech/healthtech already handled as software-native above.
+	verticals := []string{
+		"financial services", "banking", "bank", "insurance", "credit",
+		"loan servicing", "loan servicer", "mortgage", "capital markets",
+		"healthcare", "hospital", "hospitality", "manufacturing", "retail",
+		"real estate", "construction", "logistics", "transportation",
+		"education", "government", "professional services", "legal services",
+		"accounting", "oil & gas", "oil and gas", "mining", "agriculture",
+		"utilities", "telecommunications", "media", "wholesale",
+	}
+	for _, v := range verticals {
+		if low == v || strings.Contains(low, v) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSoftwareBuyerSignal(blob string) bool {
+	blob = strings.ToLower(blob)
+	signals := []string{
+		"saas", "software", "platform", "fintech", "automation", "api",
+		"cloud", "b2b", "product-led", "product led", "developer",
+		"machine learning", "artificial intelligence", "digital product",
+		"tech company", "technology company", "enterprise software",
+		"app ", " application", "devops", "mlops", "cybersecurity",
+		"subscription software", "workflow software", "analytics software",
+		"sells software", "software vendor", "software company",
+	}
+	for _, s := range signals {
+		if strings.Contains(blob, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // companyHardBlocked is true for clear non-ICP verticals readable from

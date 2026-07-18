@@ -241,7 +241,22 @@ CAMPAIGN:
 RULES:
 - job_titles = who holds budget for this product (4-8 exact titles). Derive from value prop - no generic filler.
   Sales tools→VP Sales/CRO; marketing→CMO/Demand Gen; dev/infra→CTO/VP Eng; etc.
-- industries: 3-5 specific verticals (not only "SaaS" alone if more specific exists).
+- industries: 3-5 specific sector LABELS for search filters (short names Clay can map, e.g. "Financial Services", "B2B SaaS", "Healthcare").
+  Do NOT put long buyer-framing sentences into industries — those go in industry_entries.buyer_framing.
+- industry_entries (REQUIRED, one object per industries[] label): for each industry, do not just name the sector —
+  also infer whether the target company would itself be a software/technology buyer, not a pure operator in that sector.
+  Add requires_software_buyer (true/false) to each entry. If ambiguous, default to true and add a short note explaining the ambiguity.
+  Vendor vs operator:
+    - Vendor / software buyer: sells software/services or buys SaaS/automation tools (true fit for B2B SaaS sellers).
+    - Pure operator: runs in the sector without selling software (e.g. loan servicer, hospital, bank branch) — NOT a fit
+      when the user's product is B2B SaaS/tools, even if LinkedIn tags them with that industry.
+  Buyer framing must reflect the USER's product: if they sell B2B SaaS, frame as
+  "companies in [sector] that buy software/automation tools", not just "companies in [sector]".
+  WRONG industry thinking: bare "Financial Services" matching both fintech software vendors AND pure credit administrators.
+  RIGHT: industry="Financial Services", requires_software_buyer=true,
+    buyer_framing="Financial Services companies looking to adopt SaaS/automation tools".
+  For software-native labels (SaaS, Software, Developer Tools, FinTech product cos), requires_software_buyer may be false
+  only when the label itself already implies a tech/software company.
 - company_sizes: subset of Startup, SMB, Mid Market, Enterprise only (prefer SMB + Mid Market). NO employee_min/max.
 - regions: 2-4 CONCRETE countries (United States, United Kingdom, Canada, Germany…). NEVER use Global/Worldwide alone.
 - job_change_max_days: always 150.
@@ -253,7 +268,21 @@ Return JSON with exactly these fields:
 {
   "buyer_personas": [{"title":"...","department":"...","seniority":"...","why":"..."} 2-3],
   "job_titles": ["..."],
-  "industries": ["..."],
+  "industries": ["Financial Services", "B2B SaaS"],
+  "industry_entries": [
+    {
+      "industry": "Financial Services",
+      "buyer_framing": "Financial Services companies looking to adopt SaaS/automation tools",
+      "requires_software_buyer": true,
+      "note": "Exclude pure operators (loan servicers, credit admins) that do not buy software"
+    },
+    {
+      "industry": "B2B SaaS",
+      "buyer_framing": "B2B SaaS companies that buy GTM/sales/ops tooling",
+      "requires_software_buyer": false,
+      "note": "Label already implies software vendor"
+    }
+  ],
   "company_sizes": ["SMB","Mid Market"],
   "company_types": ["B2B SaaS"],
   "regions": ["United States","United Kingdom"],
@@ -288,17 +317,26 @@ Return JSON with exactly these fields:
 
 // generatedICP is the onboarding ICP JSON shape (mirrors frontend ICPDraft).
 type generatedICP struct {
-	BuyerPersonas    []map[string]any `json:"buyer_personas"`
-	JobTitles        []string         `json:"job_titles"`
-	Industries       []string         `json:"industries"`
-	CompanySizes     []string         `json:"company_sizes"`
-	CompanyTypes     []string         `json:"company_types"`
-	Regions          []string         `json:"regions"`
-	Exclusions       []string         `json:"exclusions"`
-	Competitors      []string         `json:"competitors"`
-	Keywords         []string         `json:"keywords"`
-	BuyingSignals    []string         `json:"buying_signals"`
-	JobChangeMaxDays int              `json:"job_change_max_days"`
+	BuyerPersonas    []map[string]any         `json:"buyer_personas"`
+	JobTitles        []string                 `json:"job_titles"`
+	Industries       []string                 `json:"industries"`
+	IndustryEntries  []campaignIndustryEntry  `json:"industry_entries,omitempty"`
+	CompanySizes     []string                 `json:"company_sizes"`
+	CompanyTypes     []string                 `json:"company_types"`
+	Regions          []string                 `json:"regions"`
+	Exclusions       []string                 `json:"exclusions"`
+	Competitors      []string                 `json:"competitors"`
+	Keywords         []string                 `json:"keywords"`
+	BuyingSignals    []string                 `json:"buying_signals"`
+	JobChangeMaxDays int                      `json:"job_change_max_days"`
+}
+
+// campaignIndustryEntry mirrors campaign.IndustryEntry in the ICP JSON blob.
+type campaignIndustryEntry struct {
+	Industry              string `json:"industry"`
+	BuyerFraming          string `json:"buyer_framing,omitempty"`
+	RequiresSoftwareBuyer *bool  `json:"requires_software_buyer,omitempty"`
+	Note                  string `json:"note,omitempty"`
 }
 
 // hardenGeneratedICP enforces Clay-ready fields so the UI always shows a valid ICP.
@@ -333,6 +371,10 @@ func hardenGeneratedICP(icp *generatedICP) {
 	if len(icp.JobTitles) == 0 {
 		icp.JobTitles = []string{"Founder", "CTO", "VP Engineering"}
 	}
+
+	// Normalize industries + industry_entries (sector labels vs buyer framing).
+	hardenIndustryEntries(icp)
+
 	if len(icp.Industries) == 0 {
 		icp.Industries = []string{"SaaS", "Developer Tools"}
 	}
@@ -362,6 +404,166 @@ func hardenGeneratedICP(icp *generatedICP) {
 	if len(icp.Exclusions) == 0 {
 		icp.Exclusions = []string{"intern", "student", "recruiter"}
 	}
+}
+
+// hardenIndustryEntries keeps industries[] as short sector labels for Clay
+// filters, and ensures industry_entries has requires_software_buyer (+ framing).
+func hardenIndustryEntries(icp *generatedICP) {
+	if icp == nil {
+		return
+	}
+
+	// If the model put framing sentences into industries[], strip them into entries.
+	var labels []string
+	labelSeen := map[string]bool{}
+	for _, raw := range icp.Industries {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		label := sectorLabelFromIndustryString(raw)
+		if label == "" {
+			continue
+		}
+		low := strings.ToLower(label)
+		if labelSeen[low] {
+			continue
+		}
+		labelSeen[low] = true
+		labels = append(labels, label)
+
+		// Seed entry from long string if model skipped industry_entries.
+		if len(raw) > len(label)+8 && !hasIndustryEntry(icp.IndustryEntries, label) {
+			req := true
+			if softwareNativeIndustryLabel(label) {
+				req = false
+			}
+			icp.IndustryEntries = append(icp.IndustryEntries, campaignIndustryEntry{
+				Industry:              label,
+				BuyerFraming:          raw,
+				RequiresSoftwareBuyer: &req,
+			})
+		}
+	}
+
+	// Entries may be the only source of labels.
+	for _, e := range icp.IndustryEntries {
+		label := sectorLabelFromIndustryString(e.Industry)
+		if label == "" {
+			continue
+		}
+		low := strings.ToLower(label)
+		if labelSeen[low] {
+			continue
+		}
+		labelSeen[low] = true
+		labels = append(labels, label)
+	}
+	icp.Industries = labels
+
+	// Ensure every label has an entry with a requires_software_buyer default.
+	byLabel := map[string]campaignIndustryEntry{}
+	for _, e := range icp.IndustryEntries {
+		label := sectorLabelFromIndustryString(e.Industry)
+		if label == "" {
+			continue
+		}
+		e.Industry = label
+		if e.RequiresSoftwareBuyer == nil {
+			req := !softwareNativeIndustryLabel(label)
+			e.RequiresSoftwareBuyer = &req
+		}
+		if strings.TrimSpace(e.BuyerFraming) == "" {
+			if *e.RequiresSoftwareBuyer {
+				e.BuyerFraming = label + " companies looking to adopt SaaS/automation tools"
+			} else {
+				e.BuyerFraming = label + " companies"
+			}
+		}
+		byLabel[strings.ToLower(label)] = e
+	}
+	for _, label := range icp.Industries {
+		low := strings.ToLower(label)
+		if _, ok := byLabel[low]; ok {
+			continue
+		}
+		req := !softwareNativeIndustryLabel(label)
+		framing := label + " companies"
+		if req {
+			framing = label + " companies looking to adopt SaaS/automation tools"
+		}
+		byLabel[low] = campaignIndustryEntry{
+			Industry:              label,
+			BuyerFraming:          framing,
+			RequiresSoftwareBuyer: &req,
+		}
+	}
+	out := make([]campaignIndustryEntry, 0, len(icp.Industries))
+	for _, label := range icp.Industries {
+		if e, ok := byLabel[strings.ToLower(label)]; ok {
+			out = append(out, e)
+		}
+	}
+	icp.IndustryEntries = out
+}
+
+func hasIndustryEntry(entries []campaignIndustryEntry, label string) bool {
+	low := strings.ToLower(strings.TrimSpace(label))
+	for _, e := range entries {
+		if strings.ToLower(strings.TrimSpace(e.Industry)) == low {
+			return true
+		}
+	}
+	return false
+}
+
+// sectorLabelFromIndustryString pulls a short sector label out of either a bare
+// label or a long buyer-framing sentence.
+func sectorLabelFromIndustryString(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	// Already a short label.
+	if len(s) <= 40 && !strings.Contains(strings.ToLower(s), "looking to") &&
+		!strings.Contains(strings.ToLower(s), "that buy") &&
+		!strings.Contains(strings.ToLower(s), "companies that") {
+		return s
+	}
+	// "Financial Services companies looking to adopt…" → Financial Services
+	low := strings.ToLower(s)
+	for _, sep := range []string{" companies looking", " companies that", " company that", " orgs that", " organizations that"} {
+		if i := strings.Index(low, sep); i > 0 {
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	// First comma-separated segment if still long.
+	if i := strings.Index(s, ","); i > 0 && i < 40 {
+		return strings.TrimSpace(s[:i])
+	}
+	if len(s) > 48 {
+		return strings.TrimSpace(s[:48])
+	}
+	return s
+}
+
+// softwareNativeIndustryLabel is true for labels that already imply a tech/software company.
+func softwareNativeIndustryLabel(label string) bool {
+	low := strings.ToLower(strings.TrimSpace(label))
+	natives := []string{
+		"saas", "b2b saas", "software", "software development", "developer tools",
+		"devtools", "dev tools", "technology", "tech", "fintech", "martech",
+		"salestech", "sales tech", "hrtech", "edtech", "healthtech", "insurtech",
+		"artificial intelligence", "ai", "machine learning", "cybersecurity",
+		"information technology", "it services", "cloud", "platform",
+		"enterprise software", "internet",
+	}
+	for _, n := range natives {
+		if low == n || strings.Contains(low, n) {
+			return true
+		}
+	}
+	return false
 }
 
 // loadCampaignContext loads the campaign row and its business profile, and

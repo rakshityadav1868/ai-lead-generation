@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
@@ -198,13 +199,14 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 		return
 	}
 	var draft struct {
-		JobTitles        []string `json:"job_titles"`
-		Industries       []string `json:"industries"`
-		CompanySizes     []string `json:"company_sizes"`
-		Regions          []string `json:"regions"`
-		JobChangeMaxDays int      `json:"job_change_max_days"`
-		Competitors      []string `json:"competitors"`
-		BuyingSignals    []string `json:"buying_signals"`
+		JobTitles        []string                 `json:"job_titles"`
+		Industries       []string                 `json:"industries"`
+		IndustryEntries  []campaign.IndustryEntry `json:"industry_entries"`
+		CompanySizes     []string                 `json:"company_sizes"`
+		Regions          []string                 `json:"regions"`
+		JobChangeMaxDays int                      `json:"job_change_max_days"`
+		Competitors      []string                 `json:"competitors"`
+		BuyingSignals    []string                 `json:"buying_signals"`
 	}
 	if err := json.Unmarshal(raw, &draft); err != nil {
 		return
@@ -220,6 +222,18 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 	}
 	if len(cfg.IdealCustomer.Industries) == 0 && len(draft.Industries) > 0 {
 		cfg.IdealCustomer.Industries = draft.Industries
+	}
+	// Industry entries always preferred from ICP JSON when present (buyer-framing gate).
+	if len(draft.IndustryEntries) > 0 {
+		cfg.IdealCustomer.IndustryEntries = draft.IndustryEntries
+		// Backfill flat labels if campaign.industries column was empty.
+		if len(cfg.IdealCustomer.Industries) == 0 {
+			for _, e := range draft.IndustryEntries {
+				if ind := strings.TrimSpace(e.Industry); ind != "" {
+					cfg.IdealCustomer.Industries = append(cfg.IdealCustomer.Industries, ind)
+				}
+			}
+		}
 	}
 	if len(cfg.IdealCustomer.Countries) == 0 && len(draft.Regions) > 0 {
 		cfg.IdealCustomer.Countries = draft.Regions

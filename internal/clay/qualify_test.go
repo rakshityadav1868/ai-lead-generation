@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
@@ -299,6 +300,80 @@ func TestCriteriaFromExport_MapsICP(t *testing.T) {
 	}
 	if c.Exclusions[0] != "BadCo" {
 		t.Fatalf("exclusions %v", c.Exclusions)
+	}
+}
+
+// Concord-style false positive: pure financial operator tagged "Financial Services"
+// must not pass when ICP lists that sector as requires_software_buyer.
+func TestIndustryMatch_RejectsPureOperatorFinancialServices(t *testing.T) {
+	reqTrue := true
+	icp := saasICP()
+	icp.Industries = []string{"Financial Services", "B2B SaaS", "Technology"}
+	icp.IndustryEntries = []campaign.IndustryEntry{
+		{
+			Industry:              "Financial Services",
+			BuyerFraming:          "Financial Services companies looking to adopt SaaS/automation tools",
+			RequiresSoftwareBuyer: &reqTrue,
+			Note:                  "Exclude pure loan servicers / credit admins",
+		},
+	}
+
+	// Motivating case: Concord — credit administration / loan servicing, not software.
+	dec := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:           signalstore.KindJobChange,
+		Name:                 "Alex Operator",
+		Title:                "VP Sales",
+		CompanyName:          "Concord",
+		JobChangeDate:        recentStart(),
+		CompanyIndustry:      "Financial Services",
+		CompanyEmployeeCount: 200, // within SMB+Mid ladder; fail must be industry not size
+		CompanyHQCountry:     "United States",
+		CompanyDescription:   "Credit administration and loan servicing for institutional investors. $60B AUM.",
+	})
+	if dec.Qualified {
+		t.Fatalf("Concord pure operator should not qualify: %s", dec.Label)
+	}
+	if !strings.Contains(strings.ToLower(dec.Label), "operator") &&
+		!strings.Contains(strings.ToLower(dec.Label), "software buyer") {
+		t.Fatalf("skip reason should mention operator/software buyer, got %q", dec.Label)
+	}
+
+	// True fit: software vendor selling into financial services.
+	dec2 := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:           signalstore.KindJobChange,
+		Name:                 "Blair Vendor",
+		Title:                "VP Sales",
+		CompanyName:          "LedgerStack",
+		JobChangeDate:        recentStart(),
+		CompanyIndustry:      "Financial Services",
+		CompanyEmployeeCount: 120,
+		CompanyHQCountry:     "United States",
+		CompanyDescription:   "B2B SaaS loan origination software platform for banks and credit unions",
+	})
+	if !dec2.Qualified {
+		t.Fatalf("FS software vendor should qualify: %s", dec2.Label)
+	}
+}
+
+// Legacy ICPs without industry_entries still reject pure operators on vertical tags.
+func TestIndustryMatch_LegacyFlatIndustries_RejectsOperator(t *testing.T) {
+	icp := saasICP()
+	icp.Industries = []string{"Financial Services", "Professional Services"}
+	// No IndustryEntries — gate still applies for pure operator verticals.
+
+	dec := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:           signalstore.KindJobChange,
+		Name:                 "Casey",
+		Title:                "VP Sales",
+		CompanyName:          "Metro Credit Admin",
+		JobChangeDate:        recentStart(),
+		CompanyIndustry:      "Financial Services",
+		CompanyEmployeeCount: 200,
+		CompanyHQCountry:     "United States",
+		CompanyDescription:   "Loan servicing and credit administration operations",
+	})
+	if dec.Qualified {
+		t.Fatalf("pure operator should fail without industry_entries: %s", dec.Label)
 	}
 }
 
