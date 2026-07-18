@@ -308,7 +308,9 @@ func TestCriteriaFromExport_MapsICP(t *testing.T) {
 func TestIndustryMatch_RejectsPureOperatorFinancialServices(t *testing.T) {
 	reqTrue := true
 	icp := saasICP()
-	icp.Industries = []string{"Financial Services", "B2B SaaS", "Technology"}
+	// Real Scout ICPs often include broad "Technology" — that must NOT free-pass
+	// operators whose marketing says "technology-driven solutions".
+	icp.Industries = []string{"Financial Services", "B2B SaaS", "Technology", "Professional Services"}
 	icp.IndustryEntries = []campaign.IndustryEntry{
 		{
 			Industry:              "Financial Services",
@@ -317,8 +319,22 @@ func TestIndustryMatch_RejectsPureOperatorFinancialServices(t *testing.T) {
 			Note:                  "Exclude pure loan servicers / credit admins",
 		},
 	}
+	// Enterprise allowed so size is not the fail reason for ~500-1000 headcount.
+	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
 
-	// Motivating case: Concord — credit administration / loan servicing, not software.
+	// Real Concord company blurb (Scout false positive).
+	concordDesc := `Concord is your hub for every aspect of credit administration. With $60 billion under administration, 5 million accounts, and 225+ client relationships, we don't just monitor. We manage.
+
+We provide end-to-end credit administration services designed to connect investors, originators, and consumers — empowering lenders and originators with technology-driven solutions built for the way modern lending works.
+
+Founded in 1988 and headquartered in Scottsdale, Arizona, with offices in Texas and Mexico City, Concord has grown into a leading force in asset-backed finance, processing $4.5 billion in annual payments and supporting 225+ partnerships across the financial services landscape.
+
+Backed by GTCR, a premier financial services and technology investor, we are recognized for consistent growth, operational excellence, and a commitment to innovation.
+
+With decades of industry expertise and a relentless focus on compliance and security, Concord serves as the trusted partner for credit originators and lenders nationwide.
+
+For more information visit: www.concordfinance.com`
+
 	dec := clay.QualifyLead(icp, clay.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
 		Name:                 "Alex Operator",
@@ -326,12 +342,13 @@ func TestIndustryMatch_RejectsPureOperatorFinancialServices(t *testing.T) {
 		CompanyName:          "Concord",
 		JobChangeDate:        recentStart(),
 		CompanyIndustry:      "Financial Services",
-		CompanyEmployeeCount: 200, // within SMB+Mid ladder; fail must be industry not size
+		CompanyEmployeeCount: 750,
 		CompanyHQCountry:     "United States",
-		CompanyDescription:   "Credit administration and loan servicing for institutional investors. $60B AUM.",
+		CompanyDescription:   concordDesc,
+		CompanyDomain:        "concordfinance.com",
 	})
 	if dec.Qualified {
-		t.Fatalf("Concord pure operator should not qualify: %s", dec.Label)
+		t.Fatalf("Concord pure operator should not qualify: %s\nindustry=%+v", dec.Label, dec.IndustryMatch)
 	}
 	if !strings.Contains(strings.ToLower(dec.Label), "operator") &&
 		!strings.Contains(strings.ToLower(dec.Label), "software buyer") {
