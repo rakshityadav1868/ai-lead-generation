@@ -465,36 +465,40 @@ func mapClayCompanyRecords(page []map[string]any) []CompanyHit {
 }
 
 func mapClayCompanyRecord(raw map[string]any) (CompanyHit, bool) {
-	name := firstStrField(raw,
-		"name", "company_name", "organization_name", "company")
+	// Flatten nested organization/company objects Clay sometimes nests under.
+	flat := flattenCompanyMap(raw)
+	name := firstStrField(flat,
+		"name", "company_name", "organization_name", "company", "org_name")
 	if name == "" {
 		return CompanyHit{}, false
 	}
-	desc := firstStrField(raw,
-		"description", "company_description", "organization_description",
-		"about", "company_about", "overview")
-	industry := firstStrField(raw,
+	desc := extractCompanyAbout(flat)
+	industry := firstStrField(flat,
 		"primary_industry", "industry", "company_industry",
-		"industries", "organization_industry")
-	sizeLabel := firstStrField(raw,
+		"industries", "organization_industry", "industry_name")
+	// industries can be an array — firstStrField may miss; try string join.
+	if industry == "" {
+		industry = firstStringFromAny(flat["industries"])
+	}
+	sizeLabel := firstStrField(flat,
 		"size", "company_size", "employee_count_range", "organization_size", "company_sizes")
-	hq := firstStrField(raw,
+	hq := firstStrField(flat,
 		"country", "hq_country", "company_hq_country", "location_country",
 		"headquarters_country", "company_country")
 	// Location strings like "Mountain View, California, United States"
 	if hq == "" {
-		loc := firstStrField(raw, "location", "headquarters", "hq_location")
+		loc := firstStrField(flat, "location", "headquarters", "hq_location")
 		if loc != "" {
 			hq = countryFromLocation(loc)
 		}
 	}
-	li := firstStrField(raw,
-		"linkedin_url", "url", "company_linkedin_url", "linkedin")
-	domain := domainFromMap(raw)
+	li := firstStrField(flat,
+		"linkedin_url", "url", "company_linkedin_url", "linkedin", "company_linkedin")
+	domain := domainFromMap(flat)
 	if domain == "" {
-		domain = firstStrField(raw, "domain", "website", "company_domain", "primary_domain")
+		domain = firstStrField(flat, "domain", "website", "company_domain", "primary_domain", "website_url")
 	}
-	emp := intField(raw, "employee_count", "employees", "company_employee_count", "organization_headcount")
+	emp := intField(flat, "employee_count", "employees", "company_employee_count", "organization_headcount", "headcount")
 	if emp <= 0 && sizeLabel != "" {
 		if n, ok := parseEmployeeCount(sizeLabel); ok {
 			emp = n
@@ -510,6 +514,99 @@ func mapClayCompanyRecord(raw map[string]any) (CompanyHit, bool) {
 		Domain:        strings.TrimSpace(domain),
 		LinkedInURL:   strings.TrimSpace(li),
 	}, true
+}
+
+// flattenCompanyMap copies top-level keys and merges nested company/org maps.
+func flattenCompanyMap(raw map[string]any) map[string]any {
+	if raw == nil {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(raw)+8)
+	for k, v := range raw {
+		out[k] = v
+	}
+	for _, nest := range []string{
+		"organization", "company", "org", "firm", "data", "record", "attributes",
+	} {
+		nested, ok := raw[nest].(map[string]any)
+		if !ok {
+			continue
+		}
+		for k, v := range nested {
+			if _, exists := out[k]; !exists || out[k] == nil || out[k] == "" {
+				out[k] = v
+			}
+		}
+	}
+	return out
+}
+
+// extractCompanyAbout pulls LinkedIn/Clay About-style text from many field shapes.
+func extractCompanyAbout(m map[string]any) string {
+	// Preferred explicit fields first.
+	if d := firstStrField(m,
+		"description", "company_description", "organization_description",
+		"about", "company_about", "overview", "tagline", "summary",
+		"short_description", "long_description", "company_overview",
+		"organization_about", "bio", "blurb"); d != "" {
+		return d
+	}
+	// Nested description objects.
+	for _, nest := range []string{"description", "about", "overview"} {
+		if nested, ok := m[nest].(map[string]any); ok {
+			if d := firstStrField(nested, "text", "value", "body", "content"); d != "" {
+				return d
+			}
+		}
+	}
+	// Longest string field that looks like prose (heuristic).
+	best := ""
+	for k, v := range m {
+		s, ok := v.(string)
+		if !ok {
+			continue
+		}
+		s = strings.TrimSpace(s)
+		if len(s) < 80 {
+			continue
+		}
+		lowK := strings.ToLower(k)
+		if strings.Contains(lowK, "url") || strings.Contains(lowK, "email") ||
+			strings.Contains(lowK, "logo") || strings.Contains(lowK, "image") {
+			continue
+		}
+		if strings.Contains(lowK, "desc") || strings.Contains(lowK, "about") ||
+			strings.Contains(lowK, "overview") || strings.Contains(lowK, "summary") ||
+			(strings.Contains(s, " ") && len(s) > len(best)) {
+			if len(s) > len(best) {
+				best = s
+			}
+		}
+	}
+	return best
+}
+
+func firstStringFromAny(v any) string {
+	switch t := v.(type) {
+	case string:
+		return strings.TrimSpace(t)
+	case []any:
+		var parts []string
+		for _, el := range t {
+			if s, ok := el.(string); ok && strings.TrimSpace(s) != "" {
+				parts = append(parts, strings.TrimSpace(s))
+			} else if m, ok := el.(map[string]any); ok {
+				if s := firstStrField(m, "name", "value", "label"); s != "" {
+					parts = append(parts, s)
+				}
+			}
+		}
+		return strings.Join(parts, ", ")
+	case []string:
+		return strings.Join(t, ", ")
+	default:
+		return ""
+	}
 }
 
 func countryFromLocation(loc string) string {

@@ -31,7 +31,27 @@ const EMPTY: CampaignAnswers = {
   priority: "reply_rate",
   pain_points: [],
   objections: [],
+  product_category: "lead_generation",
 };
+
+const PRODUCT_CATEGORIES: { value: string; label: string }[] = [
+  { value: "lead_generation", label: "Lead generation / prospecting" },
+  { value: "sales_engagement", label: "Sales engagement / dialer / sequences" },
+  { value: "data_enrichment", label: "Data enrichment / contact data" },
+  { value: "crm", label: "CRM" },
+  { value: "sales_intelligence", label: "Sales intelligence / intent" },
+  { value: "marketing_automation", label: "Marketing automation" },
+  { value: "customer_support", label: "Customer support / success" },
+  { value: "recruiting_ats", label: "Recruiting / ATS" },
+  { value: "analytics_bi", label: "Analytics / BI" },
+  { value: "payments_billing", label: "Payments / billing" },
+  { value: "project_management", label: "Project management" },
+  { value: "security_compliance", label: "Security / compliance" },
+  { value: "devtools", label: "Developer tools" },
+  { value: "vertical_saas", label: "Vertical SaaS (industry-specific)" },
+  { value: "services_agency", label: "Services / agency" },
+  { value: "other", label: "Other" },
+];
 
 type Phase = "suggesting" | "editing" | "strategy";
 
@@ -47,6 +67,7 @@ function answersFrom(source: Record<string, unknown>): CampaignAnswers {
     priority: str(source.priority, "reply_rate"),
     pain_points: arr(source.pain_points),
     objections: arr(source.objections),
+    product_category: str(source.product_category, "lead_generation"),
   };
 }
 
@@ -179,6 +200,25 @@ export function GoalsStep({
                 onChange={(e) => set("name", e.target.value)}
                 placeholder="Q3 outbound - mid-market SaaS"
               />
+            </div>
+            <div>
+              <FieldLabel htmlFor="c-product">Your product category</FieldLabel>
+              <p className="mb-2 text-[12px] leading-relaxed text-mist">
+                One choice. Used to flag competitors and integration partners among leads —
+                never stored as a global property of those companies.
+              </p>
+              <select
+                id="c-product"
+                value={answers.product_category || "lead_generation"}
+                onChange={(e) => set("product_category", e.target.value)}
+                className="w-full h-10 rounded-xl border border-ink/10 bg-white px-3 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+              >
+                {PRODUCT_CATEGORIES.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </StepCard>
 

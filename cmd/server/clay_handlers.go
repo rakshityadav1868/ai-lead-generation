@@ -63,6 +63,8 @@ func (s *server) handleClayIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, errs := s.store.IngestClayLeads(r.Context(), body.CampaignID, body.Leads)
+	// Classify + apply visibility (hide-with-reason, never delete).
+	s.shadowClassifyCompaniesForCampaign(r.Context(), body.CampaignID, body.Leads)
 	resp := map[string]any{
 		"ingested": n,
 		"priority": []string{"job_change", "hiring"},
@@ -147,6 +149,7 @@ func (s *server) handleClayRun(w http.ResponseWriter, r *http.Request) {
 		for _, e := range errs {
 			errMsgs = append(errMsgs, e.Error())
 		}
+		s.shadowClassifyCompaniesForCampaign(r.Context(), campaignID, leads)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

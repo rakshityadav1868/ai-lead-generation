@@ -48,6 +48,12 @@ type Signal struct {
 	PersonTitle       string
 	CompanyDomain     string
 	CompanyName       string
+	// CompanyLinkedInURL is the employer company page (for global classification id).
+	CompanyLinkedInURL string
+	// CompanyDescription / About paragraph used for buyer-side classification.
+	CompanyDescription string
+	// CompanyIndustry is the source industry label (not used as classification itself).
+	CompanyIndustry string
 	// PhotoURL is optional LinkedIn profile photo (media.licdn.com) for Contacts UI.
 	PhotoURL    string
 	SourceURL   string
