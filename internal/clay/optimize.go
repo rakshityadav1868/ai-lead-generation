@@ -77,6 +77,8 @@ func ExportOptimized(cfg *campaign.CampaignConfig, opt ExportOptions) (*ExportRe
 	slim := *cfg
 	slim.IdealCustomer = cfg.IdealCustomer
 	slim.IdealCustomer.Industries = capStrings(cfg.IdealCustomer.Industries, opt.MaxIndustries)
+	// Keep industry_entries aligned with the trimmed industry labels.
+	slim.IdealCustomer.IndustryEntries = capIndustryEntries(cfg.IdealCustomer.IndustryEntries, slim.IdealCustomer.Industries)
 	slim.IdealCustomer.Countries = capStrings(cfg.IdealCustomer.Countries, opt.MaxRegions)
 	// Prefer SMB/Mid only when many sizes - cheaper, tighter.
 	if len(cfg.IdealCustomer.CompanySizes) > 2 {
@@ -142,6 +144,25 @@ func capStrings(in []string, n int) []string {
 		return append([]string{}, in...)
 	}
 	return append([]string{}, in[:n]...)
+}
+
+// capIndustryEntries keeps entries whose industry label is still in the
+// trimmed allowlist (order follows keep labels).
+func capIndustryEntries(entries []campaign.IndustryEntry, keep []string) []campaign.IndustryEntry {
+	if len(entries) == 0 {
+		return nil
+	}
+	keepSet := make(map[string]bool, len(keep))
+	for _, k := range keep {
+		keepSet[strings.ToLower(strings.TrimSpace(k))] = true
+	}
+	var out []campaign.IndustryEntry
+	for _, e := range entries {
+		if keepSet[strings.ToLower(strings.TrimSpace(e.Industry))] {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func envInt(key string, def int) int {

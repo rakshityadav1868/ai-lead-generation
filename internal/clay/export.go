@@ -25,10 +25,13 @@ type ExportRequest struct {
 	JobChangeMaxDays int      `json:"job_change_max_days"`
 	Titles           []string `json:"titles"`
 	Industries       []string `json:"industries"`
-	Regions          []string `json:"regions"`
-	CompanySizes     []string `json:"company_sizes,omitempty"`
-	EmployeeMin      int      `json:"employee_min,omitempty"`
-	EmployeeMax      int      `json:"employee_max,omitempty"`
+	// IndustryEntries carry requires_software_buyer for the company-fit gate.
+	// Clay search still uses Industries labels only.
+	IndustryEntries  []campaign.IndustryEntry `json:"industry_entries,omitempty"`
+	Regions          []string                 `json:"regions"`
+	CompanySizes     []string                 `json:"company_sizes,omitempty"`
+	EmployeeMin      int                      `json:"employee_min,omitempty"`
+	EmployeeMax      int                      `json:"employee_max,omitempty"`
 	// CompetitorURLs kept for ICP / exclusions only - not used as a discovery signal.
 	CompetitorURLs   []string `json:"competitor_urls,omitempty"`
 	ExcludeCompanies []string `json:"exclude_companies,omitempty"`
@@ -82,6 +85,7 @@ func Export(cfg *campaign.CampaignConfig) (*ExportRequest, error) {
 		JobChangeMaxDays: days,
 		Titles:           append([]string{}, cfg.DecisionMakerRoles...),
 		Industries:       append([]string{}, cfg.IdealCustomer.Industries...),
+		IndustryEntries:  append([]campaign.IndustryEntry{}, cfg.IdealCustomer.IndustryEntries...),
 		Regions:          append([]string{}, cfg.IdealCustomer.Countries...),
 		CompanySizes:     sizes,
 		// Size = market labels only (SMB / Mid / Enterprise). No employee_min/max.

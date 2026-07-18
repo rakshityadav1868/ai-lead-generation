@@ -38,13 +38,37 @@ const (
 // (aligned with VOYAGER_JOB_CHANGE_MAX_DAYS / product docs).
 const DefaultJobChangeMaxDays = 150
 
+// IndustryEntry is one ICP industry with buyer-framing metadata.
+// Sector labels alone cause false positives (e.g. "Financial Services" matches
+// both fintech software vendors and pure loan servicers). requires_software_buyer
+// tells the company-fit gate to require a software/tech buyer signal when the
+// sector matches.
+type IndustryEntry struct {
+	// Industry is the sector label used for Clay filters / string matching
+	// (e.g. "Financial Services", "B2B SaaS").
+	Industry string `json:"industry"`
+	// BuyerFraming describes who in that sector is actually a fit
+	// (e.g. "Financial Services companies looking to adopt SaaS/automation tools").
+	BuyerFraming string `json:"buyer_framing,omitempty"`
+	// RequiresSoftwareBuyer is true when the target must BUY software/tech,
+	// not merely operate in the sector. Default true when omitted for pure
+	// verticals; false for software-native labels (SaaS, Developer Tools).
+	RequiresSoftwareBuyer *bool `json:"requires_software_buyer,omitempty"`
+	// Note explains ambiguity when the flag is a judgment call.
+	Note string `json:"note,omitempty"`
+}
+
 // IdealCustomer represents target customer demographics.
 // For Clay / lead export, industries, concrete regions, buyer titles (on
 // CampaignConfig), and company size or employee band are required.
 type IdealCustomer struct {
-	Industries   []string      `json:"industries"`
-	Countries    []string      `json:"countries"`
-	CompanySizes []CompanySize `json:"company_sizes"`
+	// Industries are flat sector labels for search filters and matching.
+	Industries []string `json:"industries"`
+	// IndustryEntries carry per-industry buyer framing (optional, additive).
+	// When present, the company-fit gate uses requires_software_buyer.
+	IndustryEntries []IndustryEntry `json:"industry_entries,omitempty"`
+	Countries       []string        `json:"countries"`
+	CompanySizes    []CompanySize   `json:"company_sizes"`
 	// EmployeeMin/Max are deprecated — product uses company_sizes labels only
 	// (SMB / Mid Market / Enterprise). Kept for JSON compat; always zeroed on export.
 	EmployeeMin int `json:"employee_min,omitempty"`
