@@ -285,7 +285,7 @@ func (c *PublicClient) searchPeopleForKind(
 			continue
 		}
 		for _, raw := range page {
-			lead, ok := mapClayPersonRecord(raw, exp, signalKind)
+			lead, ok := mapClayPersonRecord(raw, exp, signalKind, true)
 			if !ok {
 				continue
 			}
@@ -772,8 +772,10 @@ func normalizeCountryName(r string) string {
 }
 
 // mapClayPersonRecord converts one Clay search hit into our PersonLead.
-// ok=false means drop (title mismatch, missing identity, or role not recent for job_change).
-func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind string) (PersonLead, bool) {
+// ok=false means drop (missing identity, or optional company/person gate fail).
+// applyGate=false skips QualifyLead so callers can stamp company firmographics first
+// (company-first path).
+func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind string, applyGate bool) (PersonLead, bool) {
 	kind := NormalizeSignalKind(signalKind)
 	if kind == "" {
 		kind = signalstore.KindJobChange
@@ -855,18 +857,20 @@ func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind stri
 	}
 	lead.Snippet = claySnippet(kind, title, company, start, window)
 
-	// Company-fit + person-signal gate (AND). Drops wrong industry/region/
-	// excluded cos even when person title + job-change window matched.
-	if exp != nil {
-		dec := QualifyLead(CriteriaFromExport(exp), lead)
-		if !dec.Qualified {
+	// Optional early gate (people-first path). Company-first maps with
+	// applyGate=false, stamps description, then QualifyLead.
+	if applyGate {
+		if exp != nil {
+			dec := QualifyLead(CriteriaFromExport(exp), lead)
+			if !dec.Qualified {
+				return PersonLead{}, false
+			}
+		} else if kind == signalstore.KindJobChange && start != "" && !isWithinDays(start, window) {
 			return PersonLead{}, false
 		}
-	} else {
-		// Minimal person checks when export missing (fixtures / tests).
-		if kind == signalstore.KindJobChange && start != "" && !isWithinDays(start, window) {
-			return PersonLead{}, false
-		}
+	} else if kind == signalstore.KindJobChange && start != "" && !isWithinDays(start, window) {
+		// Always drop stale job_change even when gate deferred.
+		return PersonLead{}, false
 	}
 
 	return lead, true

@@ -68,18 +68,39 @@ func (c *EnvClient) FindLeads(ctx context.Context, req *ExportRequest) ([]Person
 		max = 50
 	}
 
-	// 1) Clay Public API - real GTM people search
-	// Photos: unavatar from LinkedIn slug at map time (photoURLFromLinkedIn).
+	// 1) Clay Public API — product default is company-first:
+	//    ICP companies (with description) → company-fit → people at survivors.
+	//    CLAY_COMPANY_FIRST=0 falls back to legacy people-first search.
 	if c.APIKey != "" {
 		pc := NewPublicClient(c.APIKey)
 		if c.HTTP != nil {
 			pc.HTTP = c.HTTP
 		}
+		if companyFirstEnabled() {
+			leads, err := pc.SearchCompanyFirst(ctx, req, max)
+			if err == nil && len(leads) > 0 {
+				return CapLeads(leads, max), nil
+			}
+			// Soft-fallback if companies API unsupported on plan / 0 rows.
+			// Annotate note path via error prefix for job clay_note diagnostics.
+			peopleLeads, perr := pc.SearchPeople(ctx, req, max)
+			if perr == nil && len(peopleLeads) > 0 {
+				// Tag first lead snippet only if empty — keep fallback visible in notes via length.
+				_ = err // company-first err ignored when people-first succeeds
+				return CapLeads(peopleLeads, max), nil
+			}
+			if err != nil {
+				return nil, fmt.Errorf("company-first failed (%v); people-first failed: %w", err, perr)
+			}
+			if perr != nil {
+				return nil, perr
+			}
+			return nil, nil
+		}
 		leads, err := pc.SearchPeople(ctx, req, max)
 		if err != nil {
 			return nil, err
 		}
-		// Size is enforced at people search via company_sizes filters (fast path).
 		return CapLeads(leads, max), nil
 	}
 

@@ -91,9 +91,17 @@ func (c *PublicClient) SearchHiringLeads(
 		if need > 2 {
 			need = 2 // at most 2 ICP people per hiring company
 		}
-		people, perr := c.peopleAtCompany(ctx, exp, job, need, seenLI)
+		people, perr := c.peopleAtCompany(ctx, exp, job.CompanyName, signalstore.KindHiring, need, seenLI)
 		if perr != nil {
 			continue
+		}
+		for i := range people {
+			// Proof = job/post URL when Clay returned one.
+			if job.JobURL != "" {
+				people[i].SourceURL = job.JobURL
+			}
+			people[i].SignalKind = signalstore.KindHiring
+			people[i].Snippet = fmt.Sprintf("Hiring: open %q at %s", job.JobTitle, job.CompanyName)
 		}
 		out = append(out, people...)
 	}
@@ -165,11 +173,12 @@ func mapJobRecords(page []map[string]any) []jobHit {
 	var out []jobHit
 	seenCo := map[string]bool{}
 	for _, raw := range page {
+		// Do NOT use person "name" as job title — people-search rows mis-map as jobs.
 		title := firstNonEmpty(
 			strField(raw, "title"),
 			strField(raw, "job_title"),
 			strField(raw, "role"),
-			strField(raw, "name"),
+			strField(raw, "latest_experience_title"),
 		)
 		company := firstNonEmpty(
 			strField(raw, "company_name"),
@@ -206,25 +215,62 @@ func mapJobRecords(page []map[string]any) []jobHit {
 	return out
 }
 
-// peopleAtCompany finds ICP-title people currently at the hiring company.
+// peopleAtCompany finds ICP-title people currently at companyName (all ICP titles).
 func (c *PublicClient) peopleAtCompany(
 	ctx context.Context,
 	exp *ExportRequest,
-	job jobHit,
+	companyName string,
+	signalKind string,
 	limit int,
 	seenLI map[string]bool,
 ) ([]PersonLead, error) {
-	if limit <= 0 {
+	var titles []string
+	if exp != nil {
+		titles = append(titles, exp.Titles...)
+	}
+	return c.peopleAtCompanyWithTitles(ctx, exp, companyName, signalKind, titles, limit, seenLI)
+}
+
+// peopleAtCompanyWithTitles searches one company for specific titles only
+// (company-first uses a single title at a time for priority: CMO → next → …).
+func (c *PublicClient) peopleAtCompanyWithTitles(
+	ctx context.Context,
+	exp *ExportRequest,
+	companyName string,
+	signalKind string,
+	titles []string,
+	limit int,
+	seenLI map[string]bool,
+) ([]PersonLead, error) {
+	if limit <= 0 || strings.TrimSpace(companyName) == "" {
 		return nil, nil
 	}
+	kind := NormalizeSignalKind(signalKind)
+	if kind == "" {
+		kind = signalstore.KindJobChange
+	}
 	base := peopleFiltersFromExport(exp)
-	delete(base, "current_role_max_months_since_start_date")
-	// Scope to the hiring company.
-	base["company_name_keywords"] = []string{job.CompanyName}
-	// Some Clay schemas use current_company_name_keywords - send both when possible.
-	// (Unknown keys are usually ignored; wrong enums 400 - keep company_name_keywords primary.)
+	if kind != signalstore.KindJobChange {
+		delete(base, "current_role_max_months_since_start_date")
+	}
+	// Scope to this company only (company-first / hiring paths).
+	base["company_name_keywords"] = []string{companyName}
 
-	batches := titleKeywordBatches(base)
+	// Title priority: use exact titles when provided; else full ICP batches.
+	var batches [][]string
+	if len(titles) > 0 {
+		for _, t := range titles {
+			t = strings.TrimSpace(t)
+			if t == "" {
+				continue
+			}
+			// One title per search keeps priority strict (first hit wins).
+			batches = append(batches, expandTitleKeywords([]string{t}))
+		}
+	}
+	if len(batches) == 0 {
+		batches = titleKeywordBatches(base)
+	}
 	if len(batches) == 0 {
 		batches = [][]string{{"sales"}}
 	}
@@ -243,7 +289,6 @@ func (c *PublicClient) peopleAtCompany(
 			// Retry without company filter key if API rejects it.
 			if strings.Contains(err.Error(), "400") || strings.Contains(err.Error(), "filter") {
 				delete(filters, "company_name_keywords")
-				// Fall back: people search + post-filter company name.
 				searchID, err = c.createSearch(ctx, "people", filters)
 			}
 			if err != nil {
@@ -257,28 +302,21 @@ func (c *PublicClient) peopleAtCompany(
 			continue
 		}
 		for _, raw := range page {
-			lead, ok := mapClayPersonRecord(raw, exp, signalstore.KindHiring)
+			// Map without gate — company-first stamps desc then qualifies.
+			lead, ok := mapClayPersonRecord(raw, exp, kind, false)
 			if !ok {
 				continue
 			}
-			// Prefer same company as the job post.
-			if !companyNamesMatch(lead.CompanyName, job.CompanyName) {
-				// If we dropped company filter, require fuzzy match.
-				if _, has := filters["company_name_keywords"]; !has {
-					continue
-				}
+			// Always require employer match (company-first quality).
+			if !companyNamesMatch(lead.CompanyName, companyName) {
+				continue
 			}
 			key := strings.ToLower(strings.TrimSpace(lead.LinkedInURL))
 			if key == "" || seenLI[key] {
 				continue
 			}
 			seenLI[key] = true
-			// Proof = job/post URL when Clay returned one.
-			if job.JobURL != "" {
-				lead.SourceURL = job.JobURL
-			}
-			lead.SignalKind = signalstore.KindHiring
-			lead.Snippet = fmt.Sprintf("Hiring: open %q at %s", job.JobTitle, job.CompanyName)
+			lead.SignalKind = kind
 			out = append(out, lead)
 			if len(out) >= limit {
 				break

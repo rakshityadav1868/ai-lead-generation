@@ -1,0 +1,526 @@
+package clay
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
+)
+
+// CompanyHit is one firmographic row from Clay companies search.
+// Description is the key quality signal for ICP company-fit.
+type CompanyHit struct {
+	Name         string
+	Description  string
+	Industry     string
+	SizeLabel    string
+	EmployeeCount int
+	HQCountry    string
+	Domain       string
+	LinkedInURL  string
+}
+
+// companyFirstEnabled is the default product path: search ICP companies first
+// (with description), drop bad cos, then pull ICP-title people only at survivors.
+// Set CLAY_COMPANY_FIRST=0 to force legacy people-first search.
+func companyFirstEnabled() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("CLAY_COMPANY_FIRST")))
+	if v == "0" || v == "false" || v == "off" || v == "no" {
+		return false
+	}
+	// Default ON — company-first saves people-search credits on rejected cos.
+	return true
+}
+
+func companyFirstMaxCompanies() int {
+	// Hard ceiling for one run (Clay free ~50/page). Not "2× leads".
+	n := 50
+	if v := strings.TrimSpace(os.Getenv("CLAY_COMPANY_MAX")); v != "" {
+		if x, err := strconv.Atoi(v); err == nil && x > 0 {
+			n = x
+		}
+	}
+	if n > 50 {
+		n = 50 // product: stay within one companies search page
+	}
+	return n
+}
+
+func companyFirstPeoplePerCompany() int {
+	// Product default: ONE contact per company (top ICP title only).
+	n := 1
+	if v := strings.TrimSpace(os.Getenv("CLAY_PEOPLE_PER_COMPANY")); v != "" {
+		if x, err := strconv.Atoi(v); err == nil && x > 0 {
+			n = x
+		}
+	}
+	if n > 3 {
+		n = 3
+	}
+	return n
+}
+
+// companySearchBudget = how many companies to pull before fitting people.
+// Want 35 leads → search ~35–50 companies (NOT 70). Drops happen in-stream:
+// we stop as soon as we have `limit` people — we do not pre-multiply by 2×.
+func companySearchBudget(limit, configuredMax int) int {
+	if limit <= 0 {
+		limit = 35
+	}
+	// Same order as people target; slight pad only if limit is tiny.
+	need := limit
+	if need < 20 {
+		need = 20
+	}
+	if configuredMax <= 0 {
+		configuredMax = 50
+	}
+	if need > configuredMax {
+		need = configuredMax
+	}
+	return need
+}
+
+// CompanySearchBudgetForTest exposes companySearchBudget for unit tests.
+func CompanySearchBudgetForTest(limit, configuredMax int) int {
+	return companySearchBudget(limit, configuredMax)
+}
+
+// SearchCompanyFirst is the product discovery path:
+//  1. Clay companies search by ICP size / geo / software-tech industries
+//  2. Company-fit gate using description + industry + size + exclusions
+//  3. ONE person per surviving company — highest-priority ICP title first
+//     (e.g. CMO, else next title in ICP list)
+//
+// Contacts still show people; rejected companies never spend people-search credits.
+func (c *PublicClient) SearchCompanyFirst(ctx context.Context, exp *ExportRequest, limit int) ([]PersonLead, error) {
+	if c == nil || c.APIKey == "" {
+		return nil, fmt.Errorf("clay: public API key empty")
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if exp == nil {
+		return nil, fmt.Errorf("clay: export request is nil")
+	}
+
+	// Pull ≈ people target (e.g. 35), never 2×. Cap 50. Stop early once `limit` people filled.
+	maxCos := companySearchBudget(limit, companyFirstMaxCompanies())
+	_ = companyFirstPeoplePerCompany() // default 1; bestPersonAtCompany always returns one
+
+	rawCos, err := c.SearchCompanies(ctx, exp, maxCos)
+	if err != nil {
+		return nil, fmt.Errorf("clay: company-first search: %w", err)
+	}
+	if len(rawCos) == 0 {
+		return nil, fmt.Errorf("clay: company-first: 0 companies for ICP filters")
+	}
+
+	icp := CriteriaFromExport(exp)
+	seenLI := map[string]bool{}
+	seenCompany := map[string]bool{} // one UI contact per company
+	var all []PersonLead
+	fitPassed := 0
+	fitDropped := 0
+
+	// Prefer job_change people first, then icp_match fill for companies still empty.
+	kinds := []string{signalstore.KindJobChange, signalstore.KindICPMatch}
+	if exp != nil && len(exp.Queries) > 0 {
+		kinds = signalKindsToSearch(exp)
+		var filtered []string
+		for _, k := range kinds {
+			if k == signalstore.KindHiring {
+				continue
+			}
+			filtered = append(filtered, k)
+		}
+		if len(filtered) > 0 {
+			kinds = filtered
+		}
+	}
+
+	titles := icpTitlePriority(exp)
+
+	// Stream: for each company → ICP fit? → one top-title person → stop at limit.
+	// Do NOT pre-filter all companies then over-fetch people; stop when we have enough leads.
+	for _, kind := range kinds {
+		if len(all) >= limit {
+			break
+		}
+		for _, co := range rawCos {
+			if len(all) >= limit {
+				break // e.g. first 35 good leads under 50 — done
+			}
+			coKey := strings.ToLower(strings.TrimSpace(co.Name))
+			if coKey == "" || seenCompany[coKey] {
+				continue
+			}
+			if !QualifyCompany(icp, co) {
+				fitDropped++
+				continue // drop bad co — never search people there
+			}
+			fitPassed++
+
+			// ONE person: walk ICP titles in order (CMO → VP Sales → …).
+			p, found := c.bestPersonAtCompany(ctx, exp, co, kind, titles, icp, seenLI)
+			if !found {
+				continue
+			}
+			seenCompany[coKey] = true
+			all = append(all, p)
+		}
+	}
+
+	// Optional hiring top-up only when the export explicitly asks for hiring.
+	if len(all) < limit && wantsHiringSignal(exp) {
+		remaining := limit - len(all)
+		hired, herr := c.SearchHiringLeads(ctx, exp, remaining, seenLI)
+		if herr == nil {
+			for _, p := range hired {
+				coKey := strings.ToLower(strings.TrimSpace(p.CompanyName))
+				if coKey != "" && seenCompany[coKey] {
+					continue
+				}
+				dec := QualifyLead(icp, p)
+				if !dec.Qualified {
+					continue
+				}
+				if coKey != "" {
+					seenCompany[coKey] = true
+				}
+				all = append(all, p)
+				if len(all) >= limit {
+					break
+				}
+			}
+		}
+	}
+
+	if len(all) == 0 {
+		return nil, fmt.Errorf("clay: company-first: %d companies passed fit but 0 ICP-title people found (searched %d)", fitPassed, len(rawCos))
+	}
+	return CapLeads(all, limit), nil
+}
+
+// icpTitlePriority returns ICP titles in order of preference (index 0 = best).
+func icpTitlePriority(exp *ExportRequest) []string {
+	if exp == nil || len(exp.Titles) == 0 {
+		return []string{"VP Sales", "Head of Sales", "CRO", "Founder"}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, t := range exp.Titles {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		low := strings.ToLower(t)
+		if seen[low] {
+			continue
+		}
+		seen[low] = true
+		out = append(out, t)
+	}
+	if len(out) == 0 {
+		return []string{"VP Sales", "Head of Sales"}
+	}
+	return out
+}
+
+// bestPersonAtCompany tries ICP titles in priority order until one qualifies.
+// Example: CMO first; if none, Sales Manager; stop at first hit (1 per company).
+func (c *PublicClient) bestPersonAtCompany(
+	ctx context.Context,
+	exp *ExportRequest,
+	co CompanyHit,
+	signalKind string,
+	titles []string,
+	icp ICPCriteria,
+	seenLI map[string]bool,
+) (PersonLead, bool) {
+	if len(titles) == 0 {
+		titles = icpTitlePriority(exp)
+	}
+	for _, title := range titles {
+		people, err := c.peopleAtCompanyWithTitles(ctx, exp, co.Name, signalKind, []string{title}, 1, seenLI)
+		if err != nil || len(people) == 0 {
+			continue
+		}
+		for _, p := range people {
+			stampCompanyHit(&p, co)
+			dec := QualifyLead(icp, p)
+			if !dec.Qualified {
+				continue
+			}
+			if strings.TrimSpace(p.Snippet) == "" || strings.HasPrefix(p.Snippet, "Clay") {
+				p.Snippet = companyFirstSnippet(signalKind, p.Title, co)
+			}
+			return p, true
+		}
+	}
+	return PersonLead{}, false
+}
+
+func wantsHiringSignal(exp *ExportRequest) bool {
+	if exp == nil {
+		return false
+	}
+	for _, q := range exp.Queries {
+		if NormalizeSignalKind(q.SignalKind) == signalstore.KindHiring {
+			return true
+		}
+	}
+	// Empty queries → product default includes hiring in people-first; company-first
+	// only adds hiring when explicitly listed to avoid noisy job-search fallbacks.
+	return false
+}
+
+func companyFirstSnippet(kind, title string, co CompanyHit) string {
+	kind = NormalizeSignalKind(kind)
+	label := signalstore.SignalLabel(kind)
+	if label == "" {
+		label = kind
+	}
+	coName := strings.TrimSpace(co.Name)
+	if coName == "" {
+		coName = "company"
+	}
+	// Keep short for UI.
+	ind := strings.TrimSpace(co.Industry)
+	if ind != "" {
+		return fmt.Sprintf("%s · ICP company %s (%s) · %s", label, coName, ind, strings.TrimSpace(title))
+	}
+	return fmt.Sprintf("%s · ICP company %s · %s", label, coName, strings.TrimSpace(title))
+}
+
+func stampCompanyHit(p *PersonLead, co CompanyHit) {
+	if p == nil {
+		return
+	}
+	if strings.TrimSpace(p.CompanyName) == "" {
+		p.CompanyName = co.Name
+	}
+	if strings.TrimSpace(co.Description) != "" {
+		p.CompanyDescription = co.Description
+	}
+	if strings.TrimSpace(co.Industry) != "" {
+		p.CompanyIndustry = co.Industry
+	}
+	if co.EmployeeCount > 0 {
+		p.CompanyEmployeeCount = co.EmployeeCount
+	}
+	if strings.TrimSpace(co.SizeLabel) != "" {
+		p.CompanySizeLabel = co.SizeLabel
+	}
+	if strings.TrimSpace(co.HQCountry) != "" {
+		p.CompanyHQCountry = co.HQCountry
+	}
+	if strings.TrimSpace(co.Domain) != "" {
+		p.CompanyDomain = co.Domain
+	}
+	if strings.TrimSpace(co.LinkedInURL) != "" {
+		p.CompanyLinkedInURL = co.LinkedInURL
+	}
+}
+
+// QualifyCompany runs company-fit only (no person title/signal).
+// Used after companies search so we never spend people credits on bad cos.
+func QualifyCompany(icp ICPCriteria, co CompanyHit) bool {
+	stub := PersonLead{
+		CompanyName:          co.Name,
+		CompanyDomain:        co.Domain,
+		CompanyIndustry:      co.Industry,
+		CompanyDescription:   co.Description,
+		CompanyEmployeeCount: co.EmployeeCount,
+		CompanySizeLabel:     co.SizeLabel,
+		CompanyHQCountry:     co.HQCountry,
+		CompanyLinkedInURL:   co.LinkedInURL,
+		// Dummy person fields so notExcluded still runs on company name.
+		Title: "VP Sales",
+		Name:  "CompanyGate",
+	}
+	if !industryMatch(icp, stub).OK {
+		return false
+	}
+	if !sizeMatch(icp, stub).OK {
+		return false
+	}
+	if !regionMatch(icp, stub).OK {
+		return false
+	}
+	if !notExcluded(icp, stub).OK {
+		return false
+	}
+	return true
+}
+
+// SearchCompanies pulls Clay company rows for the ICP (description included).
+// One page is enough for product targets (≤50 companies for ≤50 people).
+func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, limit int) ([]CompanyHit, error) {
+	if c == nil || c.APIKey == "" {
+		return nil, fmt.Errorf("clay: public API key empty")
+	}
+	if limit <= 0 {
+		limit = 35
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	base := companyFiltersFromExport(exp)
+	// Try source_type names Clay accepts for company search.
+	var lastErr error
+	for _, src := range []string{"companies", "company"} {
+		searchID, err := c.createSearch(ctx, src, base)
+		if err != nil {
+			lastErr = err
+			if strings.Contains(err.Error(), "400") || strings.Contains(strings.ToLower(err.Error()), "filter") {
+				soft := copyFilters(base)
+				delete(soft, "company_industries_include")
+				delete(soft, "industries_include")
+				searchID, err = c.createSearch(ctx, src, soft)
+				if err != nil {
+					lastErr = err
+					continue
+				}
+			} else {
+				continue
+			}
+		}
+		need := limit
+		if need > maxResultsPerSearch() {
+			need = maxResultsPerSearch()
+		}
+		page, _, err := c.runSearch(ctx, searchID, need)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		hits := mapClayCompanyRecords(page)
+		if len(hits) > 0 {
+			if len(hits) > limit {
+				hits = hits[:limit]
+			}
+			return hits, nil
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("clay: companies search returned 0 rows")
+}
+
+// companyFiltersFromExport maps ICP → Clay companies search filters.
+// Uses software/tech industry enums (not bare Financial Services) + size + geo.
+func companyFiltersFromExport(exp *ExportRequest) map[string]any {
+	f := map[string]any{}
+	if exp == nil {
+		return f
+	}
+	if inds := mapIndustriesToClay(exp.Industries); len(inds) > 0 {
+		f["company_industries_include"] = inds
+	}
+	if sizes := mapCompanySizesToClay(exp.CompanySizes, 0, 0); len(sizes) > 0 {
+		f["company_sizes"] = sizes
+	}
+	var countries []string
+	for _, r := range exp.Regions {
+		r = strings.TrimSpace(r)
+		if r == "" || isVagueRegionName(strings.ToLower(r)) {
+			continue
+		}
+		countries = append(countries, normalizeCountryName(r))
+	}
+	if len(countries) > 0 {
+		if len(countries) > 4 {
+			countries = countries[:4]
+		}
+		f["location_countries_include"] = countries
+	}
+	return f
+}
+
+func mapClayCompanyRecords(page []map[string]any) []CompanyHit {
+	var out []CompanyHit
+	seen := map[string]bool{}
+	for _, raw := range page {
+		co, ok := mapClayCompanyRecord(raw)
+		if !ok {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(co.Name))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, co)
+	}
+	return out
+}
+
+func mapClayCompanyRecord(raw map[string]any) (CompanyHit, bool) {
+	name := firstStrField(raw,
+		"name", "company_name", "organization_name", "company")
+	if name == "" {
+		return CompanyHit{}, false
+	}
+	desc := firstStrField(raw,
+		"description", "company_description", "organization_description",
+		"about", "company_about", "overview")
+	industry := firstStrField(raw,
+		"primary_industry", "industry", "company_industry",
+		"industries", "organization_industry")
+	sizeLabel := firstStrField(raw,
+		"size", "company_size", "employee_count_range", "organization_size", "company_sizes")
+	hq := firstStrField(raw,
+		"country", "hq_country", "company_hq_country", "location_country",
+		"headquarters_country", "company_country")
+	// Location strings like "Mountain View, California, United States"
+	if hq == "" {
+		loc := firstStrField(raw, "location", "headquarters", "hq_location")
+		if loc != "" {
+			hq = countryFromLocation(loc)
+		}
+	}
+	li := firstStrField(raw,
+		"linkedin_url", "url", "company_linkedin_url", "linkedin")
+	domain := domainFromMap(raw)
+	if domain == "" {
+		domain = firstStrField(raw, "domain", "website", "company_domain", "primary_domain")
+	}
+	emp := intField(raw, "employee_count", "employees", "company_employee_count", "organization_headcount")
+	if emp <= 0 && sizeLabel != "" {
+		if n, ok := parseEmployeeCount(sizeLabel); ok {
+			emp = n
+		}
+	}
+	return CompanyHit{
+		Name:          strings.TrimSpace(name),
+		Description:   strings.TrimSpace(desc),
+		Industry:      strings.TrimSpace(industry),
+		SizeLabel:     strings.TrimSpace(sizeLabel),
+		EmployeeCount: emp,
+		HQCountry:     strings.TrimSpace(hq),
+		Domain:        strings.TrimSpace(domain),
+		LinkedInURL:   strings.TrimSpace(li),
+	}, true
+}
+
+func countryFromLocation(loc string) string {
+	loc = strings.TrimSpace(loc)
+	if loc == "" {
+		return ""
+	}
+	// "... United States" / "... United Kingdom"
+	parts := strings.Split(loc, ",")
+	if len(parts) == 0 {
+		return loc
+	}
+	return strings.TrimSpace(parts[len(parts)-1])
+}
