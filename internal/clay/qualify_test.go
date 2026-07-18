@@ -231,9 +231,19 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 				if !strings.HasPrefix(dec.Label, "SKIPPED:") {
 					t.Fatalf("label=%q want SKIPPED: …", dec.Label)
 				}
-				if r.failSub != "" && !strings.Contains(strings.ToLower(dec.Label), strings.ToLower(r.failSub)) {
+				if r.failSub != "" {
+				low := strings.ToLower(dec.Label)
+				// Container co may fail as industry or pure-operator — both OK.
+				if r.failSub == "industry" {
+					if !strings.Contains(low, "industry") &&
+						!strings.Contains(low, "operator") &&
+						!strings.Contains(low, "software buyer") {
+						t.Fatalf("label=%q should mention industry/operator", dec.Label)
+					}
+				} else if !strings.Contains(low, strings.ToLower(r.failSub)) {
 					t.Fatalf("label=%q should mention %q", dec.Label, r.failSub)
 				}
+			}
 				failN++
 			}
 		})
@@ -277,7 +287,8 @@ func TestFilterQualified_DropsContainerKeepsSaaS(t *testing.T) {
 	if len(skipped) != 1 {
 		t.Fatalf("skipped=%d want 1", len(skipped))
 	}
-	if !strings.Contains(strings.ToLower(skipped[0].Label), "industry") {
+	low := strings.ToLower(skipped[0].Label)
+	if !strings.Contains(low, "industry") && !strings.Contains(low, "operator") && !strings.Contains(low, "software buyer") {
 		t.Fatalf("skip reason=%q", skipped[0].Label)
 	}
 }
@@ -350,9 +361,12 @@ For more information visit: www.concordfinance.com`
 	if dec.Qualified {
 		t.Fatalf("Concord pure operator should not qualify: %s\nindustry=%+v", dec.Label, dec.IndustryMatch)
 	}
-	if !strings.Contains(strings.ToLower(dec.Label), "operator") &&
-		!strings.Contains(strings.ToLower(dec.Label), "software buyer") {
-		t.Fatalf("skip reason should mention operator/software buyer, got %q", dec.Label)
+	low := strings.ToLower(dec.Label)
+	if !strings.Contains(low, "operator") &&
+		!strings.Contains(low, "software buyer") &&
+		!strings.Contains(low, "software product") &&
+		!strings.Contains(low, "sector") {
+		t.Fatalf("skip reason should mention operator/software product, got %q", dec.Label)
 	}
 
 	// True fit: software vendor selling into financial services.
@@ -372,11 +386,11 @@ For more information visit: www.concordfinance.com`
 	}
 }
 
-// Legacy ICPs without industry_entries still reject pure operators on vertical tags.
+// Mixed SaaS+FS ICP without industry_entries still rejects pure loan servicers.
 func TestIndustryMatch_LegacyFlatIndustries_RejectsOperator(t *testing.T) {
 	icp := saasICP()
-	icp.Industries = []string{"Financial Services", "Professional Services"}
-	// No IndustryEntries — gate still applies for pure operator verticals.
+	// Mixed shape (SaaS + vertical) — pure operators are not SaaS product cos.
+	icp.Industries = []string{"B2B SaaS", "Financial Services"}
 
 	dec := clay.QualifyLead(icp, clay.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
@@ -390,7 +404,195 @@ func TestIndustryMatch_LegacyFlatIndustries_RejectsOperator(t *testing.T) {
 		CompanyDescription:   "Loan servicing and credit administration operations",
 	})
 	if dec.Qualified {
-		t.Fatalf("pure operator should fail without industry_entries: %s", dec.Label)
+		t.Fatalf("mixed SaaS+FS ICP should reject pure loan servicer: %s", dec.Label)
+	}
+}
+
+// ICP-relative fitting: same company good for one user, bad for another.
+func TestIndustryMatch_ICPRelative_SoftwareVsFinanceUser(t *testing.T) {
+	// User A: sells into B2B SaaS / software cos (Scout-like).
+	userA := saasICP()
+	userA.Industries = []string{"B2B SaaS", "Software", "Technology"}
+	userA.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
+	userA.Competitors = []string{"Apollo.io", "LeadIQ", "SalesLoft", "Outreach"}
+
+	// User B: product helps financial / lending companies (vertical buyer ICP).
+	userB := saasICP()
+	userB.Industries = []string{"Financial Services", "Banking"}
+	userB.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
+	userB.Competitors = nil
+
+	lender := clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "Luisa", Title: "Direct Sales Manager",
+		CompanyName: "Ascentium Capital", JobChangeDate: recentStart(),
+		CompanyIndustry: "Financial Services", CompanyEmployeeCount: 200, CompanyHQCountry: "United States",
+		CompanyDescription: "Equipment financing and capital solutions for businesses",
+	}
+	saasCo := clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "Gab", Title: "Head of Sales",
+		CompanyName: "Mixmax AI", JobChangeDate: recentStart(),
+		CompanyIndustry: "Software Development", CompanyEmployeeCount: 120, CompanyHQCountry: "United States",
+		CompanyDescription: "B2B SaaS sales engagement software platform",
+	}
+	hardware := clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "Drew", Title: "VP of Sales",
+		CompanyName: "Zonar Systems", JobChangeDate: recentStart(),
+		CompanyIndustry: "Transportation", CompanyEmployeeCount: 300, CompanyHQCountry: "United States",
+		CompanyDescription: "Fleet hardware and vehicle tracking hardware for trucking",
+	}
+	competitor := clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "Sam", Title: "VP Sales",
+		CompanyName: "Outreach", JobChangeDate: recentStart(),
+		CompanyIndustry: "Software Development", CompanyEmployeeCount: 500, CompanyHQCountry: "United States",
+		CompanyDescription: "B2B SaaS sales engagement platform",
+	}
+
+	// SaaS-user: lender + hardware out; SaaS in; competitor out.
+	if clay.QualifyLead(userA, lender).Qualified {
+		t.Fatal("SaaS-user ICP must reject pure capital lender")
+	}
+	if clay.QualifyLead(userA, hardware).Qualified {
+		t.Fatal("SaaS-user ICP must reject hardware OEM")
+	}
+	if !clay.QualifyLead(userA, saasCo).Qualified {
+		t.Fatal("SaaS-user ICP must accept SaaS product co")
+	}
+	if clay.QualifyLead(userA, competitor).Qualified {
+		t.Fatal("competitor must be rejected")
+	}
+
+	// Finance-user: same lender is a FIT (they sell into financial companies).
+	if !clay.QualifyLead(userB, lender).Qualified {
+		t.Fatalf("finance-user ICP must accept lender customer: %s", clay.QualifyLead(userB, lender).Label)
+	}
+	// Hardware still out unless ICP lists manufacturing/hardware.
+	if clay.QualifyLead(userB, hardware).Qualified {
+		t.Fatal("finance-user ICP should not accept hardware without hardware in ICP")
+	}
+}
+
+// Name-only software ICP: generic "Systems" brand without tech markers fails soft B2B marker.
+func TestIndustryMatch_NameOnly_RejectsNonSoftwareLookingNames(t *testing.T) {
+	icp := saasICP()
+	icp.Industries = []string{"B2B SaaS", "Software", "Technology"}
+	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
+
+	// No description — name-level capital block for software ICP.
+	dec := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "Ray", Title: "VP Sales",
+		CompanyName: "TrustBridge Capital", JobChangeDate: recentStart(),
+		CompanyHQCountry: "United States",
+	})
+	if dec.Qualified {
+		t.Fatalf("name-only capital firm must fail software ICP: %s", dec.Label)
+	}
+
+	// Sales partner / training title noise.
+	dec2 := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind: signalstore.KindICPMatch, Name: "Mandy",
+		Title: "Founder | LinkedIn & Sales Navigator Training",
+		CompanyName: "Luminetics",
+		CompanyIndustry: "Professional Services", CompanyEmployeeCount: 20, CompanyHQCountry: "United States",
+		CompanyDescription: "LinkedIn training and sales navigator coaching for teams",
+	})
+	if dec2.Qualified {
+		t.Fatalf("sales training business must fail: %s", dec2.Label)
+	}
+
+	// Finance-buyer ICP still accepts name-only capital-style company with FS industry.
+	fin := saasICP()
+	fin.Industries = []string{"Financial Services", "Banking"}
+	fin.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
+	dec3 := clay.QualifyLead(fin, clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "Luisa", Title: "Direct Sales Manager",
+		CompanyName: "Ascentium Capital", JobChangeDate: recentStart(),
+		CompanyIndustry: "Financial Services", CompanyEmployeeCount: 200, CompanyHQCountry: "United States",
+		CompanyDescription: "Equipment financing for mid-market businesses",
+	})
+	if !dec3.Qualified {
+		t.Fatalf("finance ICP must still accept capital firm: %s", dec3.Label)
+	}
+}
+
+// Mixed ICP (SaaS + Financial Services): fintech SaaS OK; pure capital ops not.
+func TestIndustryMatch_MixedICP_FintechYesCapitalNo(t *testing.T) {
+	icp := saasICP()
+	icp.Industries = []string{"B2B SaaS", "Financial Services", "Technology"}
+	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
+
+	fintech := clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "Ada", Title: "Head of Sales",
+		CompanyName: "Onyx IQ", JobChangeDate: recentStart(),
+		CompanyIndustry: "Software Development", CompanyEmployeeCount: 80, CompanyHQCountry: "United States",
+		CompanyDescription: "Fintech SaaS platform for alternative lending teams",
+	}
+	capital := clay.PersonLead{
+		SignalKind: signalstore.KindJobChange, Name: "Ray", Title: "VP BD",
+		CompanyName: "TrustBridge Capital", JobChangeDate: recentStart(),
+		CompanyIndustry: "Financial Services", CompanyEmployeeCount: 80, CompanyHQCountry: "United States",
+		CompanyDescription: "Private credit fund and capital markets",
+	}
+	if !clay.QualifyLead(icp, fintech).Qualified {
+		t.Fatalf("mixed ICP should accept fintech SaaS: %s", clay.QualifyLead(icp, fintech).Label)
+	}
+	if clay.QualifyLead(icp, capital).Qualified {
+		t.Fatal("mixed ICP should reject pure capital operator")
+	}
+}
+
+// Sector keyword overlap is not enough: FS + "technology-driven" marketing
+// without software product language must fail (no LLM — rule-based).
+func TestIndustryMatch_SectorKeywordsAloneNotEnough(t *testing.T) {
+	icp := saasICP()
+	icp.Industries = []string{"Financial Services", "Technology", "B2B SaaS"}
+	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
+
+	// Same industry tags as ICP, but not someone you sell software TO.
+	dec := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:           signalstore.KindJobChange,
+		Name:                 "Andrew",
+		Title:                "VP Sales",
+		CompanyName:          "Concord",
+		JobChangeDate:        recentStart(),
+		CompanyIndustry:      "Financial Services",
+		CompanyEmployeeCount: 200,
+		CompanyHQCountry:     "United States",
+		CompanyDescription:   "Technology-driven credit administration for lenders. Financial services expertise.",
+	})
+	if dec.Qualified {
+		t.Fatalf("sector keyword-only operator should fail: %s", dec.Label)
+	}
+
+	// Real buyer / product co in same sector.
+	dec2 := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:           signalstore.KindJobChange,
+		Name:                 "Blair",
+		Title:                "VP Sales",
+		CompanyName:          "PayStack SaaS",
+		JobChangeDate:        recentStart(),
+		CompanyIndustry:      "Financial Services",
+		CompanyEmployeeCount: 80,
+		CompanyHQCountry:     "United States",
+		CompanyDescription:   "B2B SaaS payments software platform for fintech teams",
+	})
+	if !dec2.Qualified {
+		t.Fatalf("FS software product co should pass: %s", dec2.Label)
+	}
+
+	// Staffing tagged as tech — keyword fit, wrong GTM.
+	dec3 := clay.QualifyLead(icp, clay.PersonLead{
+		SignalKind:           signalstore.KindJobChange,
+		Name:                 "Vikas",
+		Title:                "VP Sales",
+		CompanyName:          "West Coast Consulting",
+		JobChangeDate:        recentStart(),
+		CompanyIndustry:      "Information Technology and Services",
+		CompanyEmployeeCount: 100,
+		CompanyHQCountry:     "United States",
+		CompanyDescription:   "IT staffing and bench sales for technology contractors",
+	})
+	if dec3.Qualified {
+		t.Fatalf("staffing/bench sales should fail: %s", dec3.Label)
 	}
 }
 

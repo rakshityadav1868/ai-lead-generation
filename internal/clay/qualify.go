@@ -163,25 +163,67 @@ func industryMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 	industry := strings.TrimSpace(lead.CompanyIndustry)
 	desc := strings.TrimSpace(lead.CompanyDescription)
 	allow := icp.Industries
+	nameBlob := strings.ToLower(strings.Join([]string{
+		lead.Title, lead.CompanyName, lead.CompanyDomain,
+	}, " "))
 
-	// Prefer enriched industry / description (hard match — container co case).
+	// Prefer enriched industry / description.
 	if industry != "" || desc != "" {
 		blob := strings.ToLower(industry + " " + desc)
+
+		// Universal noise (almost never the ICP for any B2B product): staffing,
+		// trainers. Finance/hardware blocks are ICP-relative — see nonBuyerModelReason.
+		if why := nonBuyerModelReason(icp, blob+" "+nameBlob); why != "" {
+			return matchFalse(why)
+		}
+
 		if !industryContainsAny(blob, allow) {
-			// Explicit industry present but not in ICP → hard fail.
 			if industry != "" {
 				return matchFalse(fmt.Sprintf("industry %q not in ICP", industry))
 			}
-			// Description only, no match.
 			return matchFalse("company description does not match ICP industries")
 		}
-		// Sector matched. Reject pure operators when the ICP industry requires a
-		// software/tech buyer (e.g. Concord tagged "Financial Services" but is a
-		// loan servicer, not a software buyer).
-		if softwareBuyerRequired(icp, blob, industry) && !looksLikeSoftwareBuyer(blob, industry) {
-			return matchFalse(fmt.Sprintf(
-				"industry %q matches sector but company is a pure operator, not a software buyer",
-				industryOrSector(industry, allow)))
+
+		// ICP-relative quality (no LLM):
+		//  • Product helps SaaS / software cos → company must look like software product co
+		//  • Product helps a vertical (banks, hospitals) → company in that vertical OK;
+		//    if requires_software_buyer, still reject pure non-buyers / ops noise
+		//  • Mixed ICP (SaaS + Financial Services) → software cos always OK; vertical
+		//    cos only if they look like buyers of software (not random sector tag)
+		shape := classifyICPShape(icp)
+		switch shape {
+		case icpShapeSoftwareCos:
+			// e.g. ICP = B2B SaaS, Developer Tools → show SaaS, not lenders/hardware
+			if !looksLikeSoftwareProductCompany(blob, industry) {
+				return matchFalse(fmt.Sprintf(
+					"ICP targets software companies; %q is not a software product company",
+					industryOrSector(industry, allow)))
+			}
+		case icpShapeVerticalBuyers:
+			// e.g. ICP = Financial Services only (user sells *into* banks/lenders).
+			// Sector match is enough. Only tighten if ICP explicitly sets
+			// requires_software_buyer on industry_entries.
+			if explicitRequiresSoftwareBuyer(icp) && !looksLikeSoftwareBuyer(blob, industry) {
+				return matchFalse(fmt.Sprintf(
+					"ICP requires software buyers in this vertical; company is not one (%q)",
+					industryOrSector(industry, allow)))
+			}
+		case icpShapeMixed:
+			// e.g. B2B SaaS + Financial Services + Technology
+			// Pass if software product co OR (vertical match + software buyer signal).
+			sw := looksLikeSoftwareProductCompany(blob, industry)
+			buyer := looksLikeSoftwareBuyer(blob, industry)
+			if !sw && !buyer {
+				return matchFalse(fmt.Sprintf(
+					"ICP mixed SaaS+vertical: need software product co or software buyer, not sector tags alone (%q)",
+					industryOrSector(industry, allow)))
+			}
+		default:
+			if softwareBuyerRequired(icp, blob, industry) && !looksLikeSoftwareBuyer(blob, industry) {
+				return matchFalse(fmt.Sprintf(
+					"industry %q matches sector but company is not a software buyer",
+					industryOrSector(industry, allow)))
+			}
 		}
 		return matchTrue("industry match")
 	}
@@ -190,42 +232,274 @@ func industryMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 		return matchTrue("no ICP industries configured")
 	}
 
-	// No enrichment: Clay free people search often returns name-only rows.
-	// Hard-block clear non-ICP verticals; require a positive B2B/tech name
-	// signal when the ICP includes pure operator verticals (Financial Services
-	// framing) so name-only "Concord" cannot soft-pass.
-	nameBlob := strings.ToLower(strings.Join([]string{
-		lead.Title, lead.CompanyName, lead.CompanyDomain,
-	}, " "))
+	// No enrichment: name/title heuristics only.
 	if blocked, why := companyHardBlocked(lead.Title, lead.CompanyName, lead.CompanyDomain); blocked {
 		return matchFalse(why)
 	}
-	if looksLikePureOperator(nameBlob) {
-		return matchFalse("company looks like pure operator (no industry enrichment)")
+	if why := nonBuyerModelReason(icp, nameBlob); why != "" {
+		return matchFalse(why)
 	}
+	shape := classifyICPShape(icp)
 	if ok, why := signalstore.CompanyICPFit(lead.Title, lead.CompanyName, lead.CompanyDomain, allow); ok {
-		// Explicit B2B/tech or allowlist hit → pass.
 		lowWhy := strings.ToLower(why)
 		if strings.Contains(lowWhy, "matches icp") || strings.Contains(lowWhy, "b2b") || strings.Contains(lowWhy, "tech icp") {
 			return matchTrue(why)
 		}
-		// "unknown" soft-pass from CompanyICPFit: only allow when ICP is not
-		// framing pure operator verticals (otherwise Concord-class names pass).
-		if strings.Contains(lowWhy, "unknown") && softwareBuyerGateActive(icp) {
-			if hasStrongSoftwareBuyerSignal(nameBlob) || hasB2BNameMarker(nameBlob) {
-				return matchTrue("company looks B2B/tech without industry enrich")
+		if strings.Contains(lowWhy, "unknown") {
+			// People-first soft-pass for pure software ICP short brands.
+			// Mixed ICP is stricter without enrichment.
+			if shape == icpShapeMixed {
+				if hasB2BNameMarker(nameBlob) || hasStrongSoftwareBuyerSignal(nameBlob) {
+					return matchTrue("company looks B2B/tech without industry enrich")
+				}
+				return matchFalse("company industry unknown - cannot verify ICP fit")
 			}
-			return matchFalse("company industry unknown - cannot verify software buyer")
+			return matchTrue(why)
 		}
 		return matchTrue(why)
 	}
-	if softwareBuyerGateActive(icp) {
+	if shape == icpShapeMixed {
 		if hasB2BNameMarker(nameBlob) {
 			return matchTrue("company name looks B2B/tech ICP")
 		}
-		return matchFalse("no company industry data - cannot verify software buyer")
+		return matchFalse("no company industry data - cannot verify mixed ICP fit")
 	}
 	return matchTrue("industry unknown - Clay industry filter assumed")
+}
+
+// explicitRequiresSoftwareBuyer is true only when industry_entries set the flag.
+func explicitRequiresSoftwareBuyer(icp ICPCriteria) bool {
+	for _, e := range icp.IndustryEntries {
+		if e.RequiresSoftwareBuyer != nil && *e.RequiresSoftwareBuyer {
+			return true
+		}
+	}
+	return false
+}
+
+// icpShape describes who the USER sells to (from their ICP industries).
+type icpShape int
+
+const (
+	icpShapeUnknown icpShape = iota
+	icpShapeSoftwareCos  // sell into SaaS / software product companies
+	icpShapeVerticalBuyers // sell into a vertical (banks, hospitals, …)
+	icpShapeMixed          // SaaS + verticals together
+)
+
+// classifyICPShape is the core of user-oriented fitting (no LLM):
+// count software-native labels vs pure verticals on the campaign ICP.
+func classifyICPShape(icp ICPCriteria) icpShape {
+	sw, vert := 0, 0
+	for _, ind := range icp.Industries {
+		if isSoftwareNativeIndustry(ind) || isSaaSLabel(ind) {
+			sw++
+			continue
+		}
+		if isPureOperatorVertical(ind) {
+			vert++
+		}
+	}
+	for _, e := range icp.IndustryEntries {
+		if isSoftwareNativeIndustry(e.Industry) || isSaaSLabel(e.Industry) {
+			sw++
+		} else if isPureOperatorVertical(e.Industry) {
+			vert++
+		}
+	}
+	switch {
+	case sw > 0 && vert > 0:
+		return icpShapeMixed
+	case sw > 0:
+		return icpShapeSoftwareCos
+	case vert > 0:
+		return icpShapeVerticalBuyers
+	default:
+		return icpShapeUnknown
+	}
+}
+
+func isSaaSLabel(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	return strings.Contains(low, "saas") || strings.Contains(low, "b2b software") ||
+		low == "b2b" || strings.Contains(low, "software company")
+}
+
+// icpExpectsSoftwareBuyers: vertical ICPs / requires_software_buyer flags.
+func icpExpectsSoftwareBuyers(icp ICPCriteria) bool {
+	for _, e := range icp.IndustryEntries {
+		if e.RequiresSoftwareBuyer != nil && *e.RequiresSoftwareBuyer {
+			return true
+		}
+		if isPureOperatorVertical(e.Industry) {
+			return true
+		}
+	}
+	for _, ind := range icp.Industries {
+		if isPureOperatorVertical(ind) {
+			return true
+		}
+	}
+	return softwareBuyerGateActive(icp)
+}
+
+// nonBuyerModelReason is ICP-relative. Same company can be good for one user and
+// bad for another:
+//   • User sells to SaaS → reject pure lenders / hardware OEMs
+//   • User sells to banks/lenders → allow finance cos; still reject staffing noise
+// No LLM.
+func nonBuyerModelReason(icp ICPCriteria, blob string) string {
+	blob = strings.ToLower(blob)
+	softwareProduct := hasStrongSoftwareBuyerSignal(blob)
+	shape := classifyICPShape(icp)
+	financeICP := icpListsFinanceVertical(icp)
+	hardwareICP := icpListsHardwareVertical(icp)
+
+	// Always-off noise for almost every B2B product ICP (not vertical-specific).
+	for _, m := range []string{
+		"bench sales", "bench marketing", "staffing", "recruiting firm",
+		"recruitment agency", "talent agency", "placement agency",
+		"contract staffing", "it staffing", "body shop", "body-shop",
+		"sales trainer", "sales training", "revenue growth trainer",
+		"sales kickoff speaker", "sales coach", "sales coaching",
+		"keynote speaker", "linkedin training", "sales navigator training",
+		"sales partner", "channel partner agency", "affiliate marketing agency",
+	} {
+		if strings.Contains(blob, m) {
+			return "outside ICP model (" + m + ")"
+		}
+	}
+
+	// Hardware: only reject when ICP is not targeting hardware/manufacturing.
+	if !hardwareICP && !softwareProduct {
+		for _, m := range []string{
+			"hardware", "fleet hardware", "telematics", "iot device", "iot hardware",
+			"electronics manufacturing", "computer hardware", "semiconductor",
+			"vehicle tracking", "gps tracker", "fleet management device",
+			"onboard computer", "dashcam manufacturer",
+		} {
+			if strings.Contains(blob, m) {
+				return "hardware/devices company outside ICP (" + m + ")"
+			}
+		}
+	}
+
+	// Name-level non-software brands when ICP wants software cos (general, not one user).
+	// Works even when Clay returns name-only rows (no description).
+	if (shape == icpShapeSoftwareCos || shape == icpShapeMixed) && !softwareProduct {
+		if companyNameLooksNonSoftware(blob) {
+			return "company name does not look like a software product company"
+		}
+	}
+
+	// Lending / capital pure operators: reject only when ICP is software-cos or
+	// mixed (user wants SaaS/software buyers) — NOT when ICP is finance vertical
+	// (user sells into lenders/capital firms).
+	if !financeICP || shape == icpShapeSoftwareCos || shape == icpShapeMixed {
+		if !softwareProduct {
+			// For software-cos / mixed ICP: pure finance operators are wrong leads.
+			if shape == icpShapeSoftwareCos || shape == icpShapeMixed {
+				for _, m := range []string{
+					"equipment finance", "equipment financing", "equipment lending",
+					"asset finance", "commercial lending", "business lending",
+					"direct lender", "specialty finance", "patient financial services",
+					"medical financing", "credit administration", "loan servicing",
+					"loan servicer", "mortgage lender", "private credit fund",
+				} {
+					if strings.Contains(blob, m) {
+						return "finance operator outside software ICP (" + m + ")"
+					}
+				}
+				for _, m := range []string{" capital", "capital ", " lending", " nbfc"} {
+					if strings.Contains(blob, m) {
+						return "capital/lending company outside software ICP"
+					}
+				}
+			}
+		}
+	}
+
+	// Pure operator ops language: always reject when ICP expects software buyers
+	// or software cos — unless software product language present.
+	if !softwareProduct && (shape == icpShapeSoftwareCos || shape == icpShapeMixed) {
+		if looksLikePureOperator(blob) {
+			return "sector operator outside software ICP"
+		}
+	}
+	// Vertical-buyer ICP: still reject pure operators from *other* verticals
+	// (e.g. hospitals when ICP is only financial services) via industryContainsAny.
+	return ""
+}
+
+func icpListsFinanceVertical(icp ICPCriteria) bool {
+	for _, ind := range icp.Industries {
+		low := strings.ToLower(ind)
+		if strings.Contains(low, "financial") || strings.Contains(low, "banking") ||
+			strings.Contains(low, "fintech") || strings.Contains(low, "insurance") ||
+			strings.Contains(low, "lending") || strings.Contains(low, "capital market") {
+			return true
+		}
+	}
+	for _, e := range icp.IndustryEntries {
+		low := strings.ToLower(e.Industry)
+		if strings.Contains(low, "financial") || strings.Contains(low, "banking") ||
+			strings.Contains(low, "fintech") {
+			return true
+		}
+	}
+	return false
+}
+
+func icpListsHardwareVertical(icp ICPCriteria) bool {
+	for _, ind := range icp.Industries {
+		low := strings.ToLower(ind)
+		if strings.Contains(low, "hardware") || strings.Contains(low, "manufacturing") ||
+			strings.Contains(low, "electronics") || strings.Contains(low, "devices") {
+			return true
+		}
+	}
+	return false
+}
+
+// looksLikeSoftwareProductCompany: builds/sells software (SaaS, platform, fintech product).
+func looksLikeSoftwareProductCompany(blob, industry string) bool {
+	if isSoftwareNativeIndustry(industry) {
+		// Industry alone is weak (IT Services can be staffing). Block if name/model says otherwise.
+		if companyNameLooksNonSoftware(blob) && !hasStrongSoftwareBuyerSignal(blob) {
+			return false
+		}
+		return true
+	}
+	return hasStrongSoftwareBuyerSignal(blob)
+}
+
+// companyNameLooksNonSoftware catches name-only noise for software-oriented ICPs
+// without hardcoding one founder's vertical denylist.
+func companyNameLooksNonSoftware(blob string) bool {
+	blob = strings.ToLower(blob)
+	// Token / phrase markers in company or title blob.
+	for _, m := range []string{
+		" capital", "capital ", " finance", " lending", " bank ",
+		" credit union", "nbfc", "mortgage",
+		" consulting", "consultancy", " partners llc", " partner agency",
+		" sales partner", "staffing", "recruiting",
+		" training", " coach", " speaker",
+	} {
+		if strings.Contains(blob, m) {
+			return true
+		}
+	}
+	// Company names ending with Capital / Finance / Bank / Lending.
+	fields := strings.Fields(strings.ReplaceAll(blob, "|", " "))
+	if len(fields) > 0 {
+		last := fields[len(fields)-1]
+		switch last {
+		case "capital", "finance", "lending", "bank", "banks", "credit", "mortgage",
+			"consulting", "consultancy", "staffing", "recruiting":
+			return true
+		}
+	}
+	return false
 }
 
 // softwareBuyerGateActive is true when the ICP includes pure operator verticals
@@ -256,10 +530,12 @@ func softwareBuyerGateActive(icp ICPCriteria) bool {
 
 func hasB2BNameMarker(blob string) bool {
 	blob = strings.ToLower(blob)
+	// Tight markers only — "systems" / bare "digital" match too many non-SaaS brands.
 	for _, m := range []string{
-		"saas", "software", "fintech", "ai ", " ai", "cloud", "platform",
-		"tech", "devops", "mlops", "cyber", "data ", "analytics", "api",
-		"b2b", "startup", "labs", "systems", "digital",
+		"saas", "software", "fintech", "cloud", "platform",
+		"devops", "mlops", "cyber", "analytics",
+		"b2b", "startup", "labs", ".ai",
+		"data infra", "devtools", "dev tools",
 	} {
 		if strings.Contains(blob, m) {
 			return true
@@ -677,13 +953,19 @@ func notExcluded(icp ICPCriteria, lead PersonLead) MatchResult {
 		}
 	}
 	for _, c := range icp.Competitors {
-		c = strings.ToLower(strings.TrimSpace(c))
+		raw := strings.TrimSpace(c)
+		c = strings.ToLower(raw)
 		if c == "" {
 			continue
 		}
-		// Competitors may be URLs or names.
-		if strings.Contains(name, c) || strings.Contains(c, name) {
-			return matchFalse("company is a competitor: " + strings.TrimSpace(c))
+		// Competitors may be URLs or brand names (Apollo.io, SalesLoft, Outreach).
+		cNorm := strings.ReplaceAll(c, ".io", "")
+		cNorm = strings.ReplaceAll(cNorm, ".com", "")
+		cNorm = strings.ReplaceAll(cNorm, " ", "")
+		nameNorm := strings.ReplaceAll(name, " ", "")
+		if strings.Contains(name, c) || strings.Contains(c, name) ||
+			(len(cNorm) >= 4 && (strings.Contains(nameNorm, cNorm) || strings.Contains(cNorm, nameNorm))) {
+			return matchFalse("company is a competitor: " + raw)
 		}
 		// LinkedIn company URL path slug match.
 		if strings.Contains(c, "linkedin.com") {
@@ -691,6 +973,16 @@ func notExcluded(icp ICPCriteria, lead PersonLead) MatchResult {
 			if slug != "" && strings.Contains(name, slug) {
 				return matchFalse("company is a competitor")
 			}
+		}
+	}
+	// Title can carry competitor brands ("ex Outreach", "Apollo power user").
+	title := strings.ToLower(strings.TrimSpace(lead.Title))
+	for _, c := range icp.Competitors {
+		c = strings.ToLower(strings.TrimSpace(c))
+		c = strings.ReplaceAll(c, ".io", "")
+		c = strings.ReplaceAll(c, ".com", "")
+		if len(c) >= 4 && title != "" && strings.Contains(title, c) {
+			return matchFalse("title references competitor: " + c)
 		}
 	}
 	return matchTrue("not excluded")
