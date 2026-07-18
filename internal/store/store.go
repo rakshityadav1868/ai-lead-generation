@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,15 +31,41 @@ type Store struct {
 }
 
 // Open connects to PostgreSQL using the given DSN.
+//
+// Pool defaults are conservative for Supabase free tier session pooler
+// (max ~15 clients TOTAL across ALL clients: Render + local + dashboard +
+// other deploys). Override with PG_POOL_MAX (default 3) / PG_POOL_MIN (default 0).
+// Prefer Supabase transaction pooler (port 6543) over session mode (5432) when
+// multiple services share one project.
 func Open(ctx context.Context, dsn string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: parse dsn: %w", err)
 	}
-	cfg.MaxConns = 10
-	cfg.MinConns = 1
-	cfg.MaxConnLifetime = 30 * time.Minute
-	cfg.MaxConnIdleTime = 5 * time.Minute
+	maxConns := int32(3)
+	if v := strings.TrimSpace(os.Getenv("PG_POOL_MAX")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			maxConns = int32(n)
+			if maxConns > 10 {
+				maxConns = 10 // hard ceiling vs shared Supabase free session pool
+			}
+		}
+	}
+	minConns := int32(0)
+	if v := strings.TrimSpace(os.Getenv("PG_POOL_MIN")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			minConns = int32(n)
+		}
+	}
+	if minConns > maxConns {
+		minConns = maxConns
+	}
+	cfg.MaxConns = maxConns
+	cfg.MinConns = minConns
+	// Short idle so crashed / replaced deploys release session-pool slots faster.
+	cfg.MaxConnLifetime = 15 * time.Minute
+	cfg.MaxConnIdleTime = 90 * time.Second
+	// Simple protocol works with Supabase transaction pooler (port 6543).
 	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
