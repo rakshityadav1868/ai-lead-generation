@@ -77,7 +77,7 @@ func TestSearchCompanyFirst_CompaniesThenPeople(t *testing.T) {
 				Filters    map[string]any `json:"filters"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if body.SourceType == "companies" || body.SourceType == "company" {
+			if body.SourceType == "companies" {
 				companyCreates++
 				_ = json.NewEncoder(w).Encode(map[string]string{"search_id": "co_search"})
 				return

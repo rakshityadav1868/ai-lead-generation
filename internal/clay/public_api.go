@@ -290,8 +290,15 @@ func (c *PublicClient) searchPeopleForKind(
 			continue
 		}
 		for _, raw := range page {
-			lead, ok := mapClayPersonRecord(raw, exp, signalKind, true)
+			// applyGate=false: full QualifyLead (need_triggers + About) runs after
+			// homepage enrich in fetchClayLeads. Gating here dropped empty-About rows
+			// before scrape could fill them.
+			lead, ok := mapClayPersonRecord(raw, exp, signalKind, false)
 			if !ok {
+				continue
+			}
+			// Cheap title filter only — avoid loading celebrities into enrich queue.
+			if exp != nil && len(exp.Titles) > 0 && !titleMatchesICP(lead.Title, exp.Titles) {
 				continue
 			}
 			key := strings.ToLower(strings.TrimSpace(lead.LinkedInURL))
@@ -358,10 +365,20 @@ func isPlanLimitErr(err error) bool {
 	if err == nil {
 		return false
 	}
-	s := strings.ToLower(err.Error())
+	return IsPlanLimitNote(err.Error())
+}
+
+// IsPlanLimitNote detects Clay free-plan / 14-day result quota exhaustion in log notes.
+func IsPlanLimitNote(s string) bool {
+	s = strings.ToLower(s)
 	return strings.Contains(s, "exceed your plan") ||
 		strings.Contains(s, "limit of 50") ||
-		strings.Contains(s, "already requested 50")
+		strings.Contains(s, "already requested 50") ||
+		strings.Contains(s, "14-day limit") ||
+		strings.Contains(s, "results during the current period") ||
+		strings.Contains(s, "upgrade to a paid plan") ||
+		(strings.Contains(s, "plan's") && strings.Contains(s, "limit")) ||
+		(strings.Contains(s, "limit of") && strings.Contains(s, "results"))
 }
 
 func (c *PublicClient) createSearch(ctx context.Context, sourceType string, filters map[string]any) (string, error) {

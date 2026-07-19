@@ -81,6 +81,10 @@ func (c *EnvClient) FindLeads(ctx context.Context, req *ExportRequest) ([]Person
 			if err == nil && len(leads) > 0 {
 				return CapLeads(leads, max), nil
 			}
+			// Do not burn more credits when Clay plan quota is exhausted.
+			if err != nil && isPlanLimitErr(err) {
+				return nil, err
+			}
 			// Soft-fallback if companies API unsupported on plan / 0 rows.
 			// Annotate note path via error prefix for job clay_note diagnostics.
 			peopleLeads, perr := pc.SearchPeople(ctx, req, max)
@@ -88,6 +92,9 @@ func (c *EnvClient) FindLeads(ctx context.Context, req *ExportRequest) ([]Person
 				// Tag first lead snippet only if empty — keep fallback visible in notes via length.
 				_ = err // company-first err ignored when people-first succeeds
 				return CapLeads(peopleLeads, max), nil
+			}
+			if perr != nil && isPlanLimitErr(perr) {
+				return nil, perr
 			}
 			if err != nil {
 				return nil, fmt.Errorf("company-first failed (%v); people-first failed: %w", err, perr)
