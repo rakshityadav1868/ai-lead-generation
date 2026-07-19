@@ -70,7 +70,8 @@ func (c *PublicClient) SearchHiringLeads(
 	jobs, err := c.searchOpenJobs(ctx, exp, max(limit*2, 20))
 	if err != nil || len(jobs) == 0 {
 		// Soft-fail: hiring slot may be empty this run; other signals still fill.
-		return nil, err
+		// Never return err for unsupported jobs API — that zeros the whole SearchPeople batch.
+		return nil, nil
 	}
 
 	// Cap companies so we don't burn all trial credits on people enrich.
@@ -141,32 +142,12 @@ func (c *PublicClient) searchOpenJobs(ctx context.Context, exp *ExportRequest, l
 		}
 	}
 
-	// Try common source_type names Clay may accept for jobs.
-	var lastErr error
-	for _, src := range []string{"jobs", "job", "linkedin_jobs"} {
-		searchID, err := c.createSearch(ctx, src, filters)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		need := limit
-		if need > maxResultsPerSearch() {
-			need = maxResultsPerSearch()
-		}
-		page, _, err := c.runSearch(ctx, searchID, need)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		hits := mapJobRecords(page)
-		if len(hits) > 0 {
-			return hits, nil
-		}
-	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	return nil, fmt.Errorf("clay: jobs search returned 0 open roles for ICP titles")
+	// Public API filters-mode only documents source_type "people" | "companies".
+	// Invalid enums ("jobs", "linkedin_jobs") burn 400s and muddy logs — skip.
+	// Hiring path falls back to company-name people search elsewhere when jobs API
+	// is unavailable on the plan.
+	_ = filters
+	return nil, fmt.Errorf("clay: open-jobs source_type not available on Public API (use people/companies only)")
 }
 
 func mapJobRecords(page []map[string]any) []jobHit {

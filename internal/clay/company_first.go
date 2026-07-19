@@ -254,8 +254,19 @@ func (c *PublicClient) bestPersonAtCompany(
 		}
 		for _, p := range people {
 			stampCompanyHit(&p, co)
-			dec := QualifyLead(icp, p)
-			if !dec.Qualified {
+			// Company already passed QualifyCompany (industry/size/region/exclude).
+			// Only re-check person title + need_trigger when triggers are configured
+			// (empty triggers = fail-closed at people-first, but here company already
+			// survived the ICP company gate).
+			if exp != nil && len(exp.Titles) > 0 && !titleMatchesICP(p.Title, exp.Titles) {
+				continue
+			}
+			if nt := needTriggerMatch(icp, p); !nt.OK && !nt.Skip {
+				// Hard fail on about present but wrong product need.
+				continue
+			}
+			if nt := needTriggerMatch(icp, p); nt.Skip && len(usableNeedTriggers(icp.NeedTriggers)) > 0 {
+				// About missing while triggers required — do not invent fit.
 				continue
 			}
 			if strings.TrimSpace(p.Snippet) == "" || strings.HasPrefix(p.Snippet, "Clay") {
@@ -374,12 +385,16 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 	}
 
 	base := companyFiltersFromExport(exp)
-	// Try source_type names Clay accepts for company search.
+	// Clay Public API enum is only "people" | "companies" (plural). Never "company".
 	var lastErr error
-	for _, src := range []string{"companies", "company"} {
+	for _, src := range []string{"companies"} {
 		searchID, err := c.createSearch(ctx, src, base)
 		if err != nil {
 			lastErr = err
+			// Plan / quota errors: stop immediately — retrying burns nothing useful.
+			if isPlanLimitErr(err) {
+				return nil, err
+			}
 			if strings.Contains(err.Error(), "400") || strings.Contains(strings.ToLower(err.Error()), "filter") {
 				soft := copyFilters(base)
 				delete(soft, "company_industries_include")
@@ -387,6 +402,9 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 				searchID, err = c.createSearch(ctx, src, soft)
 				if err != nil {
 					lastErr = err
+					if isPlanLimitErr(err) {
+						return nil, err
+					}
 					continue
 				}
 			} else {
