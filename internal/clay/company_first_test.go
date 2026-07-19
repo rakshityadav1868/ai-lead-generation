@@ -182,20 +182,20 @@ func TestSearchCompanyFirst_CompaniesThenPeople(t *testing.T) {
 }
 
 func TestCompanySearchBudget(t *testing.T) {
-	// Want 35 people @ 1/co → search ~35 companies (not 70).
-	n := clay.CompanySearchBudgetForTest(35, 50)
-	if n != 35 {
-		t.Fatalf("want budget=35 for 35 leads, got %d", n)
+	// Wide funnel: 600 people target → ~1.5× companies (900), capped by max.
+	n := clay.CompanySearchBudgetForTest(600, 1000)
+	if n != 900 {
+		t.Fatalf("want budget=900 for 600 leads (~1.5×), got %d", n)
 	}
-	// Cap at 50.
-	n2 := clay.CompanySearchBudgetForTest(60, 50)
-	if n2 != 50 {
-		t.Fatalf("want cap 50, got %d", n2)
+	// Cap at configured max.
+	n2 := clay.CompanySearchBudgetForTest(600, 500)
+	if n2 != 500 {
+		t.Fatalf("want cap 500, got %d", n2)
 	}
-	// Env max lower than target.
-	n3 := clay.CompanySearchBudgetForTest(35, 25)
-	if n3 != 25 {
-		t.Fatalf("should respect configured max 25, got %d", n3)
+	// Tiny target still floors at 40.
+	n3 := clay.CompanySearchBudgetForTest(10, 100)
+	if n3 < 40 {
+		t.Fatalf("want floor ≥40, got %d", n3)
 	}
 }
 

@@ -9,14 +9,14 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
-// Defaults for Clay people search (real Public API, free tier).
-// Product target: ~40–50 leads per discovery run across two signals
-// (job_change + Matches your ICP).
+// Defaults for Clay people search (real Public API).
+// Product target: pull 500–1000 candidates so ≥40 survive the strict
+// need_trigger / competitor / title gate after About enrichment.
 const (
-	DefaultMaxLeads      = 50
-	DefaultMaxTitles     = 10 // more titles → more free searches / fill rate
-	DefaultMaxIndustries = 5
-	DefaultMaxRegions    = 3 // e.g. US + UK + Canada
+	DefaultMaxLeads      = 600
+	DefaultMaxTitles     = 16 // more titles → more free searches / fill rate
+	DefaultMaxIndustries = 6
+	DefaultMaxRegions    = 4 // e.g. US + UK + Canada + AU
 )
 
 // ExportOptions controls how aggressive/cheap a Clay export is.

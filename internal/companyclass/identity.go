@@ -53,12 +53,15 @@ func platformCompanyID(raw string) string {
 
 // junkDomains are link shorteners / trackers that are never a company homepage.
 // Scraping them yields CSS / wrong-product about text (Kula → hubs.ly → HubSpot).
+// ResolveScrapableDomain follows redirects from these hosts to the real site
+// before FetchAboutFromDomain scrapes.
 var junkDomains = map[string]bool{
 	"hubs.ly": true, "hs-sites.com": true, "hubspot.com": true,
 	"bit.ly": true, "t.co": true, "goo.gl": true, "ow.ly": true,
 	"tinyurl.com": true, "buff.ly": true, "lnkd.in": true,
 	"rebrand.ly": true, "cutt.ly": true, "rb.gy": true,
 	"linktr.ee": true, "bio.link": true,
+	"plm.to": true, // brand shortener → resolve then scrape final host
 }
 
 // IsJunkDomain reports domains that must never be used for company id / about fetch.

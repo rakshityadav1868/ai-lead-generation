@@ -98,7 +98,7 @@ type QualifyDecision struct {
 //     size/geo filters; free search rarely returns enriched fields). When fields
 //     ARE present, BETWEEN / IN checks are hard fail.
 //   - exclusions / competitors: always hard-checked
-//   - need_triggers: hard-checked when company About exists; soft-pass if empty About
+//   - need_triggers: fail-closed — empty About or unmet triggers never auto-pass
 //
 // When enrichment is present and wrong (e.g. shipping container co in UK while
 // ICP is US SaaS), the lead is SKIPPED with an explicit reason.

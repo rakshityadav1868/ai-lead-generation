@@ -9,30 +9,33 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
-// Batch shape: at least ~35 new unique leads per 14h / launch run.
+// Batch shape: at least ~40 new unique qualified leads per discovery run.
 // Three product signals: job_change, hiring (company hiring for ICP title + proof),
 // and icp_match (Matches your ICP filler).
 //
+// Top-of-funnel pulls 500–1000 candidates; the strict gate cuts to survivors.
+// Slot targets below are the post-gate ingest mix (not the raw Clay pull size).
+//
 // Runs rotate majority so a 30-day plan does not exhaust only job-change ≤150d:
-//   even runs → job_change majority (~20–25 JC + ~6–7 hiring + ICP fill)
-//   odd runs  → hiring majority (~18–22 hiring + ~8–12 JC + ICP fill)
+//   even runs → job_change majority
+//   odd runs  → hiring majority
 const (
-	BatchTarget    = 35
-	BatchSoftFloor = 35
+	BatchTarget    = 40
+	BatchSoftFloor = 40
 
 	// JobChangeMajority (even run index): majority recent job changes.
-	JCMajorityJobChange = 23
-	JCMajorityHiring    = 7
-	JCMajorityICP       = 5 // 23+7+5 = 35
+	JCMajorityJobChange = 26
+	JCMajorityHiring    = 8
+	JCMajorityICP       = 6 // 26+8+6 = 40
 
 	// HiringMajority (odd run index): majority company-hiring-for-ICP-title.
-	HireMajorityHiring    = 20
-	HireMajorityJobChange = 10
-	HireMajorityICP       = 5 // 20+10+5 = 35
+	HireMajorityHiring    = 22
+	HireMajorityJobChange = 12
+	HireMajorityICP       = 6 // 22+12+6 = 40
 
-	JobChangeCap = 28
-	HiringCap    = 25
-	ICPCap       = 12
+	JobChangeCap = 32
+	HiringCap    = 28
+	ICPCap       = 14
 )
 
 // Send pacing: up to 10 connection requests and 10 first messages per account
