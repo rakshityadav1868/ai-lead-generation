@@ -54,6 +54,35 @@ func (s *Store) MarkSourcingRun(ctx context.Context, agentID string, next time.T
 	return nil
 }
 
+// DefaultDiscoveryInterval is the product cadence between automatic discovery batches.
+const DefaultDiscoveryInterval = 8 * time.Hour
+
+// ReclampDiscoveryCadence shortens next_run_at when it was scheduled under an
+// older longer interval (e.g. 14h → 8h). next = min(next, last_run + interval).
+// Agents with no last_run are left alone. Returns rows updated.
+func (s *Store) ReclampDiscoveryCadence(ctx context.Context, interval time.Duration) (int64, error) {
+	if interval <= 0 {
+		interval = DefaultDiscoveryInterval
+	}
+	secs := int64(interval.Seconds())
+	if secs < 60 {
+		secs = 60
+	}
+	tag, err := s.pool.Exec(ctx, `
+		update agents
+		set next_run_at = last_run_at + make_interval(secs => $1::int),
+		    updated_at = now()
+		where last_run_at is not null
+		  and (
+		    next_run_at is null
+		    or next_run_at > last_run_at + make_interval(secs => $1::int) + interval '1 minute'
+		  )`, secs)
+	if err != nil {
+		return 0, fmt.Errorf("store: reclamp discovery cadence: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // HasActiveDiscoveryJob reports whether a full discovery job is already running
 // for the campaign, so the scheduler never stacks a second run on top.
 func (s *Store) HasActiveDiscoveryJob(ctx context.Context, campaignID string) (bool, error) {

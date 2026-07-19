@@ -376,8 +376,17 @@ func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (c
 		log.Info("jobs unlocked for batch claim", "count", unlocked, "campaign", campaignID)
 	}
 
-	// Schedule next allowed window (~8h).
-	interval := time.Duration(floatEnv("VOYAGER_BATCH_INTERVAL_HOURS", 8) * float64(time.Hour))
+	// Schedule next allowed window from this run (always last_run+interval).
+	// Env can only shorten or keep the product default — never stretch past 8h
+	// unless explicitly raised (cap 24h for safety).
+	hours := floatEnv("VOYAGER_BATCH_INTERVAL_HOURS", 8)
+	if hours <= 0 {
+		hours = 8
+	}
+	if hours > 24 {
+		hours = 24
+	}
+	interval := time.Duration(hours * float64(time.Hour))
 	if merr := st.MarkBatchStarted(ctx, campaignID, interval); merr != nil {
 		log.Warn("mark batch started failed", "err", merr)
 	} else {

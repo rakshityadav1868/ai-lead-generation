@@ -32,6 +32,15 @@ const inviteExpiryAfter = 5 * 24 * time.Hour
 // pausing the agent, stops the agent from being picked up. The loop exits when
 // ctx is cancelled.
 func (s *server) startSourcingScheduler(ctx context.Context) {
+	// One-shot: pull next_run_at down if agents were scheduled under a longer
+	// cadence (e.g. 14h) after we moved the product default to 8h.
+	if n, err := s.store.ReclampDiscoveryCadence(ctx, sourcingInterval); err != nil {
+		s.logger.Warn("sourcing scheduler: reclamp cadence failed", "error", err)
+	} else if n > 0 {
+		s.logger.Info("sourcing scheduler: reclamped discovery cadence",
+			"agents", n, "interval", sourcingInterval.String())
+	}
+
 	// A short initial delay lets the server finish booting before the first sweep.
 	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
