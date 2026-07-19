@@ -31,7 +31,8 @@ const EMPTY: CampaignAnswers = {
   priority: "reply_rate",
   pain_points: [],
   objections: [],
-  product_category: "lead_generation",
+  // Empty until AI campaign suggest fills product_category from the business profile.
+  product_category: "",
 };
 
 const PRODUCT_CATEGORIES: { value: string; label: string }[] = [
@@ -67,7 +68,8 @@ function answersFrom(source: Record<string, unknown>): CampaignAnswers {
     priority: str(source.priority, "reply_rate"),
     pain_points: arr(source.pain_points),
     objections: arr(source.objections),
-    product_category: str(source.product_category, "lead_generation"),
+    // Prefer AI-suggested category; never hard-default to lead_generation.
+    product_category: str(source.product_category, ""),
   };
 }
 
@@ -204,15 +206,18 @@ export function GoalsStep({
             <div>
               <FieldLabel htmlFor="c-product">Your product category</FieldLabel>
               <p className="mb-2 text-[12px] leading-relaxed text-mist">
-                One choice. Used to flag competitors and integration partners among leads —
-                never stored as a global property of those companies.
+                Auto-selected from your business profile (what you sell). Used to flag
+                competitors and partners among leads — edit if the AI got it wrong.
               </p>
               <select
                 id="c-product"
-                value={answers.product_category || "lead_generation"}
+                value={answers.product_category || ""}
                 onChange={(e) => set("product_category", e.target.value)}
                 className="w-full h-10 rounded-xl border border-ink/10 bg-white px-3 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
               >
+                <option value="" disabled>
+                  AI selecting from your product…
+                </option>
                 {PRODUCT_CATEGORIES.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -242,7 +247,7 @@ export function GoalsStep({
               label="Save & build strategy"
               pending={pending}
               onClick={save}
-              disabled={!answers.name.trim()}
+              disabled={!answers.name.trim() || !answers.product_category?.trim()}
             />
           </div>
         </div>
