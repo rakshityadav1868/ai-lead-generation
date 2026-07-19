@@ -9,8 +9,63 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/companyclass"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
+
+// resolveSuggestedProductCategory maps model output onto the closed enum and
+// falls back to keyword inference from the business profile when empty/wrong.
+func resolveSuggestedProductCategory(profile *business.BusinessProfile, raw string) string {
+	cat := companyclass.NormalizeProductCategory(raw)
+	about := ""
+	if profile != nil {
+		var parts []string
+		for _, s := range []string{profile.Name, profile.Tagline, profile.Description} {
+			if strings.TrimSpace(s) != "" {
+				parts = append(parts, s)
+			}
+		}
+		for _, pr := range profile.Products {
+			if pr.Name != "" {
+				parts = append(parts, pr.Name)
+			}
+			if pr.Description != "" {
+				parts = append(parts, pr.Description)
+			}
+		}
+		for _, f := range profile.Features {
+			if f.Name != "" {
+				parts = append(parts, f.Name)
+			}
+		}
+		for _, p := range profile.PainPoints {
+			parts = append(parts, p)
+		}
+		for _, u := range profile.UseCases {
+			parts = append(parts, u)
+		}
+		about = strings.Join(parts, " ")
+	}
+	// Model empty or generic "other" → infer.
+	if cat == "" || cat == companyclass.CatOther {
+		if inferred, conf := companyclass.InferProductCategoryFromAbout(about, ""); inferred != companyclass.CatOther && conf >= 0.5 {
+			return inferred
+		}
+		if cat == "" {
+			return companyclass.CatOther
+		}
+		return cat
+	}
+	// Model said lead_generation but about clearly describes something else
+	// (common over-default) → prefer high-confidence inference.
+	if cat == companyclass.CatLeadGeneration {
+		if inferred, conf := companyclass.InferProductCategoryFromAbout(about, ""); inferred != companyclass.CatOther &&
+			inferred != companyclass.CatLeadGeneration && conf >= 0.7 {
+			return inferred
+		}
+	}
+	return cat
+}
 
 // profileBrief renders the business profile as compact context for prompts.
 func profileBrief(p *business.BusinessProfile) string {
@@ -91,20 +146,35 @@ func (s *server) handleCampaignSuggest(w http.ResponseWriter, r *http.Request) {
 			s.stage(jobID, "suggest", "Designing your campaign with AI…", 40)
 
 			var suggestion struct {
-				CampaignName string   `json:"campaign_name"`
-				Goal         string   `json:"goal"`
-				Tone         string   `json:"tone"`
-				Priority     string   `json:"priority"`
-				PainPoints   []string `json:"pain_points"`
-				Objections   []string `json:"objections"`
-				CTA          string   `json:"cta"`
-				Language     string   `json:"language"`
-				Rationale    string   `json:"rationale"`
+				CampaignName    string   `json:"campaign_name"`
+				Goal            string   `json:"goal"`
+				Tone            string   `json:"tone"`
+				Priority        string   `json:"priority"`
+				PainPoints      []string `json:"pain_points"`
+				Objections      []string `json:"objections"`
+				CTA             string   `json:"cta"`
+				Language        string   `json:"language"`
+				Rationale       string   `json:"rationale"`
+				ProductCategory string   `json:"product_category"`
 			}
+			cats := strings.Join(companyclass.AllowedProductCategories, ", ")
 			system := "You are a B2B outbound campaign strategist. Respond with a single JSON object only - no prose, no markdown."
 			user := fmt.Sprintf(`Given this business, suggest the best first outbound campaign configuration.
 
 %s
+
+PRODUCT CATEGORY (required — pick exactly ONE closed enum value for what THIS company sells):
+  %s
+
+Guidance for product_category (read the product, NOT the campaign goal):
+  - GPU / model training / inference infra / AI cloud → vertical_saas or devtools (NOT lead_generation)
+  - ATS / hiring / recruiting → recruiting_ats
+  - Consent / privacy / compliance for websites → security_compliance
+  - Outbound prospecting / find buyers / Clay-like GTM → lead_generation
+  - Dialer / sequences / sales engagement → sales_engagement
+  - Contact data / enrichment → data_enrichment
+  - Generic B2B SaaS for a specific industry → vertical_saas
+  NEVER default to lead_generation unless the product is actually lead gen / prospecting software.
 
 Return JSON with exactly these fields:
 {
@@ -116,12 +186,16 @@ Return JSON with exactly these fields:
   "objections": [2-4 likely customer objections],
   "cta": "the call-to-action to use in outreach (one sentence)",
   "language": "outreach language, e.g. English",
-  "rationale": "2 sentences on why this configuration fits this business"
-}`, profileBrief(profile))
+  "product_category": "one enum value from the list above",
+  "rationale": "2 sentences: why this campaign + why this product_category fits the product"
+}`, profileBrief(profile), cats)
 
 			if err := s.completeJSON(ctx, system, user, &suggestion); err != nil {
 				return nil, err
 			}
+			// Normalize / fill product_category from business profile when model
+			// omits or defaults wrongly to lead_generation for non-GTM products.
+			suggestion.ProductCategory = resolveSuggestedProductCategory(profile, suggestion.ProductCategory)
 			return suggestion, nil
 		})
 	if err != nil {

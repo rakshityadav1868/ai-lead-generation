@@ -232,11 +232,15 @@ export async function saveCampaignGoals(
   if (!ctx) return { error: "Not signed in." };
   if (!ctx.businessProfileId) return { error: "Finish the business step first." };
 
+  const productCat = (answers.product_category || "").trim();
+  if (!productCat) {
+    return { error: "Pick your product category (AI fills this from your business — edit if wrong)." };
+  }
+
   const sql = getSql();
   const answersJson = JSON.stringify({ ...answers, onboarding_goal: answers.goal });
 
   let campaignId = ctx.campaignId;
-  const productCat = (answers.product_category || "").trim();
   if (campaignId) {
     await sql`
       update campaigns set

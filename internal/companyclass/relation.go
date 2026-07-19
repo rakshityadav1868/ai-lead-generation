@@ -172,23 +172,26 @@ func InferProductCategoryFromAbout(about, reason string) (cat string, conf float
 		keys []string
 		conf float64
 	}
-	// Order matters: more specific / sales-first before HR/recruiting.
+	// Order matters: more specific product families before broad lead_gen.
+	// lead_generation is LAST among sales tools so GPU/ATS/consent never
+	// collapse to Scout's default category.
 	rules := []rule{
-		{CatLeadGeneration, []string{"lead generation", "finds the companies", "prospecting", "pipeline generator", "buyer intent", "find companies showing", "identifies buying signals"}, 0.8},
+		{CatRecruitingATS, []string{"applicant tracking", " ai-native ats", "all-in-one ats", "recruiting platform", "ats for", "talent acquisition platform", "hiring teams", "ai recruiting", "recruit with", "source to hire"}, 0.85},
+		{CatSecurityCompliance, []string{"consent management", "cookie consent", "gdpr", "ccpa", "privacy compliance", "kyc and compliance", "compliance platform", "security platform", "data privacy", "consent scope"}, 0.82},
+		{CatDevtools, []string{"gpu cloud", "gpu cluster", "model inference", "mlops", "developer tools", "for developers", "api for developers", "devops", "fine-tune models", "train models", "inference api", "cuda", "kubernetes for ai"}, 0.82},
+		{CatVerticalSaaS, []string{"road maintenance", "for banks", "credit union", "lending automation", "loan ", "kyc compliance", "for lenders", "investor relations", "for dental", "for clinics", "industry-specific saas"}, 0.8},
 		{CatSalesEngagement, []string{"sales engagement", "dialer", "sequenc", "cold call", "power dial", "follow-up automation", "email follow-up", "ai employees for sales", "sales coaching", "revenue activation", "sales enablement"}, 0.78},
-		{CatDataEnrichment, []string{"enrichment", "contact data", "data api", "scraping", "crawl"}, 0.75},
-		{CatSalesIntelligence, []string{"sales intelligence", "intent data", "buyer signals"}, 0.75},
+		{CatDataEnrichment, []string{"enrichment", "contact data", "data api", "scraping", "crawl", "email finder"}, 0.75},
+		{CatSalesIntelligence, []string{"sales intelligence", "intent data", "buyer signals", "buying signals platform"}, 0.75},
 		{CatCRM, []string{"crm platform", "customer relationship management"}, 0.75},
 		{CatMarketingAutomation, []string{"marketing automation", "email marketing platform", "ad targeting", "campaign confidence"}, 0.75},
-		// Recruiting only when clearly HR-primary (not "sales, support, and HR").
-		{CatRecruitingATS, []string{"recruiting platform", "ats for", "talent acquisition platform", "hiring teams", "ai recruiting"}, 0.78},
 		{CatCustomerSupport, []string{"customer support", "helpdesk", "customer success platform"}, 0.75},
 		{CatAnalyticsBI, []string{"business intelligence", "analytics platform", "data warehouse", "data pipeline", "jira add-on"}, 0.72},
-		{CatDevtools, []string{"developer tools", "for developers", "api for developers", "devops"}, 0.72},
 		{CatProjectManagement, []string{"project management", "workflow for teams", "jira add-ons for workflow"}, 0.72},
-		{CatVerticalSaaS, []string{"for banks", "credit union", "lending automation", "loan ", "kyc compliance", "for lenders", "investor relations"}, 0.8},
-		{CatServicesAgency, []string{"digital transformation services", "consultancy", "professional services firm"}, 0.7},
-		{CatSecurityCompliance, []string{"kyc and compliance", "compliance platform", "security platform"}, 0.75},
+		{CatPaymentsBilling, []string{"payments platform", "billing software", "invoicing", "subscription billing"}, 0.75},
+		{CatServicesAgency, []string{"digital transformation services", "consultancy", "professional services firm", "agency services"}, 0.7},
+		// Only when clearly prospecting / lead-gen product (not any B2B SaaS).
+		{CatLeadGeneration, []string{"lead generation", "finds the companies", "prospecting platform", "pipeline generator", "find companies showing", "identifies buying signals", "outbound lead", "ai outbound", "clay-like", "find decision makers"}, 0.8},
 	}
 	for _, r := range rules {
 		for _, k := range r.keys {
