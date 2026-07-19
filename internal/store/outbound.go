@@ -1,6 +1,6 @@
 package store
 
-// Outbound automation persistence: the 14h mixed discovery batch ledger, the
+// Outbound automation persistence: the 8h mixed discovery batch ledger, the
 // 24h invite window (10 per window, hard cap 10 attempts per rolling 24h per
 // account), accept tracking with a humanized 5-10 minute message delay, and
 // the approved-only auto-message path (a draft the user has not approved is
@@ -174,7 +174,7 @@ func (s *Store) CountDiscoveryBatches(ctx context.Context, campaignID string) (i
 	return n, nil
 }
 
-// CreateDiscoveryBatch opens the ledger row for one 14h mixed run.
+// CreateDiscoveryBatch opens the ledger row for one 8h mixed run.
 func (s *Store) CreateDiscoveryBatch(ctx context.Context, campaignID string, targets map[string]int) (string, error) {
 	var id string
 	err := s.pool.QueryRow(ctx, `

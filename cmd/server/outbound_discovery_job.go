@@ -1,9 +1,9 @@
 package main
 
-// The 14h mixed discovery batch - Clay-only.
+// The 8h mixed discovery batch - Clay-only.
 //
 // Product contract:
-//   Every ~14h: source ≥35 new unique leads (skip existing LinkedIn URLs).
+//   Every ~8h: source ≥35 new unique leads (skip existing LinkedIn URLs).
 //   Mix rotates so a 30-day plan does not exhaust only job_change ≤150d:
 //     even runs → job_change majority (~23) + hiring (~7) + Matches ICP (~5)
 //     odd runs  → hiring majority (~20) + job_change (~10) + Matches ICP (~5)

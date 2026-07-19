@@ -173,7 +173,7 @@ export function AgentWorkspace({
         )}
       </div>
 
-      {/* Live ops: next 14h discovery batch + LinkedIn auto-outreach (real DB state) */}
+      {/* Live ops: next 8h discovery batch + LinkedIn auto-outreach (real DB state) */}
       <AgentOpsModules
         agentId={agent.id}
         onConnectLinkedIn={() => {

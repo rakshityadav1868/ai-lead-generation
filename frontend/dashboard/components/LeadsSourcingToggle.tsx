@@ -58,7 +58,7 @@ export function LeadsSourcingToggle({
           )}
         </div>
         <p className="truncate text-[11px] text-mist">
-          {running ? "Auto-discovers new leads every 14h" : "Resumes when agent is running"}
+          {running ? "Auto-discovers new leads every 8h" : "Resumes when agent is running"}
         </p>
       </div>
       {/* role=switch on a span (not a <button>) so it stays valid HTML inside the

@@ -11,7 +11,7 @@ Scout understands your business, builds an ICP, finds warm people from **Clay** 
 | Stage | What happens |
 |--------|----------------|
 | **Onboarding** | Website → business profile → goals → ICP → launch agent |
-| **Discovery** | Clay Public API people search, ~**35+** new leads per batch, every **~14h** |
+| **Discovery** | Clay Public API people search, ~**35+** new leads per batch, every **~8h** |
 | **Signals** | `job_change` (≤150d), `hiring` (ICP titles + proof URL), `icp_match` (Matches your ICP) — rotating mix |
 | **Contacts** | Append-only; never wipe existing people on re-save / re-run |
 | **Photos** | Free **unavatar.io** from LinkedIn slug (UI monogram if rate-limited) |

@@ -9,7 +9,7 @@
 //
 //	go run ./cmd/backend
 //	go run ./cmd/backend -no-watcher    # API only
-//	go run ./cmd/backend -force-batch   # ignore 14h batch spacing
+//	go run ./cmd/backend -force-batch   # ignore 8h batch spacing
 package main
 
 import (

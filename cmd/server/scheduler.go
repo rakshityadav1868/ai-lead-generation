@@ -8,7 +8,7 @@ import (
 // sourcingInterval is how long to wait between automatic lead-sourcing runs for
 // an agent whose "Leads sourcing" switch is on. Kept below LinkedIn's daily
 // activity ceiling so scheduled discovery never trips account limits.
-const sourcingInterval = 14 * time.Hour
+const sourcingInterval = 8 * time.Hour
 
 // sourcingSweepEvery is how often the scheduler wakes up to look for agents that
 // have come due. It only checks the DB - the actual interval a given agent runs
@@ -26,7 +26,7 @@ const messageDispatchEvery = time.Minute
 const inviteExpiryAfter = 5 * 24 * time.Hour
 
 // startSourcingScheduler runs a background loop that, every sourcingSweepEvery,
-// (1) runs the 14h mixed discovery batch for each due agent with lead sourcing
+// (1) runs the 8h mixed discovery batch for each due agent with lead sourcing
 // on, (2) runs the 24h invite window for each due agent with auto-invite on,
 // and (3) probes pending invitations for accepts. Turning the switches off, or
 // pausing the agent, stops the agent from being picked up. The loop exits when
@@ -163,7 +163,7 @@ func (s *server) sweepSourcing(ctx context.Context) {
 			continue
 		}
 
-		// The scheduled 14h run is the MIXED batch: ~50 leads split across
+		// The scheduled 8h run is the MIXED batch: ~50 leads split across
 		// job_change (Clay) / hiring / competitor / pain - not the full
 		// company-discovery crawl, which stays available via the manual
 		// "Run discovery" endpoint.

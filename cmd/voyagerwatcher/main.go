@@ -21,7 +21,7 @@
 //
 //	VOYAGER_BATCH_TARGET_LEADS=35
 //	VOYAGER_BATCH_MAX_HOURS=1
-//	VOYAGER_BATCH_INTERVAL_HOURS=14
+//	VOYAGER_BATCH_INTERVAL_HOURS=8
 //	VOYAGER_FORCE_BATCH=1
 //	VOYAGER_DAILY_READS=120
 //	VOYAGER_DAILY_SEARCHES=10
@@ -58,7 +58,7 @@ func main() {
 	batch := flag.Bool("batch", false, "run one production batch (target leads or max hours) then exit")
 	dry := flag.Bool("dry", false, "force dry poller (no LinkedIn HTTP)")
 	targetLeads := flag.Int("target-leads", 0, "batch: stop after this many ICP warm leads (0=env/default 35)")
-	maxHours := flag.Float64("max-hours", 0, "batch: max hours of work then stop (0=env/default 1); next run after 14h")
+	maxHours := flag.Float64("max-hours", 0, "batch: max hours of work then stop (0=env/default 1); next run after 8h")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -272,10 +272,10 @@ func main() {
 					"leads", 0, "target", tgt, "jobs", res.JobsProcessed, "ticks", res.Ticks,
 					"priority", "job_change(≤150d) → hiring → competitor → pain → funding",
 					"common_causes", "expired li_at (302), search budget exhausted, geo/title mismatch, no jobs seeded",
-					"next", "refresh LinkedIn cookie in Settings if 302s; re-run next 14h window or VOYAGER_FORCE_BATCH=1",
+					"next", "refresh LinkedIn cookie in Settings if 302s; re-run next 8h window or VOYAGER_FORCE_BATCH=1",
 				)
 			} else {
-				log.Warn("batch finished under target - continue next 14h window (progress kept in Contacts)",
+				log.Warn("batch finished under target - continue next 8h window (progress kept in Contacts)",
 					"leads", res.LeadsWritten, "target", tgt)
 			}
 			os.Exit(2) // non-zero so cron can alert
@@ -283,7 +283,7 @@ func main() {
 		return
 	}
 
-	log.Info("voyagerwatcher started (continuous); production: use -batch for 35 leads / ~1h then 14h wait")
+	log.Info("voyagerwatcher started (continuous); production: use -batch for 35 leads / ~1h then 8h wait")
 	if err := w.Run(ctx); err != nil && ctx.Err() == nil {
 		log.Error("watcher stopped", "err", err)
 		os.Exit(1)
@@ -323,7 +323,7 @@ func ensureContinuousJobs(ctx context.Context, st *store.Store, log *slog.Logger
 }
 
 // prepareBatchJobs selects the launched agent campaign (not leftover job piles),
-// loads ICP buyer titles from onboarding, enforces 14h spacing, and pauses other campaigns.
+// loads ICP buyer titles from onboarding, enforces 8h spacing, and pauses other campaigns.
 func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (campaignID string, err error) {
 	campaignID, agentName, err := st.ActiveLaunchedCampaign(ctx)
 	if err != nil {
@@ -335,7 +335,7 @@ func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (c
 		"note", "only this launched agent; other campaigns' jobs are paused",
 	)
 
-	// 14h minimum between batches unless VOYAGER_FORCE_BATCH=1.
+	// 8h minimum between batches unless VOYAGER_FORCE_BATCH=1.
 	force := strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_FORCE_BATCH")), "1") ||
 		strings.EqualFold(strings.TrimSpace(os.Getenv("VOYAGER_FORCE_BATCH")), "true")
 	due, nextRun, _ := st.BatchDue(ctx, campaignID, force)
@@ -344,7 +344,7 @@ func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (c
 		if nextRun != nil {
 			when = nextRun.Local().Format(time.RFC3339)
 		}
-		return "", fmt.Errorf("batch not due until %s (14h spacing) - set VOYAGER_FORCE_BATCH=1 to override", when)
+		return "", fmt.Errorf("batch not due until %s (8h spacing) - set VOYAGER_FORCE_BATCH=1 to override", when)
 	}
 
 	// Never keep thrashing deleted/old campaigns.
@@ -376,8 +376,8 @@ func prepareBatchJobs(ctx context.Context, st *store.Store, log *slog.Logger) (c
 		log.Info("jobs unlocked for batch claim", "count", unlocked, "campaign", campaignID)
 	}
 
-	// Schedule next allowed window (~14h).
-	interval := time.Duration(floatEnv("VOYAGER_BATCH_INTERVAL_HOURS", 14) * float64(time.Hour))
+	// Schedule next allowed window (~8h).
+	interval := time.Duration(floatEnv("VOYAGER_BATCH_INTERVAL_HOURS", 8) * float64(time.Hour))
 	if merr := st.MarkBatchStarted(ctx, campaignID, interval); merr != nil {
 		log.Warn("mark batch started failed", "err", merr)
 	} else {
@@ -396,9 +396,9 @@ func applyBatchEnvDefaults() {
 	}
 	setDefault("VOYAGER_USE_ENV_COOKIES", "0") // production: user cookies only
 	setDefault("VOYAGER_BATCH_TARGET_LEADS", "35")
-	// One focused window (~1h), then stop until next 14h slot.
+	// One focused window (~1h), then stop until next 8h slot.
 	setDefault("VOYAGER_BATCH_MAX_HOURS", "1")
-	setDefault("VOYAGER_BATCH_INTERVAL_HOURS", "14")
+	setDefault("VOYAGER_BATCH_INTERVAL_HOURS", "8")
 	setDefault("VOYAGER_DAILY_READS", "120")
 	setDefault("VOYAGER_DAILY_SEARCHES", "10")
 	setDefault("VOYAGER_MONTHLY_SEARCHES", "240")

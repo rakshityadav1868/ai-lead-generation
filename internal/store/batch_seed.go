@@ -89,7 +89,7 @@ func (s *Store) CampaignBuyerTitles(ctx context.Context, campaignID string) ([]s
 }
 
 // BatchDue reports whether a new voyager batch may start for this campaign.
-// Default min interval is 14h between runs (agents.next_run_at). force skips the wait.
+// Default min interval is 8h between runs (agents.next_run_at). force skips the wait.
 func (s *Store) BatchDue(ctx context.Context, campaignID string, force bool) (due bool, nextRun *time.Time, err error) {
 	if force || campaignID == "" {
 		return true, nil, nil
@@ -114,7 +114,7 @@ func (s *Store) MarkBatchStarted(ctx context.Context, campaignID string, interva
 		return nil
 	}
 	if interval <= 0 {
-		interval = 14 * time.Hour
+		interval = 8 * time.Hour
 	}
 	secs := int64(interval.Seconds())
 	if secs < 60 {
