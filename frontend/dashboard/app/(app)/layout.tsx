@@ -36,7 +36,7 @@ export default async function AppLayout({
   const conversations = await getConversations();
   const unreadCount = conversations.filter((c) => c.unread).length;
 
-  // Continuous intent lead search (voyagerwatcher -batch every ~14h): small
+  // Continuous intent lead search (voyagerwatcher -batch every ~8h): small
   // top toast while the batch is running; disappears when the batch finishes.
   const leadSearch = await getActiveLeadSearch();
 

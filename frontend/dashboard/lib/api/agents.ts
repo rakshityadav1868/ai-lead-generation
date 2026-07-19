@@ -169,7 +169,7 @@ export type AgentOpsStatus = {
   nextInviteWindowAt: string | null;
 };
 
-const DISCOVERY_INTERVAL_HOURS = 14;
+const DISCOVERY_INTERVAL_HOURS = 8;
 const BATCH_TARGET = 35;
 const INVITE_CAP = 10;
 const MESSAGE_CAP = 10;
@@ -280,7 +280,7 @@ export async function scheduleDiscoveryNow(
     returning a.id, a.campaign_id::text as campaign_id, c.user_id::text as user_id`;
   if (rows.length === 0) return { ok: false, error: "Agent not found." };
 
-  // Best-effort immediate run via Go server (falls back to 14h scheduler if offline).
+  // Best-effort immediate run via Go server (falls back to 8h scheduler if offline).
   const GO_API_URL = process.env.GO_API_URL ?? "http://localhost:8090";
   const r = rows[0] as { campaign_id: string; user_id: string };
   try {

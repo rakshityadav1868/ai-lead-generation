@@ -446,7 +446,7 @@ type BatchResult struct {
 }
 
 // RunBatch polls until lead target is hit or max duration elapses (or ctx cancel).
-// Designed for scheduled runs: ~1h work → stop → next window after ~14h, aiming
+// Designed for scheduled runs: ~1h work → stop → next window after ~8h, aiming
 // for N quality leads (default 35) across five signal kinds with safe pacing.
 //
 // Restart-safe: seeds LeadsWritten from Contacts already in the store so Ctrl+C /

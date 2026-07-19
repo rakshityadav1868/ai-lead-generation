@@ -204,7 +204,7 @@ Return JSON: {"subject": "...", "body": "..."}`,
 				drafted++
 			}
 
-			s.stage(jobID, "monitor", "Agent ready - discovery on a 14h cadence…", 95)
+			s.stage(jobID, "monitor", "Agent ready - discovery on an 8h cadence…", 95)
 			if err := s.store.RefreshAgentStats(ctx, req.CampaignID, req.AgentName); err != nil {
 				return nil, err
 			}

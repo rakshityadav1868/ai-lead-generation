@@ -115,7 +115,7 @@ func main() {
 		_ = p.Close()
 	}
 
-	// Background lead-sourcing scheduler: 14h mixed discovery batches, 24h
+	// Background lead-sourcing scheduler: 8h mixed discovery batches, 24h
 	// invite windows, and accept probing for agents whose switches are on.
 	go srv.startSourcingScheduler(ctx)
 	// Message dispatcher: sends approved drafts 5-10 min after an accept,
@@ -143,7 +143,7 @@ func main() {
 	mux.HandleFunc("POST /v1/linkedin/connect/notify", srv.handleLinkedInConnectNotify)
 	mux.HandleFunc("GET /v1/linkedin/connect/status", srv.handleLinkedInConnectStatus)
 	mux.HandleFunc("POST /v1/linkedin/disconnect", srv.handleLinkedInDisconnect)
-	// Outbound automation loop: mixed 14h batches, daily invite window,
+	// Outbound automation loop: mixed 8h batches, daily invite window,
 	// accept probing, draft approval, flags and the rolling-24h meter.
 	mux.HandleFunc("POST /v1/discovery/run-mixed", srv.handleDiscoveryRunMixed)
 	mux.HandleFunc("POST /v1/linkedin/invites/run-window", srv.handleInviteWindowRun)

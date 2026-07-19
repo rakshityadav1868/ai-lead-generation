@@ -1,7 +1,7 @@
 "use client";
 
 // Two live modules on the agent page (not placeholders):
-//  1) Lead discovery - next ~50-lead run every 14h (real next_run_at from DB)
+//  1) Lead discovery - next ~50-lead run every 8h (real next_run_at from DB)
 //  2) LinkedIn auto-outreach - connect + top-10 invites / messages (10/10 caps)
 
 import { useCallback, useEffect, useState, useTransition } from "react";
@@ -128,14 +128,14 @@ export function AgentOpsModules({
   return (
     <div className="space-y-3">
       <div className="grid gap-3 lg:grid-cols-2">
-        {/* ── Module 1: Lead discovery every 14h · ~50 leads ── */}
+        {/* ── Module 1: Lead discovery every 8h · ~50 leads ── */}
         <div className="rounded-2xl border border-ink/8 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex items-start gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-leaf-50 text-leaf-700">
               <Radio className="size-5" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold text-ink">Lead discovery · every 14 hours</p>
+              <p className="text-[13px] font-semibold text-ink">Lead discovery · every 8 hours</p>
             </div>
           </div>
 
