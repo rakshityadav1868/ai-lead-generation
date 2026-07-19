@@ -240,6 +240,31 @@ export async function getAgentOpsStatus(agentId: string): Promise<AgentOpsStatus
 
   if (!row) return null;
 
+  // Self-heal: UI shows 8h but DB may still hold next_run from the old 14h gap.
+  // Clamp next_run_at to last_run + DISCOVERY_INTERVAL_HOURS and persist.
+  let nextRunAt = row.next_run_at;
+  if (row.last_run_at) {
+    const lastMs = new Date(row.last_run_at).getTime();
+    const maxNextMs = lastMs + DISCOVERY_INTERVAL_HOURS * 60 * 60 * 1000;
+    const nextMs = row.next_run_at ? new Date(row.next_run_at).getTime() : NaN;
+    if (!Number.isFinite(nextMs) || nextMs > maxNextMs + 60_000) {
+      const clamped = new Date(maxNextMs).toISOString();
+      nextRunAt = clamped;
+      try {
+        await sql`
+          update agents
+          set next_run_at = ${clamped}::timestamptz, updated_at = now()
+          where id = ${agentId}::uuid
+            and (
+              next_run_at is null
+              or next_run_at > ${clamped}::timestamptz + interval '1 minute'
+            )`;
+      } catch {
+        /* non-fatal — still return clamped for display */
+      }
+    }
+  }
+
   // Exact same list as the Contacts table (product filters + agent scope).
   const visible = await getAgentContacts(agentId);
 
@@ -249,7 +274,7 @@ export async function getAgentOpsStatus(agentId: string): Promise<AgentOpsStatus
     campaignId: row.campaign_id,
     agentRunning: (row.agent_status || "").toLowerCase() !== "paused",
     leadsSourcingEnabled: row.leads_sourcing_enabled ?? true,
-    nextRunAt: row.next_run_at,
+    nextRunAt,
     lastRunAt: row.last_run_at,
     intervalHours: DISCOVERY_INTERVAL_HOURS,
     batchTarget: BATCH_TARGET,
