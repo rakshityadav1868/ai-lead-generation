@@ -38,7 +38,7 @@ export async function getClassificationSummary(campaignId?: string): Promise<{
 } | null> {
   try {
     const ctx = await getOnboardingContext();
-    const id = campaignId || ctx.campaignId;
+    const id = campaignId || ctx?.campaignId;
     if (!id) return null;
     return await goJSON(`/v1/classification/summary?campaign_id=${encodeURIComponent(id)}`);
   } catch {
@@ -48,6 +48,7 @@ export async function getClassificationSummary(campaignId?: string): Promise<{
 
 export async function unhideContact(personId: string, campaignId?: string) {
   const ctx = await getOnboardingContext();
+  if (!ctx) throw new Error("No onboarding context found");
   const id = campaignId || ctx.campaignId;
   if (!id || !personId) throw new Error("missing campaign or person");
   await goJSON("/v1/classification/unhide", {
@@ -65,6 +66,7 @@ export async function unhideContact(personId: string, campaignId?: string) {
 
 export async function hideContact(personId: string, reason?: string, campaignId?: string) {
   const ctx = await getOnboardingContext();
+  if (!ctx) throw new Error("No onboarding context found");
   const id = campaignId || ctx.campaignId;
   if (!id || !personId) throw new Error("missing campaign or person");
   await goJSON("/v1/classification/hide", {
@@ -83,7 +85,7 @@ export async function hideContact(personId: string, reason?: string, campaignId?
 
 export async function reapplyClassification(campaignId?: string) {
   const ctx = await getOnboardingContext();
-  const id = campaignId || ctx.campaignId;
+  const id = campaignId || ctx?.campaignId;
   if (!id) throw new Error("missing campaign");
   const out = await goJSON("/v1/classification/reapply", {
     method: "POST",
@@ -95,7 +97,7 @@ export async function reapplyClassification(campaignId?: string) {
 
 export async function setProductCategory(productCategory: string, campaignId?: string) {
   const ctx = await getOnboardingContext();
-  const id = campaignId || ctx.campaignId;
+  const id = campaignId || ctx?.campaignId;
   if (!id) throw new Error("missing campaign");
   await goJSON("/v1/classification/product-category", {
     method: "POST",
@@ -114,6 +116,7 @@ export async function correctRelation(
   campaignId?: string,
 ) {
   const ctx = await getOnboardingContext();
+  if (!ctx) throw new Error("No onboarding context found");
   const id = campaignId || ctx.campaignId;
   if (!id || !personId) throw new Error("missing campaign or person");
   await goJSON("/v1/classification/correct", {
