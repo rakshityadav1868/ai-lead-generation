@@ -426,7 +426,7 @@ func humanRule(rule string) string {
 		return "sell to a type outside your ICP"
 	case "sells_to_industry":
 		return "sell outside your target verticals"
-	case "buyer_market_size":
+	case "buyer_market_size", "buyer_market_size_verify":
 		return "small addressable market — likely named-account sales"
 	case "sales_motion":
 		return "buy via excluded sales motion"
