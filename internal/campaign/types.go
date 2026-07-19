@@ -69,6 +69,13 @@ type IdealCustomer struct {
 	IndustryEntries []IndustryEntry `json:"industry_entries,omitempty"`
 	Countries       []string        `json:"countries"`
 	CompanySizes    []CompanySize   `json:"company_sizes"`
+	// EndMarkets = who the ideal *company* sells to / serves (not job titles).
+	// e.g. "enterprises training own ML models", "agencies building client websites".
+	EndMarkets []string `json:"end_markets,omitempty"`
+	// NeedTriggers = company conditions that make them an actual product buyer.
+	// e.g. "trains or hosts own models (GPU)", "builds client websites for customers".
+	// Title match alone is never enough without at least one trigger when present.
+	NeedTriggers []string `json:"need_triggers,omitempty"`
 	// EmployeeMin/Max are deprecated — product uses company_sizes labels only
 	// (SMB / Mid Market / Enterprise). Kept for JSON compat; always zeroed on export.
 	EmployeeMin int `json:"employee_min,omitempty"`

@@ -35,6 +35,9 @@ type ExportRequest struct {
 	// CompetitorURLs kept for ICP / exclusions only - not used as a discovery signal.
 	CompetitorURLs   []string `json:"competitor_urls,omitempty"`
 	ExcludeCompanies []string `json:"exclude_companies,omitempty"`
+	// EndMarkets / NeedTriggers gate company-fit beyond job titles.
+	EndMarkets   []string `json:"end_markets,omitempty"`
+	NeedTriggers []string `json:"need_triggers,omitempty"`
 	// MaxLeads caps enrichment volume (credit control).
 	MaxLeads int `json:"max_leads,omitempty"`
 	// Optimized marks credit-saving launch exports (trimmed facets / job_change-first).
@@ -93,6 +96,8 @@ func Export(cfg *campaign.CampaignConfig) (*ExportRequest, error) {
 		EmployeeMax:      0,
 		CompetitorURLs:   append([]string{}, cfg.CompetitorURLs...),
 		ExcludeCompanies: excl,
+		EndMarkets:       append([]string{}, cfg.IdealCustomer.EndMarkets...),
+		NeedTriggers:     append([]string{}, cfg.IdealCustomer.NeedTriggers...),
 		// Product discovery: three signals (Clay-only discovery, no LinkedIn crawl).
 		PriorityOrder: []string{
 			signalstore.KindJobChange,
