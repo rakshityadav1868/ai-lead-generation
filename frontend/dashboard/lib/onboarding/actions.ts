@@ -322,6 +322,17 @@ export type IndustryEntry = {
 export type ICPDraft = {
   buyer_personas: { title: string; department?: string; seniority?: string; why?: string }[];
   job_titles: string[];
+  /**
+   * Who the ideal *company* sells to / serves (business model), not job titles.
+   * e.g. "AI labs that train own models", "agencies building client sites".
+   */
+  end_markets?: string[];
+  /**
+   * Company conditions that make them a real product buyer (need trigger).
+   * e.g. "trains or hosts own models (GPU)", "builds websites for clients".
+   * Title match alone is not enough when these are set.
+   */
+  need_triggers?: string[];
   /** Short sector labels for Clay filters (e.g. "Financial Services"). */
   industries: string[];
   /** Structured industry metadata (vendor vs operator / software buyer). Optional. */
@@ -330,6 +341,7 @@ export type ICPDraft = {
   company_types: string[];
   regions: string[];
   exclusions: string[];
+  /** Same-category competitors — never treat as leads. */
   competitors: string[];
   keywords: string[];
   buying_signals: string[];
@@ -352,6 +364,16 @@ const VAGUE_REGIONS = new Set([
 function validateICPDraft(icp: ICPDraft): string | null {
   if (!icp.job_titles?.length) {
     return "Add at least one buyer job title (required for job-change leads).";
+  }
+  const realTriggers = (icp.need_triggers ?? []).filter(
+    (t) => t.trim() && !/edit:|add concrete/i.test(t),
+  );
+  if (!realTriggers.length) {
+    return "Add at least one need trigger (company condition that creates demand — not a job title).";
+  }
+  const realMarkets = (icp.end_markets ?? []).filter((t) => t.trim());
+  if (!realMarkets.length) {
+    return "Add at least one end market (who the ideal company sells to / their business model).";
   }
   if (!icp.industries?.length) {
     return "Add at least one industry.";
@@ -415,6 +437,9 @@ export async function saveICP(
   const normalized: ICPDraft = {
     ...rest,
     job_change_max_days: icp.job_change_max_days ?? 150,
+    end_markets: icp.end_markets ?? [],
+    need_triggers: icp.need_triggers ?? [],
+    competitors: icp.competitors ?? [],
     buying_signals:
       icp.buying_signals?.length > 0
         ? icp.buying_signals

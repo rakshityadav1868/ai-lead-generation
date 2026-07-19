@@ -37,6 +37,9 @@ type ICPCriteria struct {
 	Regions         []string                 // concrete countries
 	Exclusions      []string                 // company names / keywords to block
 	Competitors     []string
+	// EndMarkets / NeedTriggers: company must look like a real buyer, not title-only.
+	EndMarkets       []string
+	NeedTriggers     []string
 	JobChangeMaxDays int
 	TargetTitles     []string
 }
@@ -58,6 +61,8 @@ func CriteriaFromExport(exp *ExportRequest) ICPCriteria {
 		Regions:          append([]string{}, exp.Regions...),
 		Exclusions:       append([]string{}, exp.ExcludeCompanies...),
 		Competitors:      append([]string{}, exp.CompetitorURLs...), // URLs still useful as substring blocks
+		EndMarkets:       append([]string{}, exp.EndMarkets...),
+		NeedTriggers:     append([]string{}, exp.NeedTriggers...),
 		JobChangeMaxDays: days,
 		TargetTitles:     append([]string{}, exp.Titles...),
 	}
@@ -72,12 +77,13 @@ type QualifyDecision struct {
 	// FailReasons lists each failing / skip reason (for Clay-style audit).
 	FailReasons []string
 
-	IndustryMatch MatchResult
-	SizeMatch     MatchResult
-	RegionMatch   MatchResult
-	NotExcluded   MatchResult
-	TitleMatch    MatchResult
-	SignalRecency MatchResult
+	IndustryMatch   MatchResult
+	SizeMatch       MatchResult
+	RegionMatch     MatchResult
+	NotExcluded     MatchResult
+	NeedTriggerMatch MatchResult
+	TitleMatch      MatchResult
+	SignalRecency   MatchResult
 
 	CompanyFit bool
 	PersonFit  bool
@@ -92,6 +98,7 @@ type QualifyDecision struct {
 //     size/geo filters; free search rarely returns enriched fields). When fields
 //     ARE present, BETWEEN / IN checks are hard fail.
 //   - exclusions / competitors: always hard-checked
+//   - need_triggers: hard-checked when company About exists; soft-pass if empty About
 //
 // When enrichment is present and wrong (e.g. shipping container co in UK while
 // ICP is US SaaS), the lead is SKIPPED with an explicit reason.
@@ -102,12 +109,14 @@ func QualifyLead(icp ICPCriteria, lead PersonLead) QualifyDecision {
 	d.SizeMatch = sizeMatch(icp, lead)
 	d.RegionMatch = regionMatch(icp, lead)
 	d.NotExcluded = notExcluded(icp, lead)
+	d.NeedTriggerMatch = needTriggerMatch(icp, lead)
 	d.TitleMatch = titleMatch(icp, lead)
 	d.SignalRecency = signalRecencyMatch(icp, lead)
 
-	// company_fit = industry AND size AND region AND not_excluded
+	// company_fit = industry AND size AND region AND not_excluded AND need_trigger
 	// Any SKIP propagates as not-OK (lead is not QUALIFIED).
-	d.CompanyFit = d.IndustryMatch.OK && d.SizeMatch.OK && d.RegionMatch.OK && d.NotExcluded.OK
+	d.CompanyFit = d.IndustryMatch.OK && d.SizeMatch.OK && d.RegionMatch.OK &&
+		d.NotExcluded.OK && d.NeedTriggerMatch.OK
 	d.PersonFit = d.TitleMatch.OK && d.SignalRecency.OK
 
 	var fails []string
@@ -120,6 +129,7 @@ func QualifyLead(icp ICPCriteria, lead PersonLead) QualifyDecision {
 	appendFail(d.SizeMatch)
 	appendFail(d.RegionMatch)
 	appendFail(d.NotExcluded)
+	appendFail(d.NeedTriggerMatch)
 	appendFail(d.TitleMatch)
 	appendFail(d.SignalRecency)
 	d.FailReasons = fails
@@ -936,6 +946,111 @@ func regionMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 		return matchTrue("region match")
 	}
 	return matchFalse(fmt.Sprintf("HQ country %q not in ICP regions", country))
+}
+
+// needTriggerMatch answers: does this company actually need the product?
+// Title match is not enough — About/industry must support a configured need trigger.
+// Soft-pass when About is missing (Clay free search often has none) so we don't
+// zero the funnel; hard-fail when About is present and contradicts every trigger.
+func needTriggerMatch(icp ICPCriteria, lead PersonLead) MatchResult {
+	triggers := usableNeedTriggers(icp.NeedTriggers)
+	if len(triggers) == 0 {
+		// Fall back to end_markets as weak need language if triggers unset.
+		triggers = usableNeedTriggers(icp.EndMarkets)
+	}
+	if len(triggers) == 0 {
+		return matchTrue("no need triggers configured")
+	}
+
+	desc := strings.TrimSpace(lead.CompanyDescription)
+	industry := strings.TrimSpace(lead.CompanyIndustry)
+	blob := strings.ToLower(strings.Join([]string{
+		desc, industry, lead.CompanyName, lead.Title,
+	}, " "))
+
+	if desc == "" {
+		// Soft-pass without About — still block obvious non-buyers via industryMatch.
+		return matchTrue("SKIP: no company about for need-trigger check")
+	}
+
+	if matchNeedTriggers(blob, triggers) {
+		return matchTrue("need trigger matched in company about")
+	}
+	// End-market language can still pass if triggers are very specific and about is partial.
+	if len(icp.EndMarkets) > 0 && matchNeedTriggers(blob, usableNeedTriggers(icp.EndMarkets)) {
+		return matchTrue("end-market matched in company about")
+	}
+	return matchFalse("company about does not match need triggers (title-only is not enough)")
+}
+
+func usableNeedTriggers(in []string) []string {
+	var out []string
+	for _, t := range in {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		low := strings.ToLower(t)
+		// Placeholders from hardenGeneratedICP — ignore until user edits.
+		if strings.Contains(low, "edit:") || strings.Contains(low, "add concrete") {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// matchNeedTriggers is a lightweight multi-token matcher (no LLM).
+// A trigger matches if a substantial keyword from it appears in the company blob.
+func matchNeedTriggers(blob string, triggers []string) bool {
+	blob = strings.ToLower(blob)
+	if blob == "" {
+		return false
+	}
+	// Stopwords that alone must not pass a trigger.
+	stop := map[string]bool{
+		"a": true, "an": true, "the": true, "and": true, "or": true, "of": true,
+		"to": true, "for": true, "in": true, "on": true, "with": true, "own": true,
+		"their": true, "that": true, "this": true, "who": true, "companies": true,
+		"company": true, "teams": true, "team": true, "using": true, "uses": true,
+		"product": true, "products": true, "software": true, "platform": true,
+	}
+	for _, t := range triggers {
+		tokens := strings.Fields(strings.ToLower(t))
+		var content []string
+		for _, tok := range tokens {
+			tok = strings.Trim(tok, ".,;:()[]\"'")
+			if len(tok) < 3 || stop[tok] {
+				continue
+			}
+			content = append(content, tok)
+		}
+		if len(content) == 0 {
+			continue
+		}
+		// Require majority of content tokens (or at least 2 if trigger is long).
+		hits := 0
+		for _, tok := range content {
+			if strings.Contains(blob, tok) {
+				hits++
+			}
+		}
+		need := 1
+		if len(content) >= 3 {
+			need = (len(content) + 1) / 2 // ceil half
+		}
+		if hits >= need {
+			return true
+		}
+		// Phrase-ish: first two content tokens in order.
+		if len(content) >= 2 {
+			phrase := content[0] + " " + content[1]
+			if strings.Contains(blob, phrase) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func notExcluded(icp ICPCriteria, lead PersonLead) MatchResult {

@@ -764,3 +764,64 @@ func TestIndustryMatch_NameFallbackRejectsRealty(t *testing.T) {
 		t.Fatalf("realty must not qualify: %s", dec.Label)
 	}
 }
+
+// Title match alone must not qualify when need_triggers reject the company about
+// (IN2PETA-style: "AI founder" at a slide tool is not a GPU buyer).
+func TestNeedTrigger_RejectsTitleOnlyWrongBusiness(t *testing.T) {
+	icp := clay.ICPCriteria{
+		Industries:   []string{"SaaS", "Artificial Intelligence", "Software"},
+		CompanySizes: []string{"SMB", "Mid Market", "Startup"},
+		Regions:      []string{"United States", "United Kingdom", "India"},
+		Competitors:  []string{"PrimaLabs", "Chaitanya"},
+		NeedTriggers: []string{"trains or fine-tunes models in-house", "runs self-hosted GPU inference"},
+		EndMarkets:   []string{"AI companies that train or host their own models"},
+		TargetTitles: []string{"Founder", "CEO", "CTO"},
+		JobChangeMaxDays: 150,
+	}
+	start := recentStart()
+
+	// Folio-like: AI founder title, but slide tool — no GPU need.
+	folio := clay.PersonLead{
+		SignalKind:         signalstore.KindJobChange,
+		Name:               "Alex Founder",
+		Title:              "Founder & CEO",
+		CompanyName:        "Folio",
+		JobChangeDate:      start,
+		CompanyIndustry:    "Software",
+		CompanyHQCountry:   "United States",
+		CompanyDescription: "AI-powered slide deck and presentation tool for founders and teams",
+	}
+	if d := clay.QualifyLead(icp, folio); d.Qualified {
+		t.Fatalf("slide tool must not qualify as GPU buyer: %s", d.Label)
+	}
+
+	// Shunya-like: trains models — should pass.
+	shunya := clay.PersonLead{
+		SignalKind:         signalstore.KindJobChange,
+		Name:               "Sam Train",
+		Title:              "Founder",
+		CompanyName:        "Shunya Labs",
+		JobChangeDate:      start,
+		CompanyIndustry:    "Artificial Intelligence",
+		CompanyHQCountry:   "United States",
+		CompanyDescription: "We train and fine-tune foundation models and host GPU inference for enterprises",
+	}
+	if d := clay.QualifyLead(icp, shunya); !d.Qualified {
+		t.Fatalf("model-training co should qualify: %s", d.Label)
+	}
+
+	// Competitor brand — never a lead.
+	comp := clay.PersonLead{
+		SignalKind:         signalstore.KindJobChange,
+		Name:               "Rival Founder",
+		Title:              "Founder",
+		CompanyName:        "PrimaLabs",
+		JobChangeDate:      start,
+		CompanyIndustry:    "Artificial Intelligence",
+		CompanyHQCountry:   "United States",
+		CompanyDescription: "Lower inference cost for teams that train models on GPUs",
+	}
+	if d := clay.QualifyLead(icp, comp); d.Qualified {
+		t.Fatalf("competitor must not qualify: %s", d.Label)
+	}
+}

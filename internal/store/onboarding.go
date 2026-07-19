@@ -204,6 +204,8 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 		IndustryEntries  []campaign.IndustryEntry `json:"industry_entries"`
 		CompanySizes     []string                 `json:"company_sizes"`
 		Regions          []string                 `json:"regions"`
+		EndMarkets       []string                 `json:"end_markets"`
+		NeedTriggers     []string                 `json:"need_triggers"`
 		JobChangeMaxDays int                      `json:"job_change_max_days"`
 		Competitors      []string                 `json:"competitors"`
 		BuyingSignals    []string                 `json:"buying_signals"`
@@ -245,6 +247,28 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 	}
 	if len(cfg.CompetitorURLs) == 0 && len(draft.Competitors) > 0 {
 		cfg.CompetitorURLs = draft.Competitors
+	}
+	// Always prefer ICP JSON for need / end-market when present (qualify gate).
+	if len(draft.NeedTriggers) > 0 {
+		cfg.IdealCustomer.NeedTriggers = draft.NeedTriggers
+	}
+	if len(draft.EndMarkets) > 0 {
+		cfg.IdealCustomer.EndMarkets = draft.EndMarkets
+	}
+	// Competitors also land in exclusions for name blocks.
+	if len(draft.Competitors) > 0 {
+		seen := map[string]bool{}
+		for _, c := range cfg.Exclusions.Competitors {
+			seen[strings.ToLower(strings.TrimSpace(c))] = true
+		}
+		for _, c := range draft.Competitors {
+			c = strings.TrimSpace(c)
+			if c == "" || seen[strings.ToLower(c)] {
+				continue
+			}
+			cfg.Exclusions.Competitors = append(cfg.Exclusions.Competitors, c)
+			seen[strings.ToLower(c)] = true
+		}
 	}
 	if len(cfg.BuyingSignals) == 0 && len(draft.BuyingSignals) > 0 {
 		for _, sg := range draft.BuyingSignals {

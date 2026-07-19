@@ -238,57 +238,57 @@ BUSINESS:
 CAMPAIGN:
 %s
 
+CRITICAL (title-only ICPs fail — real production failures):
+  1) Titles alone match wrong companies. "AI founder" matched Folio (slides), INVARIANCE (governance),
+     Octopus AI (finance) for a GPU/infra product — none burn GPUs. Always add need_triggers.
+  2) Need trigger = company condition that creates product demand (not a job title).
+     GPU cloud → "trains or hosts own models / runs GPU inference".
+     Consent/compliance tool for agencies → "builds client websites" not bare "DPO / CPO".
+  3) Competitors are NOT leads. Same product category founders must go in competitors[], never job_titles alone.
+  Ask: "Would this COMPANY actually buy our product?" not "Does the person sound like a buyer?"
+
 RULES:
-- job_titles = who holds budget for this product (4-8 exact titles). Derive from value prop - no generic filler.
-  Sales tools→VP Sales/CRO; marketing→CMO/Demand Gen; dev/infra→CTO/VP Eng; etc.
-- industries: 3-5 specific sector LABELS for search filters (short names Clay can map, e.g. "Financial Services", "B2B SaaS", "Healthcare").
-  Do NOT put long buyer-framing sentences into industries — those go in industry_entries.buyer_framing.
-- industry_entries (REQUIRED, one object per industries[] label): for each industry, do not just name the sector —
-  also infer whether the target company would itself be a software/technology buyer, not a pure operator in that sector.
-  Add requires_software_buyer (true/false) to each entry. If ambiguous, default to true and add a short note explaining the ambiguity.
-  Vendor vs operator:
-    - Vendor / software buyer: sells software/services or buys SaaS/automation tools (true fit for B2B SaaS sellers).
-    - Pure operator: runs in the sector without selling software (e.g. loan servicer, hospital, bank branch) — NOT a fit
-      when the user's product is B2B SaaS/tools, even if LinkedIn tags them with that industry.
-  Buyer framing must reflect the USER's product: if they sell B2B SaaS, frame as
-  "companies in [sector] that buy software/automation tools", not just "companies in [sector]".
-  WRONG industry thinking: bare "Financial Services" matching both fintech software vendors AND pure credit administrators.
-  RIGHT: industry="Financial Services", requires_software_buyer=true,
-    buyer_framing="Financial Services companies looking to adopt SaaS/automation tools".
-  For software-native labels (SaaS, Software, Developer Tools, FinTech product cos), requires_software_buyer may be false
-  only when the label itself already implies a tech/software company.
-- company_sizes: subset of Startup, SMB, Mid Market, Enterprise only (prefer SMB + Mid Market). NO employee_min/max.
-- regions: 2-4 CONCRETE countries (United States, United Kingdom, Canada, Germany…). NEVER use Global/Worldwide alone.
+- job_titles = who holds budget (4-8 exact titles). Necessary but NEVER sufficient alone.
+- end_markets (REQUIRED, 2-5): who the ideal COMPANY sells to / serves, or their business model.
+  e.g. "AI labs training foundation models", "web agencies shipping client sites", "B2B SaaS with outbound teams".
+  NOT job titles. NOT "AI startups" alone without what they do.
+- need_triggers (REQUIRED, 2-6): conditions on the company that make them a real buyer of THIS product.
+  e.g. "trains or fine-tunes models in-house", "hosts inference on own GPUs", "builds websites for clients".
+  WRONG: only "uses AI" or only "privacy-conscious". RIGHT: concrete work that creates the need.
+- competitors (REQUIRED, 3-8): brand names or LinkedIn company URLs in the SAME product category.
+  People at these companies must never become leads (same-category drop).
+- industries: 3-5 short sector LABELS for Clay filters (e.g. "B2B SaaS", "Developer Tools").
+  Long framing goes in industry_entries.buyer_framing, not industries[].
+- industry_entries (REQUIRED, one per industries[] label): requires_software_buyer + buyer_framing.
+  Vendor vs operator: pure operators (loan servicer, hospital) are NOT SaaS-tool buyers.
+- company_sizes: Startup, SMB, Mid Market, Enterprise only (prefer SMB + Mid Market). NO employee_min/max.
+- regions: 2-4 CONCRETE countries. NEVER Global/Worldwide alone.
 - job_change_max_days: always 150.
-- buying_signals MUST start with: "job_change", "hiring" (Matches your ICP) then optional short extras.
+- buying_signals MUST start with: "job_change", "hiring" then optional short extras.
 - keywords: 6-10 buyer pain phrases (not product feature names).
-- competitors: LinkedIn company page URLs when known, else brand names.
+- exclusions: titles/roles to skip (intern, student, recruiter) plus any non-buyer company types.
 
 Return JSON with exactly these fields:
 {
-  "buyer_personas": [{"title":"...","department":"...","seniority":"...","why":"..."} 2-3],
+  "buyer_personas": [{"title":"...","department":"...","seniority":"...","why":"ties title to need_trigger"} 2-3],
   "job_titles": ["..."],
-  "industries": ["Financial Services", "B2B SaaS"],
+  "end_markets": ["AI companies that train or host their own models"],
+  "need_triggers": ["trains or fine-tunes models in-house", "runs self-hosted GPU inference"],
+  "industries": ["B2B SaaS", "Developer Tools"],
   "industry_entries": [
     {
-      "industry": "Financial Services",
-      "buyer_framing": "Financial Services companies looking to adopt SaaS/automation tools",
-      "requires_software_buyer": true,
-      "note": "Exclude pure operators (loan servicers, credit admins) that do not buy software"
-    },
-    {
       "industry": "B2B SaaS",
-      "buyer_framing": "B2B SaaS companies that buy GTM/sales/ops tooling",
+      "buyer_framing": "B2B SaaS / AI product cos that train or host models (not pure API wrappers)",
       "requires_software_buyer": false,
-      "note": "Label already implies software vendor"
+      "note": "Need trigger is model training/hosting, not title alone"
     }
   ],
   "company_sizes": ["SMB","Mid Market"],
   "company_types": ["B2B SaaS"],
   "regions": ["United States","United Kingdom"],
   "job_change_max_days": 150,
-  "exclusions": ["intern","student","recruiter"],
-  "competitors": [],
+  "exclusions": ["intern","student","recruiter","staffing agency"],
+  "competitors": ["CompetitorBrandA", "CompetitorBrandB"],
   "keywords": ["..."],
   "buying_signals": ["job_change","hiring"]
 }`, profileBrief(profile), answers)
@@ -317,18 +317,22 @@ Return JSON with exactly these fields:
 
 // generatedICP is the onboarding ICP JSON shape (mirrors frontend ICPDraft).
 type generatedICP struct {
-	BuyerPersonas    []map[string]any         `json:"buyer_personas"`
-	JobTitles        []string                 `json:"job_titles"`
-	Industries       []string                 `json:"industries"`
-	IndustryEntries  []campaignIndustryEntry  `json:"industry_entries,omitempty"`
-	CompanySizes     []string                 `json:"company_sizes"`
-	CompanyTypes     []string                 `json:"company_types"`
-	Regions          []string                 `json:"regions"`
-	Exclusions       []string                 `json:"exclusions"`
-	Competitors      []string                 `json:"competitors"`
-	Keywords         []string                 `json:"keywords"`
-	BuyingSignals    []string                 `json:"buying_signals"`
-	JobChangeMaxDays int                      `json:"job_change_max_days"`
+	BuyerPersonas    []map[string]any        `json:"buyer_personas"`
+	JobTitles        []string                `json:"job_titles"`
+	// EndMarkets = who the ideal company sells to / business model (not titles).
+	EndMarkets []string `json:"end_markets,omitempty"`
+	// NeedTriggers = company conditions that create product demand.
+	NeedTriggers     []string                `json:"need_triggers,omitempty"`
+	Industries       []string                `json:"industries"`
+	IndustryEntries  []campaignIndustryEntry `json:"industry_entries,omitempty"`
+	CompanySizes     []string                `json:"company_sizes"`
+	CompanyTypes     []string                `json:"company_types"`
+	Regions          []string                `json:"regions"`
+	Exclusions       []string                `json:"exclusions"`
+	Competitors      []string                `json:"competitors"`
+	Keywords         []string                `json:"keywords"`
+	BuyingSignals    []string                `json:"buying_signals"`
+	JobChangeMaxDays int                     `json:"job_change_max_days"`
 }
 
 // campaignIndustryEntry mirrors campaign.IndustryEntry in the ICP JSON blob.
@@ -404,6 +408,56 @@ func hardenGeneratedICP(icp *generatedICP) {
 	if len(icp.Exclusions) == 0 {
 		icp.Exclusions = []string{"intern", "student", "recruiter"}
 	}
+	// Need triggers + end markets: drop empties; keep model output when present.
+	icp.NeedTriggers = cleanStringList(icp.NeedTriggers)
+	icp.EndMarkets = cleanStringList(icp.EndMarkets)
+	icp.Competitors = cleanStringList(icp.Competitors)
+	// If model forgot need/end, seed weak but non-empty defaults from product
+	// keywords so the UI and qualify gate have something to edit/enforce.
+	if len(icp.NeedTriggers) == 0 {
+		icp.NeedTriggers = []string{
+			"company work matches product value prop (edit: add concrete need trigger)",
+		}
+	}
+	if len(icp.EndMarkets) == 0 {
+		icp.EndMarkets = []string{
+			"companies that would actually buy this product (edit: name end market)",
+		}
+	}
+	// Merge competitor brands into exclusions for dual path (qualify checks both).
+	seenEx := map[string]bool{}
+	for _, e := range icp.Exclusions {
+		seenEx[strings.ToLower(strings.TrimSpace(e))] = true
+	}
+	for _, c := range icp.Competitors {
+		low := strings.ToLower(strings.TrimSpace(c))
+		if low == "" || seenEx[low] || strings.Contains(low, "linkedin.com") {
+			continue
+		}
+		// Brand-only lines into exclusions for company-name block.
+		if !strings.HasPrefix(low, "http") {
+			icp.Exclusions = append(icp.Exclusions, strings.TrimSpace(c))
+			seenEx[low] = true
+		}
+	}
+}
+
+func cleanStringList(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		low := strings.ToLower(s)
+		if seen[low] {
+			continue
+		}
+		seen[low] = true
+		out = append(out, s)
+	}
+	return out
 }
 
 // hardenIndustryEntries keeps industries[] as short sector labels for Clay

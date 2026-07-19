@@ -90,7 +90,7 @@ export function ICPStep({
             Your <em className="serif-accent">ideal customer</em>, drafted by AI
           </>
         }
-        lede="Scout generated this profile from your business and campaign strategy. Titles, concrete regions, and size/employee band drive job-change search (≤150 days) plus Matches your ICP. Edit anything before saving."
+        lede="Not just titles — need triggers and end markets decide who actually buys. Competitors are excluded. Edit anything before saving."
       />
 
       {generating && jobId ? (
@@ -120,7 +120,28 @@ export function ICPStep({
 
           <StepCard className="space-y-6">
             <TagEditor
-              label="Job titles (required for job-change search)"
+              label="Need triggers (required) — company must do this to buy"
+              placeholder="e.g. trains or hosts own models on GPUs"
+              values={icp.need_triggers ?? []}
+              onChange={(v) => set("need_triggers", v)}
+            />
+            <TagEditor
+              label="End markets (required) — who they sell to / business model"
+              placeholder="e.g. AI labs training foundation models"
+              values={icp.end_markets ?? []}
+              onChange={(v) => set("end_markets", v)}
+            />
+            <TagEditor
+              label="Competitors (same category — never leads)"
+              placeholder="e.g. brand name or LinkedIn company URL"
+              values={icp.competitors ?? []}
+              onChange={(v) => set("competitors", v)}
+            />
+          </StepCard>
+
+          <StepCard className="space-y-6">
+            <TagEditor
+              label="Job titles (for search — not sufficient alone)"
               values={icp.job_titles}
               onChange={(v) => set("job_titles", v)}
             />
