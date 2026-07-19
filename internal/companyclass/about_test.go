@@ -1,6 +1,9 @@
 package companyclass
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestHasUsableAbout(t *testing.T) {
 	if HasUsableAbout("") {
@@ -8,6 +11,14 @@ func TestHasUsableAbout(t *testing.T) {
 	}
 	if HasUsableAbout("short") {
 		t.Fatal("too short")
+	}
+	if HasUsableAbout("Acme AI Labs Corp Inc") {
+		t.Fatal("short token bag without enough runes")
+	}
+	// Real marketing tagline under old 80-char gate (Maince og:description).
+	maince := "Maince specializes in AI-powered, data-driven road maintenance solutions."
+	if !HasUsableAbout(maince) {
+		t.Fatalf("should accept Maince-style tagline (%d runes)", len([]rune(maince)))
 	}
 	long := "Sierra builds conversational AI agents for large enterprises that handle customer service at scale across global markets."
 	if !HasUsableAbout(long) {
@@ -35,8 +46,35 @@ func TestExtractAboutFromHTML(t *testing.T) {
 	if !HasUsableAbout(got) {
 		t.Fatalf("got %q", got)
 	}
-	if !containsFold([]string{got}, got) { // sanity
-		t.Fatal()
+}
+
+func TestExtractAboutFromHTML_PrefersBodyOverShortMeta(t *testing.T) {
+	// Repro: Maince Squarespace — short og:description but rich body product copy.
+	html := `<html><head>
+<meta property="og:description" content="Maince specializes in AI-powered, data-driven road maintenance solutions."/>
+<title>Maince</title>
+</head><body>
+<nav>Skip to Content Home Open Menu Close Menu About us Jobs Contact</nav>
+<main>
+SEE TODAY SHAPE TOMORROW Smart, sustainable road maintenance starts here!
+AI-powered, data-driven road maintenance Maince delivers a new category of AI-powered software solutions that is changing how road infrastructure is managed.
+Maince Works is an AI-native software suite that empowers asset managers to inspect, monitor, predict, and plan road maintenance more intelligently.
+</main>
+</body></html>`
+	got := extractAboutFromHTML(html)
+	if !HasUsableAbout(got) {
+		t.Fatalf("expected usable about, got %q", got)
+	}
+	// Body product copy must win over the thin 73-char meta.
+	if len([]rune(got)) < 100 {
+		t.Fatalf("expected rich body about, got short: %q", got)
+	}
+	low := strings.ToLower(got)
+	if !strings.Contains(low, "road") {
+		t.Fatalf("expected road maintenance signal in about: %q", got)
+	}
+	if !strings.Contains(low, "software") && !strings.Contains(low, "maince") {
+		t.Fatalf("expected product signal: %q", got)
 	}
 }
 
