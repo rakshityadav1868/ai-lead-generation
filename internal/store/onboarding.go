@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -191,6 +192,24 @@ func (s *Store) LoadCampaignConfig(ctx context.Context, campaignID string) (*cam
 	return cfg, err
 }
 
+// unwrapICPJSON fixes double-encoded jsonb (jsonb string containing JSON text).
+// Historical bug: frontend JSON.stringify + Go string(icp) stored need_triggers
+// inside a quoted blob so icp->'need_triggers' returned null at discovery time.
+func unwrapICPJSON(raw []byte) []byte {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return raw
+	}
+	// jsonb string value: "\"{...}\"" or starts with quote after trim.
+	if raw[0] == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil && strings.TrimSpace(s) != "" {
+			return []byte(s)
+		}
+	}
+	return raw
+}
+
 // applyICPJSONOverlay merges job_change_max_days, titles, sizes, etc. from the
 // onboarding icp jsonb blob onto CampaignConfig when columns are sparse.
 // employee_min/max are intentionally ignored (size = market labels only).
@@ -198,6 +217,7 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 	if cfg == nil || len(raw) == 0 {
 		return
 	}
+	raw = unwrapICPJSON(raw)
 	var draft struct {
 		JobTitles        []string                 `json:"job_titles"`
 		Industries       []string                 `json:"industries"`
@@ -291,22 +311,44 @@ func (s *Store) SetCampaignStrategy(ctx context.Context, campaignID string, stra
 // onto the campaign columns downstream stages read.
 func (s *Store) SetCampaignICP(ctx context.Context, campaignID string, icp json.RawMessage,
 	industries, sizes, countries, roles, signals []string) error {
+	// Pass raw JSON bytes — never string(icp), which double-encodes into a jsonb string
+	// and hides need_triggers/end_markets from icp->'need_triggers'.
+	payload := unwrapICPJSON([]byte(icp))
+	if len(payload) == 0 {
+		payload = []byte("{}")
+	}
 	_, err := s.pool.Exec(ctx, `
 		update campaigns set
-			icp = $2,
+			icp = $2::jsonb,
 			industries = case when cardinality($3::text[]) > 0 then $3::text[] else industries end,
 			company_sizes = case when cardinality($4::text[]) > 0 then $4::text[] else company_sizes end,
 			countries = case when cardinality($5::text[]) > 0 then $5::text[] else countries end,
 			decision_maker_roles = case when cardinality($6::text[]) > 0 then $6::text[] else decision_maker_roles end,
 			buying_signals = case when cardinality($7::text[]) > 0 then $7::text[] else buying_signals end
 		where id = $1`,
-		campaignID, string(icp),
+		campaignID, payload,
 		textArray(industries), textArray(sizes), textArray(countries),
 		textArray(roles), textArray(signals))
 	if err != nil {
 		return fmt.Errorf("store: set campaign icp: %w", err)
 	}
 	return nil
+}
+
+// RepairDoubleEncodedICPs rewrites campaigns.icp from jsonb-string to real object
+// so need_triggers/end_markets are readable. Safe to run repeatedly.
+func (s *Store) RepairDoubleEncodedICPs(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		update campaigns
+		set icp = (icp #>> '{}')::jsonb,
+		    updated_at = now()
+		where jsonb_typeof(icp) = 'string'
+		  and (icp #>> '{}') is not null
+		  and left(icp #>> '{}', 1) = '{'`)
+	if err != nil {
+		return 0, fmt.Errorf("store: repair double-encoded icp: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // GetLatestLeadSearchPlan reconstructs the most recent planner output for a

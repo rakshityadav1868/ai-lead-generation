@@ -93,10 +93,15 @@ func (s *server) runMixedDiscoveryBatch(ctx context.Context, jobID, userID, camp
 		batchErrs = append(batchErrs, "discovery: "+clayNote)
 	}
 
-	// Never re-ingest people already in Contacts (dedupe by LinkedIn).
-	known, err := s.store.ListWarmLeadLinkedInURLs(ctx, campaignID)
+	// Never re-ingest people already in Contacts — this campaign OR any other
+	// campaign for the same user (cross-campaign dedupe: Adam Buerger × 3).
+	known, err := s.store.ListWarmLeadLinkedInURLsForUser(ctx, campaignID)
 	if err != nil {
-		return nil, err
+		// Fall back to campaign-only if user join fails (legacy rows without user_id).
+		known, err = s.store.ListWarmLeadLinkedInURLs(ctx, campaignID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	pool := map[string][]clay.PersonLead{}

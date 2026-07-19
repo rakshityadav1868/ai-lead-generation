@@ -18,6 +18,11 @@ func saasICP() clay.ICPCriteria {
 		Regions:          []string{"United States", "United Kingdom", "Canada"},
 		Exclusions:       []string{"intern", "student"},
 		Competitors:      []string{"CompetitorCorp", "https://www.linkedin.com/company/rival-saas"},
+		// Fail-closed need gate: broad product words covering seed company abouts.
+		NeedTriggers: []string{
+			"saas", "software", "platform", "developer", "analytics", "workflow",
+			"automation", "infrastructure", "tools", "crm", "mlops", "pipeline",
+		},
 		JobChangeMaxDays: 150,
 		// Sales-buyer ICP (matches product default). titleMatchesICP rejects pure
 		// eng/CTO when the ICP is sales-heavy — keep seed titles sales-focused.
@@ -119,6 +124,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 				CompanyIndustry:      "Developer Tools",
 				CompanyEmployeeCount: 60,
 				CompanyHQCountry:     "United States",
+				CompanyDescription:   "Developer tools platform for software engineering teams",
 			},
 			want: true,
 		},
@@ -272,6 +278,7 @@ func TestFilterQualified_DropsContainerKeepsSaaS(t *testing.T) {
 			SignalKind: signalstore.KindJobChange, Name: "Good", Title: "VP Sales",
 			CompanyName: "Acme SaaS", JobChangeDate: start,
 			CompanyIndustry: "SaaS", CompanyEmployeeCount: 100, CompanyHQCountry: "United States",
+			CompanyDescription: "B2B SaaS platform for revenue teams",
 		},
 		{
 			SignalKind: signalstore.KindJobChange, Name: "Bad", Title: "VP Sales",
@@ -421,6 +428,7 @@ func TestIndustryMatch_ICPRelative_SoftwareVsFinanceUser(t *testing.T) {
 	userB.Industries = []string{"Financial Services", "Banking"}
 	userB.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
 	userB.Competitors = nil
+	userB.NeedTriggers = []string{"financing", "capital", "lending", "credit", "equipment", "financial"}
 
 	lender := clay.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Luisa", Title: "Direct Sales Manager",
@@ -503,6 +511,7 @@ func TestIndustryMatch_NameOnly_RejectsNonSoftwareLookingNames(t *testing.T) {
 	fin := saasICP()
 	fin.Industries = []string{"Financial Services", "Banking"}
 	fin.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
+	fin.NeedTriggers = []string{"financing", "capital", "lending", "credit", "equipment", "financial"}
 	dec3 := clay.QualifyLead(fin, clay.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Luisa", Title: "Direct Sales Manager",
 		CompanyName: "Ascentium Capital", JobChangeDate: recentStart(),
@@ -629,11 +638,12 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 	// Need titles for person fit — set full saasICP fields except sizes
 	icp = saasICP()
 	icp.CompanySizes = []string{"SMB", "Mid Market"}
+	saasAbout := "B2B SaaS platform for software teams"
 	dec = clay.QualifyLead(icp, clay.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
-		CompanyEmployeeCount: 400,
+		CompanyEmployeeCount: 400, CompanyDescription: saasAbout,
 	})
 	if !dec.Qualified {
 		t.Fatalf("400 should pass SMB+Mid 1-500: %s", dec.Label)
@@ -642,7 +652,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
-		CompanyEmployeeCount: 800,
+		CompanyEmployeeCount: 800, CompanyDescription: saasAbout,
 	})
 	if dec.Qualified {
 		t.Fatalf("800 must fail SMB+Mid max 500: %s", dec.Label)
@@ -654,7 +664,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
-		CompanyEmployeeCount: 100,
+		CompanyEmployeeCount: 100, CompanyDescription: saasAbout,
 	})
 	if dec.Qualified {
 		t.Fatalf("100 must fail Mid-only min 250: %s", dec.Label)
@@ -663,7 +673,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
-		CompanyEmployeeCount: 300,
+		CompanyEmployeeCount: 300, CompanyDescription: saasAbout,
 	})
 	if !dec.Qualified {
 		t.Fatalf("300 should pass Mid-only 250-500: %s", dec.Label)
@@ -675,7 +685,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Mega Corp", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
-		CompanyEmployeeCount: 12000,
+		CompanyEmployeeCount: 12000, CompanyDescription: saasAbout,
 	})
 	if !dec.Qualified {
 		t.Fatalf("12k should pass Enterprise 500+: %s", dec.Label)
@@ -684,7 +694,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Tiny Co", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
-		CompanyEmployeeCount: 100,
+		CompanyEmployeeCount: 100, CompanyDescription: saasAbout,
 	})
 	if dec.Qualified {
 		t.Fatalf("100 must fail Enterprise min 500: %s", dec.Label)
@@ -719,13 +729,14 @@ func TestSizeMatch_BlocksWellKnownEnterpriseWithoutHeadcount(t *testing.T) {
 
 	// True mid-market unknown brand still soft-passes without headcount.
 	dec2 := clay.QualifyLead(icp, clay.PersonLead{
-		SignalKind:       signalstore.KindJobChange,
-		Name:             "Ada",
-		Title:            "VP Sales",
-		CompanyName:      "Northstar Analytics",
-		JobChangeDate:    recentStart(),
-		CompanyIndustry:  "SaaS",
-		CompanyHQCountry: "United States",
+		SignalKind:         signalstore.KindJobChange,
+		Name:               "Ada",
+		Title:              "VP Sales",
+		CompanyName:        "Northstar Analytics",
+		JobChangeDate:      recentStart(),
+		CompanyIndustry:    "SaaS",
+		CompanyHQCountry:   "United States",
+		CompanyDescription: "B2B SaaS analytics platform for revenue teams",
 	})
 	if !dec2.Qualified {
 		t.Fatalf("unknown SMB/mid brand should still qualify: %s", dec2.Label)
@@ -823,5 +834,96 @@ func TestNeedTrigger_RejectsTitleOnlyWrongBusiness(t *testing.T) {
 	}
 	if d := clay.QualifyLead(icp, comp); d.Qualified {
 		t.Fatalf("competitor must not qualify: %s", d.Label)
+	}
+}
+
+// Fail-closed: empty About must NOT soft-pass when need_triggers are configured.
+func TestNeedTrigger_EmptyAbout_FailClosed(t *testing.T) {
+	icp := clay.ICPCriteria{
+		Industries:       []string{"SaaS"},
+		CompanySizes:     []string{"SMB", "Mid Market"},
+		Regions:          []string{"United States"},
+		NeedTriggers:     []string{"usage-based pricing", "consumption billing"},
+		TargetTitles:     []string{"CFO", "VP Finance"},
+		JobChangeMaxDays: 150,
+	}
+	lead := clay.PersonLead{
+		SignalKind:       signalstore.KindJobChange,
+		Name:             "Bill CFO",
+		Title:            "Chief Financial Officer",
+		CompanyName:      "Harness",
+		JobChangeDate:    recentStart(),
+		CompanyIndustry:  "Software",
+		CompanyHQCountry: "United States",
+		// no CompanyDescription
+	}
+	d := clay.QualifyLead(icp, lead)
+	if d.Qualified {
+		t.Fatalf("empty About must not auto-qualify with need_triggers set: %s", d.Label)
+	}
+	if !d.NeedTriggerMatch.Skip && d.NeedTriggerMatch.OK {
+		t.Fatalf("expected need-trigger skip/fail, got %+v", d.NeedTriggerMatch)
+	}
+}
+
+// Fail-closed: empty need_triggers on ICP must not silently pass.
+func TestNeedTrigger_EmptyConfig_FailClosed(t *testing.T) {
+	icp := clay.ICPCriteria{
+		Industries:       []string{"SaaS"},
+		Regions:          []string{"United States"},
+		TargetTitles:     []string{"CFO"},
+		JobChangeMaxDays: 150,
+		// NeedTriggers empty
+	}
+	lead := clay.PersonLead{
+		SignalKind:         signalstore.KindJobChange,
+		Name:               "A",
+		Title:              "CFO",
+		CompanyName:        "Acme",
+		JobChangeDate:      recentStart(),
+		CompanyIndustry:    "Software",
+		CompanyHQCountry:   "United States",
+		CompanyDescription: "B2B SaaS for teams",
+	}
+	d := clay.QualifyLead(icp, lead)
+	if d.Qualified {
+		t.Fatalf("empty need_triggers must not auto-qualify: %s", d.Label)
+	}
+}
+
+func TestNeedTrigger_BillingRejectsDevOps(t *testing.T) {
+	icp := clay.ICPCriteria{
+		Industries:       []string{"SaaS", "Software"},
+		CompanySizes:     []string{"SMB", "Mid Market", "Enterprise"},
+		Regions:          []string{"United States"},
+		NeedTriggers:     []string{"usage-based pricing", "consumption-based billing", "quote-to-cash"},
+		TargetTitles:     []string{"CFO", "VP Finance"},
+		JobChangeMaxDays: 150,
+	}
+	harness := clay.PersonLead{
+		SignalKind:         signalstore.KindJobChange,
+		Name:               "Bill Koefoed",
+		Title:              "Chief Financial Officer",
+		CompanyName:        "Harness",
+		JobChangeDate:      recentStart(),
+		CompanyIndustry:    "Software",
+		CompanyHQCountry:   "United States",
+		CompanyDescription: "CI/CD and GitOps platform to fully automate multi-cloud delivery pipelines for software teams",
+	}
+	if d := clay.QualifyLead(icp, harness); d.Qualified {
+		t.Fatalf("DevOps platform CFO must fail need_trigger: %s", d.Label)
+	}
+	billing := clay.PersonLead{
+		SignalKind:         signalstore.KindJobChange,
+		Name:               "Alex Billing",
+		Title:              "VP of Finance",
+		CompanyName:        "MeterCo",
+		JobChangeDate:      recentStart(),
+		CompanyIndustry:    "Software",
+		CompanyHQCountry:   "United States",
+		CompanyDescription: "Usage-based pricing and consumption billing infrastructure for SaaS with quote-to-cash automation",
+	}
+	if d := clay.QualifyLead(icp, billing); !d.Qualified {
+		t.Fatalf("usage-based billing SaaS should pass: %s", d.Label)
 	}
 }
