@@ -120,11 +120,10 @@ func RunShadow(
 	var noAbout []Input
 	for i := range valid {
 		in := valid[i]
-		// Best-effort: fill About from homepage when Clay left it empty.
-		if !HasUsableAbout(in.Description) {
-			EnrichAbout(ctx, &in)
-			valid[i] = in
-		}
+		// Best-effort: fill/upgrade About from homepage when Clay left it
+		// empty or only a thin og:description (EnrichAbout no-ops when rich).
+		EnrichAbout(ctx, &in)
+		valid[i] = in
 		// Always refresh registry metadata (cheap upsert).
 		if err := reg.UpsertCompanyRegistry(ctx, in); err != nil {
 			logger.Warn("companyclass registry upsert failed", "company_id", in.CompanyID, "err", err)

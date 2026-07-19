@@ -474,19 +474,26 @@ func (s *Store) PersonClassificationMeta(ctx context.Context, campaignID, person
 // (name/domain/about/industry) so reclassify can run without a Clay batch.
 func (s *Store) ClassificationInputsForCampaign(ctx context.Context, campaignID string) ([]companyclass.Input, error) {
 	rows, err := s.pool.Query(ctx, `
-		select distinct on (coalesce(nullif(class_company_id,''), id::text))
-			coalesce(nullif(class_company_id,''), ''),
-			coalesce(name, ''),
-			coalesce(website, ''),
-			coalesce(linkedin_url, ''),
-			coalesce(nullif(about,''), nullif(description,''), ''),
-			coalesce(industry, ''),
-			coalesce(employee_count, ''),
-			coalesce(country, '')
-		from companies
-		where campaign_id = $1::uuid
-		  and coalesce(status, '') <> 'not_a_fit'
-		order by coalesce(nullif(class_company_id,''), id::text), updated_at desc nulls last`,
+		select distinct on (coalesce(nullif(c.class_company_id,''), c.id::text))
+			coalesce(nullif(c.class_company_id,''), ''),
+			coalesce(c.name, ''),
+			coalesce(c.website, ''),
+			coalesce(c.linkedin_url, ''),
+			coalesce(
+				nullif(c.about,''),
+				nullif(c.description,''),
+				nullif(cr.raw_description,''),
+				''
+			),
+			coalesce(c.industry, ''),
+			coalesce(c.employee_count, ''),
+			coalesce(c.country, '')
+		from companies c
+		left join company_registry cr
+		  on cr.company_id = nullif(c.class_company_id, '')
+		where c.campaign_id = $1::uuid
+		  and coalesce(c.status, '') <> 'not_a_fit'
+		order by coalesce(nullif(c.class_company_id,''), c.id::text), c.updated_at desc nulls last`,
 		campaignID)
 	if err != nil {
 		return nil, fmt.Errorf("store: classification inputs: %w", err)
