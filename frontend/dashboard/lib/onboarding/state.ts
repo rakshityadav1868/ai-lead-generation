@@ -1,6 +1,7 @@
 // Onboarding state - the database is the source of truth for where a user is
 // in the wizard. Server-side only.
 
+import { cache } from "react";
 import { getSql } from "@/lib/db/client";
 import { getSessionUser, type SessionUser } from "@/lib/auth/user";
 
@@ -101,7 +102,8 @@ async function ensureDbUser(user: SessionUser): Promise<string> {
 
 // Ensures a users row exists for the authenticated account and returns the
 // onboarding pointer, creating it on first visit.
-export async function getOnboardingContext(): Promise<OnboardingContext | null> {
+// Request-scoped cache: layout + every API used to re-run ensureDbUser + upsert.
+export const getOnboardingContext = cache(async (): Promise<OnboardingContext | null> => {
   const user = await getSessionUser();
   if (!user) return null;
 
@@ -139,7 +141,7 @@ export async function getOnboardingContext(): Promise<OnboardingContext | null> 
     linkedinEmail: state.linkedin_email ?? "",
     linkedinConnected,
   };
-}
+});
 
 // Advances the pointer, optionally attaching the profile/campaign created by
 // the step that just finished.

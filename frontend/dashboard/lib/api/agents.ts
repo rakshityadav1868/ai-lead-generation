@@ -37,14 +37,20 @@ export type LeadSearchStatus = {
   agentName: string;
 };
 
-// One-shot schema self-heal: if Go migrate hasn't run yet on this DB, the
-// dashboard would crash on every page. ADD COLUMN IF NOT EXISTS is safe.
+// One-shot schema self-heal: only ALTER if a cheap probe fails (missing columns).
+// Never run DDL on every warm request — it was adding latency + pool pressure.
 let leadSearchColumnsReady: Promise<void> | null = null;
 
 function ensureLeadSearchColumns(): Promise<void> {
   if (!leadSearchColumnsReady) {
     leadSearchColumnsReady = (async () => {
       const sql = getSql();
+      try {
+        await sql`select lead_search_status, lead_search_started_at from agents limit 0`;
+        return; // columns exist
+      } catch {
+        /* migrate path */
+      }
       await sql`
         alter table agents
           add column if not exists lead_search_status text not null default 'idle'`;

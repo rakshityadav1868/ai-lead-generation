@@ -3,9 +3,9 @@ import { Sidebar } from "@/components/Sidebar";
 import { LeadSearchBanner } from "@/components/LeadSearchBanner";
 import { getActiveLeadSearch } from "@/lib/api/agents";
 import { getSidebarPulse } from "@/lib/api/dashboard";
-import { getConversations } from "@/lib/api/inbox";
 import { getSessionUser } from "@/lib/auth/user";
 import { getOnboardingContext, setOnboardingStep } from "@/lib/onboarding/state";
+import { getSql } from "@/lib/db/client";
 
 // Authenticated shell for every dashboard route. Middleware already guards
 // these paths; this is defense in depth for direct rendering.
@@ -32,13 +32,12 @@ export default async function AppLayout({
     }
   }
 
-  const pulse = await getSidebarPulse();
-  const conversations = await getConversations();
-  const unreadCount = conversations.filter((c) => c.unread).length;
-
-  // Continuous intent lead search (voyagerwatcher -batch every ~8h): small
-  // top toast while the batch is running; disappears when the batch finishes.
-  const leadSearch = await getActiveLeadSearch();
+  // Parallel shell data — never load full processGtmData just for unread badge.
+  const [pulse, unreadCount, leadSearch] = await Promise.all([
+    getSidebarPulse(),
+    countUnreadConversations(onboarding?.campaignId),
+    getActiveLeadSearch(),
+  ]);
 
   return (
     <>
@@ -49,4 +48,21 @@ export default async function AppLayout({
       </main>
     </>
   );
+}
+
+/** Cheap badge count — layout used to call getConversations() → full GTM load. */
+async function countUnreadConversations(campaignId: string | null | undefined): Promise<number> {
+  if (!campaignId) return 0;
+  try {
+    const sql = getSql();
+    // Matches buildGtmData: unread when conversation status is "replied".
+    const [row] = await sql<{ n: number }[]>`
+      select count(*)::int as n
+      from conversations
+      where campaign_id = ${campaignId}::uuid
+        and coalesce(status, '') = 'replied'`;
+    return row?.n ?? 0;
+  } catch {
+    return 0;
+  }
 }
