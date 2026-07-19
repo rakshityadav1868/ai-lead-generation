@@ -311,11 +311,16 @@ func (s *Store) SetCampaignStrategy(ctx context.Context, campaignID string, stra
 // onto the campaign columns downstream stages read.
 func (s *Store) SetCampaignICP(ctx context.Context, campaignID string, icp json.RawMessage,
 	industries, sizes, countries, roles, signals []string) error {
-	// Pass raw JSON bytes — never string(icp), which double-encodes into a jsonb string
-	// and hides need_triggers/end_markets from icp->'need_triggers'.
+	// Must be valid JSON object text cast via $2::jsonb.
+	// pgx sends []byte as binary/bytea → 22P02 invalid json; pass as Go string.
+	// unwrap first so we never re-store a double-encoded JSON string value.
 	payload := unwrapICPJSON([]byte(icp))
-	if len(payload) == 0 {
+	if len(payload) == 0 || payload[0] != '{' {
 		payload = []byte("{}")
+	}
+	// Validate object shape before write.
+	if !json.Valid(payload) {
+		return fmt.Errorf("store: set campaign icp: invalid json")
 	}
 	_, err := s.pool.Exec(ctx, `
 		update campaigns set
@@ -326,7 +331,7 @@ func (s *Store) SetCampaignICP(ctx context.Context, campaignID string, icp json.
 			decision_maker_roles = case when cardinality($6::text[]) > 0 then $6::text[] else decision_maker_roles end,
 			buying_signals = case when cardinality($7::text[]) > 0 then $7::text[] else buying_signals end
 		where id = $1`,
-		campaignID, payload,
+		campaignID, string(payload),
 		textArray(industries), textArray(sizes), textArray(countries),
 		textArray(roles), textArray(signals))
 	if err != nil {
