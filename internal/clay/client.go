@@ -63,9 +63,11 @@ func (c *EnvClient) FindLeads(ctx context.Context, req *ExportRequest) ([]Person
 	if max <= 0 {
 		max = DefaultMaxLeads
 	}
-	// Free Clay plan: 50 results per search. Default 30 keeps headroom after title filter.
-	if max > 50 {
-		max = 50
+	// Hard ceiling for one discovery pull. Free Clay still returns ≤50 per
+	// search_id; SearchPeople multiplies across title batches / signal kinds
+	// so we can pull 500–1000 candidates and let the strict gate cut down.
+	if max > 1000 {
+		max = 1000
 	}
 
 	// 1) Clay Public API — product default is company-first:

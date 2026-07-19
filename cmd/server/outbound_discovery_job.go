@@ -217,7 +217,7 @@ func looksLikeHiringProof(u string) bool {
 }
 
 // fetchMultiSignalClayLeads pulls people for the full signal mix at the size
-// needed for this run's targets (at least BatchTarget).
+// needed so ≥40 survive the strict gate after About enrich (wide top-of-funnel).
 func (s *server) fetchMultiSignalClayLeads(ctx context.Context, campaignID string, targets map[string]int) ([]clay.PersonLead, string) {
 	cfg, _, err := s.store.GetCampaignConfig(ctx, campaignID)
 	if err != nil {
@@ -225,25 +225,21 @@ func (s *server) fetchMultiSignalClayLeads(ctx context.Context, campaignID strin
 	}
 	opt := clay.OptionsFromEnv()
 	opt.JobChangeOnly = false
-	// Ask for enough raw candidates to fill ≥35 after title/dedupe filters.
-	want := outbound.BatchTarget + 15
-	if want < 50 {
-		want = 50
+	// 500–1000 raw candidates → strict gate nets ~40+ qualified.
+	if opt.MaxLeads < 500 {
+		opt.MaxLeads = clay.DefaultMaxLeads
 	}
-	if opt.MaxLeads < want {
-		opt.MaxLeads = want
-	}
-	if opt.MaxLeads > 50 {
-		opt.MaxLeads = 50
+	if opt.MaxLeads > 1000 {
+		opt.MaxLeads = 1000
 	}
 	if opt.MaxRegions < 3 {
-		opt.MaxRegions = 3
+		opt.MaxRegions = 4
 	}
-	if opt.MaxTitles < 10 {
-		opt.MaxTitles = 10
+	if opt.MaxTitles < 12 {
+		opt.MaxTitles = clay.DefaultMaxTitles
 	}
 	if opt.MaxIndustries < 4 {
-		opt.MaxIndustries = 4
+		opt.MaxIndustries = clay.DefaultMaxIndustries
 	}
 	exp, err := clay.ExportOptimized(cfg, opt)
 	if err != nil {
@@ -251,7 +247,19 @@ func (s *server) fetchMultiSignalClayLeads(ctx context.Context, campaignID strin
 	}
 	// Bias query order toward this run's targets (still all three kinds).
 	_ = targets
-	return s.fetchClayLeads(ctx, exp)
+	leads, note, stats := s.fetchClayLeads(ctx, exp)
+	s.logger.Info("mixed discovery funnel",
+		"campaign", campaignID,
+		"candidates_pulled", stats.CandidatesPulled,
+		"about_success_pct", stats.AboutSuccessPct,
+		"kept_after_gate", stats.KeptAfterGate,
+		"competitors_rejected", stats.CompetitorsRejected,
+	)
+	if note == "" {
+		note = fmt.Sprintf("pulled=%d about=%.0f%% kept=%d competitors=%d",
+			stats.CandidatesPulled, stats.AboutSuccessPct, stats.KeptAfterGate, stats.CompetitorsRejected)
+	}
+	return leads, note
 }
 
 // fetchJobChangeLeads kept for any legacy callers that only want the job_change slot.
@@ -262,14 +270,18 @@ func (s *server) fetchJobChangeLeads(ctx context.Context, campaignID string) ([]
 	}
 	opt := clay.OptionsFromEnv()
 	opt.JobChangeOnly = true
-	if opt.MaxLeads <= 0 || opt.MaxLeads > 50 {
-		opt.MaxLeads = 50
+	if opt.MaxLeads < 500 {
+		opt.MaxLeads = clay.DefaultMaxLeads
+	}
+	if opt.MaxLeads > 1000 {
+		opt.MaxLeads = 1000
 	}
 	exp, err := clay.ExportOptimized(cfg, opt)
 	if err != nil {
 		return nil, "ICP not ready for discovery: " + err.Error()
 	}
-	return s.fetchClayLeads(ctx, exp)
+	leads, note, _ := s.fetchClayLeads(ctx, exp)
+	return leads, note
 }
 
 // nominateAndDraft re-ranks every eligible uninvited lead, queues the top 10,

@@ -79,6 +79,92 @@ func (s *Store) GetClassification(ctx context.Context, companyID string) (compan
 	return c, ok, nil
 }
 
+// GetCompanyRegistryAbouts returns permanently stored About text (raw_description)
+// for the given company_ids. Missing / empty rows are omitted.
+// Used so repeat companies never re-scrape homepage About.
+func (s *Store) GetCompanyRegistryAbouts(ctx context.Context, companyIDs []string) (map[string]string, error) {
+	out := make(map[string]string)
+	if s == nil || s.pool == nil || len(companyIDs) == 0 {
+		return out, nil
+	}
+	seen := map[string]bool{}
+	ids := make([]string, 0, len(companyIDs))
+	for _, id := range companyIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		select company_id, raw_description
+		from company_registry
+		where company_id = any($1)
+		  and coalesce(raw_description, '') <> ''`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("store: get company registry abouts: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, about string
+		if err := rows.Scan(&id, &about); err != nil {
+			return nil, fmt.Errorf("store: scan registry about: %w", err)
+		}
+		about = strings.TrimSpace(about)
+		if companyclass.HasUsableAbout(about) {
+			out[id] = about
+		}
+	}
+	return out, rows.Err()
+}
+
+// SaveCompanyAbout permanently stores successful About text on company_registry
+// (and process cache). Safe to call for every successful enrich.
+func (s *Store) SaveCompanyAbout(ctx context.Context, companyID, name, domain, about string) error {
+	companyID = strings.TrimSpace(companyID)
+	about = strings.TrimSpace(about)
+	if companyID == "" || !companyclass.HasUsableAbout(about) {
+		return nil
+	}
+	companyclass.StoreCachedAbout(companyID, about)
+	if s == nil || s.pool == nil {
+		return nil
+	}
+	if name == "" {
+		name = companyID
+	}
+	var domainPtr *string
+	if d := strings.TrimSpace(domain); d != "" {
+		domainPtr = &d
+	}
+	_, err := s.pool.Exec(ctx, `
+		insert into company_registry (
+			company_id, name, domain, source_url, raw_description,
+			created_at, updated_at
+		) values ($1, $2, $3, '', $4, now(), now())
+		on conflict (company_id) do update set
+			name = case when excluded.name <> '' then excluded.name else company_registry.name end,
+			domain = coalesce(excluded.domain, company_registry.domain),
+			raw_description = case
+				when length(excluded.raw_description) > length(coalesce(company_registry.raw_description, ''))
+				then excluded.raw_description
+				when coalesce(company_registry.raw_description, '') = ''
+				then excluded.raw_description
+				else company_registry.raw_description
+			end,
+			updated_at = now()`,
+		companyID, name, domainPtr, about,
+	)
+	if err != nil {
+		return fmt.Errorf("store: save company about %s: %w", companyID, err)
+	}
+	return nil
+}
+
 // UpsertCompanyRegistry inserts or updates the global company identity row.
 func (s *Store) UpsertCompanyRegistry(ctx context.Context, in companyclass.Input) error {
 	if s == nil || s.pool == nil {

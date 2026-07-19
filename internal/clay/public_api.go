@@ -78,16 +78,18 @@ func maxResultsPerSearch() int {
 
 // SearchPeople runs Clay Public API searches for product signals:
 // job_change, hiring (open roles → people + proof URL), icp_match.
-// Target fill: ≥35 unique people; deficit reallocated across kinds.
+// Target fill: hundreds of candidates so ~40+ survive the strict post-enrich gate.
 func (c *PublicClient) SearchPeople(ctx context.Context, exp *ExportRequest, limit int) ([]PersonLead, error) {
 	if c == nil || c.APIKey == "" {
 		return nil, fmt.Errorf("clay: public API key empty")
 	}
 	if limit <= 0 {
-		limit = 50
+		limit = DefaultMaxLeads
 	}
-	if limit > 100 {
-		limit = 100
+	// Multi-search accumulation (title batches × signal kinds). Per search_id
+	// still capped by maxResultsPerSearch (default 50 free / up to 500 paid).
+	if limit > 1000 {
+		limit = 1000
 	}
 
 	kinds := signalKindsToSearch(exp)
@@ -354,9 +356,10 @@ func titleKeywordBatches(filters map[string]any) [][]string {
 		}
 		batches = append(batches, append([]string{}, raw[i:j]...))
 	}
-	// Cap batches: enough walks to approach ~40–50 unique leads.
-	if len(batches) > 8 {
-		batches = batches[:8]
+	// Cap batches high enough to approach 500–1000 unique candidates when
+	// each free search_id returns ≤50. Strict gate cuts volume later.
+	if len(batches) > 24 {
+		batches = batches[:24]
 	}
 	return batches
 }

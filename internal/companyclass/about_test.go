@@ -5,6 +5,45 @@ import (
 	"testing"
 )
 
+func TestLooksLikeShortenerHost(t *testing.T) {
+	if !looksLikeShortenerHost("plm.to") {
+		t.Fatal("plm.to should be shortener")
+	}
+	if !looksLikeShortenerHost("hubs.ly") {
+		t.Fatal("hubs.ly")
+	}
+	if looksLikeShortenerHost("acme.com") {
+		t.Fatal("acme.com is not a shortener")
+	}
+	if looksLikeShortenerHost("stripe.com") {
+		t.Fatal("stripe.com is not a shortener")
+	}
+}
+
+func TestStoreAndCachedAbout(t *testing.T) {
+	id := "test:about-cache-" + "nooks"
+	StoreCachedAbout(id, "Nooks is an AI dialer platform for outbound sales teams that helps SDRs book more meetings.")
+	got, ok := CachedAbout(id)
+	if !ok || !HasUsableAbout(got) {
+		t.Fatalf("cache miss: ok=%v got=%q", ok, got)
+	}
+	// Unusable must not stick.
+	StoreCachedAbout(id+"-bad", "short")
+	if _, ok := CachedAbout(id + "-bad"); ok {
+		t.Fatal("unusable about should not cache")
+	}
+}
+
+func TestBestAboutPrefersUsable(t *testing.T) {
+	got := bestAbout([]string{
+		"Nooks",
+		"Nooks is an AI dialer platform for outbound sales teams that helps SDRs book more meetings across the US.",
+	})
+	if !HasUsableAbout(got) {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestHasUsableAbout(t *testing.T) {
 	if HasUsableAbout("") {
 		t.Fatal("empty")

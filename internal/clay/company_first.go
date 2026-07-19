@@ -36,15 +36,16 @@ func companyFirstEnabled() bool {
 }
 
 func companyFirstMaxCompanies() int {
-	// Hard ceiling for one run (Clay free ~50/page). Not "2× leads".
-	n := 50
+	// Multi-search accumulation (≤50 per free search_id). Wide top-of-funnel
+	// so ~40+ people survive the strict post-enrich gate.
+	n := DefaultMaxLeads
 	if v := strings.TrimSpace(os.Getenv("CLAY_COMPANY_MAX")); v != "" {
 		if x, err := strconv.Atoi(v); err == nil && x > 0 {
 			n = x
 		}
 	}
-	if n > 50 {
-		n = 50 // product: stay within one companies search page
+	if n > 1000 {
+		n = 1000
 	}
 	return n
 }
@@ -64,19 +65,17 @@ func companyFirstPeoplePerCompany() int {
 }
 
 // companySearchBudget = how many companies to pull before fitting people.
-// Want 35 leads → search ~35–50 companies (NOT 70). Drops happen in-stream:
-// we stop as soon as we have `limit` people — we do not pre-multiply by 2×.
+// Wide top-of-funnel: pad ~1.5× so company-fit + title gates still leave ≥40 people.
 func companySearchBudget(limit, configuredMax int) int {
 	if limit <= 0 {
-		limit = 35
+		limit = DefaultMaxLeads
 	}
-	// Same order as people target; slight pad only if limit is tiny.
-	need := limit
-	if need < 20 {
-		need = 20
+	need := limit + limit/2 // ~1.5× pad for gate drop
+	if need < 40 {
+		need = 40
 	}
 	if configuredMax <= 0 {
-		configuredMax = 50
+		configuredMax = DefaultMaxLeads
 	}
 	if need > configuredMax {
 		need = configuredMax
@@ -101,16 +100,17 @@ func (c *PublicClient) SearchCompanyFirst(ctx context.Context, exp *ExportReques
 		return nil, fmt.Errorf("clay: public API key empty")
 	}
 	if limit <= 0 {
-		limit = 50
+		limit = DefaultMaxLeads
 	}
-	if limit > 100 {
-		limit = 100
+	// Wide top-of-funnel: pull many companies/people; strict gate keeps ~40+.
+	if limit > 1000 {
+		limit = 1000
 	}
 	if exp == nil {
 		return nil, fmt.Errorf("clay: export request is nil")
 	}
 
-	// Pull ≈ people target (e.g. 35), never 2×. Cap 50. Stop early once `limit` people filled.
+	// Pull ≈ people target. Stop early once `limit` people filled.
 	maxCos := companySearchBudget(limit, companyFirstMaxCompanies())
 	_ = companyFirstPeoplePerCompany() // default 1; bestPersonAtCompany always returns one
 
@@ -372,31 +372,40 @@ func QualifyCompany(icp ICPCriteria, co CompanyHit) bool {
 }
 
 // SearchCompanies pulls Clay company rows for the ICP (description included).
-// One page is enough for product targets (≤50 companies for ≤50 people).
+// Free plan: ≤50 per search_id — we multi-search across industry slices to
+// accumulate up to `limit` (500–1000) for a wide top-of-funnel.
 func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, limit int) ([]CompanyHit, error) {
 	if c == nil || c.APIKey == "" {
 		return nil, fmt.Errorf("clay: public API key empty")
 	}
 	if limit <= 0 {
-		limit = 35
+		limit = DefaultMaxLeads
 	}
-	if limit > 50 {
-		limit = 50
+	if limit > 1000 {
+		limit = 1000
 	}
 
 	base := companyFiltersFromExport(exp)
 	// Clay Public API filters-mode enum is only "people" | "companies" (plural).
 	// Never send "company" — API returns 400 invalid enum.
+	filterVariants := companyFilterVariants(base, exp)
+	seen := map[string]bool{}
+	var all []CompanyHit
 	var lastErr error
-	for _, src := range []string{"companies"} {
-		searchID, err := c.createSearch(ctx, src, base)
+	perSearch := maxResultsPerSearch()
+
+	for _, filters := range filterVariants {
+		if len(all) >= limit {
+			break
+		}
+		searchID, err := c.createSearch(ctx, "companies", filters)
 		if err != nil {
 			lastErr = err
 			if strings.Contains(err.Error(), "400") || strings.Contains(strings.ToLower(err.Error()), "filter") {
-				soft := copyFilters(base)
+				soft := copyFilters(filters)
 				delete(soft, "company_industries_include")
 				delete(soft, "industries_include")
-				searchID, err = c.createSearch(ctx, src, soft)
+				searchID, err = c.createSearch(ctx, "companies", soft)
 				if err != nil {
 					lastErr = err
 					continue
@@ -405,27 +414,89 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 				continue
 			}
 		}
-		need := limit
-		if need > maxResultsPerSearch() {
-			need = maxResultsPerSearch()
+		need := limit - len(all)
+		if need > perSearch {
+			need = perSearch
 		}
 		page, _, err := c.runSearch(ctx, searchID, need)
 		if err != nil {
 			lastErr = err
+			if isPlanLimitErr(err) && len(all) > 0 {
+				break
+			}
 			continue
 		}
-		hits := mapClayCompanyRecords(page)
-		if len(hits) > 0 {
-			if len(hits) > limit {
-				hits = hits[:limit]
+		for _, hit := range mapClayCompanyRecords(page) {
+			key := strings.ToLower(strings.TrimSpace(hit.LinkedInURL))
+			if key == "" {
+				key = strings.ToLower(strings.TrimSpace(hit.Domain + "|" + hit.Name))
 			}
-			return hits, nil
+			if key == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			all = append(all, hit)
+			if len(all) >= limit {
+				break
+			}
 		}
 	}
-	if lastErr != nil {
-		return nil, lastErr
+	if len(all) == 0 {
+		if lastErr != nil {
+			return nil, lastErr
+		}
+		return nil, fmt.Errorf("clay: companies search returned 0 rows")
 	}
-	return nil, fmt.Errorf("clay: companies search returned 0 rows")
+	return all, nil
+}
+
+// companyFilterVariants builds several companies-search filter sets so we can
+// run multiple free 50-result searches (per industry / region slice).
+func companyFilterVariants(base map[string]any, exp *ExportRequest) []map[string]any {
+	var out []map[string]any
+	// Always try full filter first.
+	out = append(out, copyFilters(base))
+
+	// Per-industry slices when Clay returns a packed 50 for the combined filter.
+	if exp != nil && len(exp.Industries) > 1 {
+		for _, ind := range exp.Industries {
+			ind = strings.TrimSpace(ind)
+			if ind == "" {
+				continue
+			}
+			f := copyFilters(base)
+			if mapped := mapIndustriesToClay([]string{ind}); len(mapped) > 0 {
+				f["company_industries_include"] = mapped
+			} else {
+				// Keep label as-is if mapper returns nothing useful.
+				f["company_industries_include"] = []string{ind}
+			}
+			out = append(out, f)
+		}
+	}
+	// Per-region slices for geo volume (same key as companyFiltersFromExport).
+	if exp != nil && len(exp.Regions) > 1 {
+		for _, r := range exp.Regions {
+			r = strings.TrimSpace(r)
+			if r == "" || isVagueRegionName(strings.ToLower(r)) {
+				continue
+			}
+			f := copyFilters(base)
+			f["location_countries_include"] = []string{normalizeCountryName(r)}
+			out = append(out, f)
+		}
+	}
+	// Soft pass without industry (size+geo only) as last resort for volume.
+	soft := copyFilters(base)
+	delete(soft, "company_industries_include")
+	delete(soft, "industries_include")
+	out = append(out, soft)
+
+	// Cap variants so we don't burn unlimited credits on one run.
+	if len(out) > 16 {
+		out = out[:16]
+	}
+	return out
 }
 
 // companyFiltersFromExport maps ICP → Clay companies search filters.

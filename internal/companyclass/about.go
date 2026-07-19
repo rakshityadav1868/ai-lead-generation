@@ -4,8 +4,10 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -17,6 +19,19 @@ const MinAboutRunes = 50
 
 // MinAboutWords rejects very short token bags that are not prose.
 const MinAboutWords = 6
+
+// aboutHTTPTimeout is the per-request deadline for homepage / LinkedIn fetches.
+// JS-heavy and slow SaaS sites routinely exceed 6s.
+const aboutHTTPTimeout = 14 * time.Second
+
+// aboutMaxAttempts is how many times we retry a single URL on transient failure.
+const aboutMaxAttempts = 2
+
+// permanentAboutCache stores successful About text by company_id for the
+// process lifetime. DB-backed registry (raw_description) is the cross-process
+// permanent store; this avoids re-scraping within a run and across runs in the
+// same process.
+var permanentAboutCache sync.Map // company_id → about string
 
 // HasUsableAbout reports whether description is rich enough to classify buyers.
 func HasUsableAbout(desc string) bool {
@@ -68,49 +83,34 @@ var (
 	reStyle     = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`)
 	reTags      = regexp.MustCompile(`(?s)<[^>]+>`)
 	reWS        = regexp.MustCompile(`\s+`)
+	// LinkedIn company About section (public HTML / SSR fragments).
+	reLIAbout = regexp.MustCompile(`(?is)(?:data-test-id=["']about-us["'][^>]*>|class=["'][^"']*about-us[^"']*["'][^>]*>|"description"\s*:\s*")([^"<]{40,800})`)
+	// DuckDuckGo / lite SERP snippets.
+	reDDGSnippet = regexp.MustCompile(`(?is)class=["'][^"']*result__snippet[^"']*["'][^>]*>([^<]{30,300})`)
+	reYahooAbs   = regexp.MustCompile(`(?is)class=["'][^"']*(?:fc-falcon|compText|s-desc)[^"']*["'][^>]*>([^<]{30,300})`)
 )
 
 // FetchAboutFromDomain best-effort loads homepage about text for a domain.
 // Used only when Clay/LinkedIn about is empty. Never invents text from the domain string alone.
+// Resolves link shorteners (plm.to, bit.ly, hubs.ly, …) to the real host before scrape.
 func FetchAboutFromDomain(ctx context.Context, domain string) string {
-	domain = NormalizeDomain(domain)
+	domain = ResolveScrapableDomain(ctx, domain)
 	if domain == "" || strings.Contains(domain, "linkedin.com") {
 		return ""
 	}
-	client := &http.Client{
-		Timeout: 6 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return http.ErrUseLastResponse
-			}
-			return nil
-		},
-	}
+	return fetchAboutFromResolvedDomain(ctx, domain)
+}
+
+func fetchAboutFromResolvedDomain(ctx context.Context, domain string) string {
+	client := aboutHTTPClient()
 	paths := []string{"/", "/about", "/about-us", "/company"}
 	hosts := []string{domain, "www." + domain}
 	var bestPartial string
 	for _, host := range hosts {
 		for _, scheme := range []string{"https", "http"} {
 			for _, path := range paths {
-				url := scheme + "://" + host + path
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-				if err != nil {
-					continue
-				}
-				req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-				req.Header.Set("Accept", "text/html,application/xhtml+xml")
-				resp, err := client.Do(req)
-				if err != nil {
-					continue
-				}
-				body, _ := io.ReadAll(io.LimitReader(resp.Body, 200_000))
-				resp.Body.Close()
-				if resp.StatusCode >= 400 {
-					continue
-				}
-				about := extractAboutFromHTML(string(body))
+				about := fetchURLAbout(ctx, client, scheme+"://"+host+path)
 				if HasUsableAbout(about) {
-					// Prefer richer body over thin meta when both usable.
 					if utf8.RuneCountInString(about) >= 80 {
 						return about
 					}
@@ -119,7 +119,6 @@ func FetchAboutFromDomain(ctx context.Context, domain string) string {
 					}
 					continue
 				}
-				// Accept slightly shorter prose (40+) as last resort for this URL.
 				if n := utf8.RuneCountInString(about); n >= 40 && n > utf8.RuneCountInString(bestPartial) {
 					bestPartial = about
 				}
@@ -127,6 +126,175 @@ func FetchAboutFromDomain(ctx context.Context, domain string) string {
 		}
 	}
 	return bestPartial
+}
+
+func aboutHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: aboutHTTPTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 8 {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+}
+
+// fetchURLAbout GETs a URL (with retry) and extracts About from HTML.
+func fetchURLAbout(ctx context.Context, client *http.Client, rawURL string) string {
+	if client == nil {
+		client = aboutHTTPClient()
+	}
+	var best string
+	for attempt := 0; attempt < aboutMaxAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return best
+			case <-time.After(time.Duration(attempt) * 400 * time.Millisecond):
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+		req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		resp, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 250_000))
+		resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			continue
+		}
+		about := extractAboutFromHTML(string(body))
+		if HasUsableAbout(about) {
+			return about
+		}
+		if utf8.RuneCountInString(about) > utf8.RuneCountInString(best) {
+			best = about
+		}
+	}
+	return best
+}
+
+// ResolveScrapableDomain returns a real company host for homepage scrape.
+// Follows link-shortener redirects (plm.to, bit.ly, hubs.ly, …) to the final host.
+// Empty when no usable non-junk domain can be resolved.
+func ResolveScrapableDomain(ctx context.Context, raw string) string {
+	if d := NormalizeDomain(raw); d != "" {
+		return d
+	}
+	host := hostFromRaw(raw)
+	if host == "" {
+		return ""
+	}
+	// Shortener / tracker → follow redirects to the real company site.
+	if IsJunkDomain(host) || looksLikeShortenerHost(host) {
+		if final := followRedirectHost(ctx, raw); final != "" {
+			return final
+		}
+		return ""
+	}
+	return host
+}
+
+// hostFromRaw extracts hostname without rejecting junk domains.
+func hostFromRaw(raw string) string {
+	raw = strings.TrimSpace(strings.ToLower(raw))
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+}
+
+// looksLikeShortenerHost catches link shorteners not in the static junk map
+// (e.g. plm.to, custom brand shorteners with short TLD-like hosts).
+func looksLikeShortenerHost(host string) bool {
+	host = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(host)), "www.")
+	if host == "" || IsJunkDomain(host) {
+		return IsJunkDomain(host)
+	}
+	// Known brand / marketing shorteners.
+	switch host {
+	case "plm.to", "hubs.ly", "lnkd.in", "bit.ly", "t.co", "goo.gl",
+		"ow.ly", "buff.ly", "rebrand.ly", "cutt.ly", "rb.gy", "tinyurl.com":
+		return true
+	}
+	// Very short host labels often used as vanity shorteners (xx.to, ab.ly).
+	parts := strings.Split(host, ".")
+	if len(parts) == 2 && len(parts[0]) <= 4 && len(parts[1]) <= 3 {
+		// Exclude common real company TLDs with short names (openai.com is 6).
+		if parts[1] == "to" || parts[1] == "ly" || parts[1] == "gl" || parts[1] == "gd" {
+			return true
+		}
+	}
+	return false
+}
+
+// followRedirectHost issues a GET and returns the final non-junk host.
+func followRedirectHost(ctx context.Context, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	client := &http.Client{
+		Timeout: aboutHTTPTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; ScoutAbout/1.0)")
+	req.Header.Set("Accept", "text/html,*/*")
+	resp, err := client.Do(req)
+	if err != nil {
+		// Some shorteners block GET body but still redirect; try HEAD.
+		req2, err2 := http.NewRequestWithContext(ctx, http.MethodHead, raw, nil)
+		if err2 != nil {
+			return ""
+		}
+		req2.Header.Set("User-Agent", "Mozilla/5.0 (compatible; ScoutAbout/1.0)")
+		resp, err = client.Do(req2)
+		if err != nil {
+			return ""
+		}
+	}
+	defer resp.Body.Close()
+	final := ""
+	if resp.Request != nil && resp.Request.URL != nil {
+		final = resp.Request.URL.String()
+	}
+	if loc := resp.Header.Get("Location"); final == "" && loc != "" {
+		final = loc
+	}
+	if d := NormalizeDomain(final); d != "" {
+		return d
+	}
+	// Last-resort: parse host even if intermediate is still junk.
+	if h := hostFromRaw(final); h != "" && !IsJunkDomain(h) && !looksLikeShortenerHost(h) {
+		return h
+	}
+	return ""
 }
 
 func extractAboutFromHTML(html string) string {
@@ -160,6 +328,13 @@ func extractAboutFromHTML(html string) string {
 	}
 
 	if m := reTitle.FindStringSubmatch(html); len(m) > 1 {
+		if s := cleanAbout(m[1]); s != "" {
+			candidates = append(candidates, s)
+		}
+	}
+
+	// LinkedIn-style About fragments.
+	if m := reLIAbout.FindStringSubmatch(html); len(m) > 1 {
 		if s := cleanAbout(m[1]); s != "" {
 			candidates = append(candidates, s)
 		}
@@ -279,21 +454,235 @@ func cleanAbout(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// EnrichAbout fills Input.Description from domain homepage when empty/thin.
+// FetchAboutFromLinkedInCompany best-effort scrapes a LinkedIn company page About.
+// Used when the company has no website / domain scrape failed.
+func FetchAboutFromLinkedInCompany(ctx context.Context, companyLinkedInURL string) string {
+	raw := strings.TrimSpace(companyLinkedInURL)
+	if raw == "" || !strings.Contains(strings.ToLower(raw), "linkedin.com/company/") {
+		return ""
+	}
+	// Prefer public /about path; fall back to main company page.
+	base := strings.TrimRight(raw, "/")
+	// Drop query/fragment noise.
+	if i := strings.IndexAny(base, "?#"); i >= 0 {
+		base = base[:i]
+	}
+	urls := []string{base + "/about/", base + "/about", base}
+	client := aboutHTTPClient()
+	var best string
+	for _, u := range urls {
+		about := fetchURLAbout(ctx, client, u)
+		if HasUsableAbout(about) {
+			return about
+		}
+		if utf8.RuneCountInString(about) > utf8.RuneCountInString(best) {
+			best = about
+		}
+	}
+	return best
+}
+
+// FetchAboutFromSearchSnippet searches "<company> what they do" and concatenates
+// SERP snippets when homepage / LinkedIn return empty (JS-only / blocked sites).
+func FetchAboutFromSearchSnippet(ctx context.Context, companyName, domain string) string {
+	name := strings.TrimSpace(companyName)
+	if name == "" && domain == "" {
+		return ""
+	}
+	queries := make([]string, 0, 3)
+	if name != "" {
+		queries = append(queries, `"`+name+`" what they do`)
+		queries = append(queries, name+" company about")
+	}
+	if domain != "" {
+		queries = append(queries, domain+" company")
+	}
+	var parts []string
+	seen := map[string]bool{}
+	for _, q := range queries {
+		snips := searchSnippets(ctx, q, 4)
+		for _, s := range snips {
+			s = cleanAbout(s)
+			if s == "" || looksLikeCSSOrJunkAbout(s) {
+				continue
+			}
+			key := strings.ToLower(s)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			parts = append(parts, s)
+			if utf8.RuneCountInString(strings.Join(parts, " ")) >= 200 {
+				break
+			}
+		}
+		if HasUsableAbout(strings.Join(parts, " ")) {
+			break
+		}
+	}
+	joined := cleanAbout(strings.Join(parts, " "))
+	if utf8.RuneCountInString(joined) > MaxDescriptionRunes {
+		joined = string([]rune(joined)[:MaxDescriptionRunes])
+	}
+	if HasUsableAbout(joined) {
+		return joined
+	}
+	if utf8.RuneCountInString(joined) >= 40 {
+		return joined
+	}
+	return ""
+}
+
+func searchSnippets(ctx context.Context, query string, max int) []string {
+	if max <= 0 {
+		max = 3
+	}
+	// DuckDuckGo HTML (no JS).
+	if snips := fetchSERPSnippets(ctx, "https://html.duckduckgo.com/html/?q="+url.QueryEscape(query), reDDGSnippet, max); len(snips) > 0 {
+		return snips
+	}
+	// Yahoo fallback.
+	return fetchSERPSnippets(ctx, "https://search.yahoo.com/search?p="+url.QueryEscape(query), reYahooAbs, max)
+}
+
+func fetchSERPSnippets(ctx context.Context, endpoint string, re *regexp.Regexp, max int) []string {
+	client := aboutHTTPClient()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 400_000))
+	matches := re.FindAllStringSubmatch(string(body), max*2)
+	var out []string
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		s := cleanAbout(m[1])
+		if s == "" {
+			continue
+		}
+		out = append(out, s)
+		if len(out) >= max {
+			break
+		}
+	}
+	return out
+}
+
+// CachedAbout returns a permanently cached About for company_id, if any.
+func CachedAbout(companyID string) (string, bool) {
+	id := strings.TrimSpace(companyID)
+	if id == "" {
+		return "", false
+	}
+	v, ok := permanentAboutCache.Load(id)
+	if !ok {
+		return "", false
+	}
+	s, _ := v.(string)
+	s = strings.TrimSpace(s)
+	if !HasUsableAbout(s) {
+		return "", false
+	}
+	return s, true
+}
+
+// StoreCachedAbout permanently remembers a successful About for company_id
+// (process memory). Callers should also persist to company_registry.
+func StoreCachedAbout(companyID, about string) {
+	id := strings.TrimSpace(companyID)
+	about = strings.TrimSpace(about)
+	if id == "" || !HasUsableAbout(about) {
+		return
+	}
+	permanentAboutCache.Store(id, about)
+}
+
+// SeedCachedAbouts bulk-loads About texts (e.g. from company_registry) into
+// the process cache. Empty / unusable values are skipped.
+func SeedCachedAbouts(m map[string]string) {
+	for id, about := range m {
+		StoreCachedAbout(id, about)
+	}
+}
+
+// EnrichAbout fills Input.Description from domain homepage, LinkedIn company
+// About, or a search-snippet fallback when empty/thin. Successful results are
+// stored in the permanent company_id cache.
 func EnrichAbout(ctx context.Context, in *Input) {
 	if in == nil {
 		return
 	}
 	// Already rich enough that a homepage fetch is unlikely to help.
 	if utf8.RuneCountInString(strings.TrimSpace(in.Description)) >= 400 {
+		if in.CompanyID != "" && HasUsableAbout(in.Description) {
+			StoreCachedAbout(in.CompanyID, in.Description)
+		}
 		return
 	}
+
+	// Permanent cache hit — never re-scrape.
+	if in.CompanyID != "" {
+		if cached, ok := CachedAbout(in.CompanyID); ok {
+			cur := strings.TrimSpace(in.Description)
+			if !HasUsableAbout(cur) || utf8.RuneCountInString(cached) > utf8.RuneCountInString(cur)+40 {
+				in.Description = cached
+			}
+			return
+		}
+	}
+
 	// Prefer domain field; fall back to source URL host.
 	dom := in.Domain
 	if dom == "" {
-		dom = NormalizeDomain(in.SourceURL)
+		dom = hostFromRaw(in.SourceURL)
+		if strings.Contains(dom, "linkedin.com") {
+			dom = ""
+		}
 	}
-	about := FetchAboutFromDomain(ctx, dom)
+	// Resolve shorteners before scrape.
+	resolved := ResolveScrapableDomain(ctx, firstNonEmpty(in.Domain, hostFromRaw(in.SourceURL)))
+	if resolved != "" {
+		dom = resolved
+	}
+
+	about := ""
+	if dom != "" {
+		about = fetchAboutFromResolvedDomain(ctx, dom)
+	}
+
+	// No website / empty scrape → LinkedIn company About section.
+	if !HasUsableAbout(about) {
+		li := strings.TrimSpace(in.SourceURL)
+		if strings.Contains(strings.ToLower(li), "linkedin.com/company/") {
+			if liAbout := FetchAboutFromLinkedInCompany(ctx, li); HasUsableAbout(liAbout) ||
+				utf8.RuneCountInString(liAbout) > utf8.RuneCountInString(about) {
+				about = liAbout
+			}
+		}
+	}
+
+	// JS-only / blocked / empty homepage → search snippet fallback.
+	if !HasUsableAbout(about) {
+		if snip := FetchAboutFromSearchSnippet(ctx, in.Name, firstNonEmpty(dom, in.Domain)); snip != "" {
+			if !HasUsableAbout(about) || utf8.RuneCountInString(snip) > utf8.RuneCountInString(about)+20 {
+				about = snip
+			}
+		}
+	}
+
 	if about == "" {
 		return
 	}
@@ -302,4 +691,20 @@ func EnrichAbout(ctx context.Context, in *Input) {
 	if !HasUsableAbout(cur) || utf8.RuneCountInString(about) > utf8.RuneCountInString(cur)+40 {
 		in.Description = about
 	}
+	if in.CompanyID != "" && HasUsableAbout(in.Description) {
+		StoreCachedAbout(in.CompanyID, in.Description)
+	}
+	// Prefer storing resolved domain for future registry upserts.
+	if resolved != "" && (in.Domain == "" || IsJunkDomain(hostFromRaw(in.Domain))) {
+		in.Domain = resolved
+	}
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
