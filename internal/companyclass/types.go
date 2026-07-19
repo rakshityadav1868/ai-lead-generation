@@ -210,6 +210,11 @@ type MatchResult struct {
 	Relation string `json:"relation,omitempty"`
 }
 
+// HideMinConfidence is the floor for strict ICP hides (market size, sales motion).
+// Below this, Match surfaces + flags "verify" instead of auto-hiding — wrong
+// classifications must not silently bury strong leads.
+const HideMinConfidence = 0.7
+
 // marketSizeRank orders market sizes for min comparisons.
 func marketSizeRank(s string) int {
 	switch s {

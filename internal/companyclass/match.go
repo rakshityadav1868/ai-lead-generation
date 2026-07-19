@@ -57,28 +57,47 @@ func Match(c Classification, icp ICPFilter) MatchResult {
 		}
 	}
 
+	// Strict ICP dimension hides require high confidence. Wrong/low-conf
+	// classifications must not silently bury accepted leads (Connor @ Kula).
+	// Low conf + small market → surface + flag "verify", never hide.
+	var pendingFlag bool
+	var pendingReason, pendingRule string
+
 	if icp.MinBuyerMarketSize != "" {
 		if marketSizeRank(c.BuyerMarketSize) > 0 &&
 			marketSizeRank(c.BuyerMarketSize) < marketSizeRank(icp.MinBuyerMarketSize) {
-			return MatchResult{
-				Surface: false,
-				Reason:  "small addressable market, likely named-account sales",
-				Rule:    "buyer_market_size",
+			if c.Confidence >= HideMinConfidence {
+				return MatchResult{
+					Surface: false,
+					Reason:  "small addressable market, likely named-account sales",
+					Rule:    "buyer_market_size",
+				}
 			}
+			// Uncertain classification: keep visible, ask human to verify.
+			pendingFlag = true
+			pendingReason = "verify market size — classification uncertain"
+			pendingRule = "buyer_market_size_verify"
 		}
 	}
 
 	if len(icp.ExcludeSalesMotion) > 0 && containsFold(icp.ExcludeSalesMotion, c.SalesMotion) {
-		return MatchResult{
-			Surface: false,
-			Reason:  "buys via " + c.SalesMotion,
-			Rule:    "sales_motion",
+		if c.Confidence >= HideMinConfidence {
+			return MatchResult{
+				Surface: false,
+				Reason:  "buys via " + c.SalesMotion,
+				Rule:    "sales_motion",
+			}
+		}
+		if !pendingFlag {
+			pendingFlag = true
+			pendingReason = "verify sales motion — classification uncertain"
+			pendingRule = "sales_motion_verify"
 		}
 	}
 
-	flag := false
-	reason := ""
-	rule := ""
+	flag := pendingFlag
+	reason := pendingReason
+	rule := pendingRule
 	relation := RelationOf(c, icp.UserProductCategory, icp.UserBuyerIndustries)
 
 	// Competitor / partner / adjacent: FLAG only — never hide.

@@ -24,6 +24,11 @@ func TestHasUsableAbout(t *testing.T) {
 	if !HasUsableAbout(long) {
 		t.Fatal("should accept real about")
 	}
+	// HubSpot CSS scrape (Kula → hubs.ly) must never count as About.
+	cssJunk := "Abuse Prevention @ HubSpot a.cta_button{-moz-box-sizing:content-box !important;box-sizing:content-box !important}.hs-breadcrumb-menu{list-style-type:none;margin:0}"
+	if HasUsableAbout(cssJunk) {
+		t.Fatal("CSS junk must not be usable about")
+	}
 }
 
 func TestLooksLikeDomainGuess(t *testing.T) {

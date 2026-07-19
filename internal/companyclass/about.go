@@ -29,6 +29,10 @@ func HasUsableAbout(desc string) bool {
 	if strings.HasPrefix(low, "http") && utf8.RuneCountInString(d) < 80 {
 		return false
 	}
+	// Reject CSS / HubSpot tracking page scrapes (Kula → hubs.ly failure mode).
+	if looksLikeCSSOrJunkAbout(d) {
+		return false
+	}
 	n := utf8.RuneCountInString(d)
 	if n < MinAboutRunes {
 		return false
@@ -38,6 +42,22 @@ func HasUsableAbout(desc string) bool {
 		return false
 	}
 	return true
+}
+
+// looksLikeCSSOrJunkAbout detects stylesheet / tracking-page text mistaken for About.
+func looksLikeCSSOrJunkAbout(s string) bool {
+	low := strings.ToLower(s)
+	cssHits := 0
+	for _, needle := range []string{
+		"{", "}", ".hs-", "box-sizing", "margin:", "padding:",
+		"@media", "font-family:", "text-decoration:", "a.cta_button",
+		"-moz-box-sizing", "hs-breadcrumb", "hs-screen-reader",
+	} {
+		if strings.Contains(low, needle) {
+			cssHits++
+		}
+	}
+	return cssHits >= 2
 }
 
 var (

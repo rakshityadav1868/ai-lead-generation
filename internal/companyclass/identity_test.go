@@ -27,6 +27,23 @@ func TestResolveID_DomainThenName(t *testing.T) {
 	}
 }
 
+// Kula failure: website was hubs.ly (HubSpot shortener) → wrong about scrape.
+func TestNormalizeDomain_RejectsJunkShorteners(t *testing.T) {
+	for _, raw := range []string{"hubs.ly", "https://hubs.ly/abc", "bit.ly/x", "lnkd.in/foo"} {
+		if got := NormalizeDomain(raw); got != "" {
+			t.Fatalf("NormalizeDomain(%q)=%q want empty", raw, got)
+		}
+	}
+	// Fall back to name when domain is junk.
+	id := ResolveID("", "hubs.ly", "Kula")
+	if id != "name:kula" {
+		t.Fatalf("junk domain should fall back to name id, got %q", id)
+	}
+	if !IsJunkDomain("hubs.ly") || IsJunkDomain("kula.ai") {
+		t.Fatal("IsJunkDomain map wrong")
+	}
+}
+
 func TestNormalizeName_CollapsesVariants(t *testing.T) {
 	a := NormalizeName("Acme IQ")
 	b := NormalizeName("AcmeIQ")

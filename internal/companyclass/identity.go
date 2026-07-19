@@ -51,7 +51,36 @@ func platformCompanyID(raw string) string {
 	return ""
 }
 
+// junkDomains are link shorteners / trackers that are never a company homepage.
+// Scraping them yields CSS / wrong-product about text (Kula → hubs.ly → HubSpot).
+var junkDomains = map[string]bool{
+	"hubs.ly": true, "hs-sites.com": true, "hubspot.com": true,
+	"bit.ly": true, "t.co": true, "goo.gl": true, "ow.ly": true,
+	"tinyurl.com": true, "buff.ly": true, "lnkd.in": true,
+	"rebrand.ly": true, "cutt.ly": true, "rb.gy": true,
+	"linktr.ee": true, "bio.link": true,
+}
+
+// IsJunkDomain reports domains that must never be used for company id / about fetch.
+func IsJunkDomain(host string) bool {
+	host = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(host)), "www.")
+	if host == "" {
+		return true
+	}
+	if junkDomains[host] {
+		return true
+	}
+	// Subdomains of known shorteners / HubSpot portals.
+	for _, suf := range []string{".hubs.ly", ".hs-sites.com", ".hubspot.com", ".bit.ly"} {
+		if strings.HasSuffix(host, suf) {
+			return true
+		}
+	}
+	return false
+}
+
 // NormalizeDomain strips protocol, www, path, port.
+// Returns empty for link shorteners and LinkedIn so we fall back to name id.
 func NormalizeDomain(raw string) string {
 	raw = strings.TrimSpace(strings.ToLower(raw))
 	if raw == "" {
@@ -65,7 +94,7 @@ func NormalizeDomain(raw string) string {
 		return ""
 	}
 	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
-	if host == "" || strings.Contains(host, "linkedin.com") {
+	if host == "" || strings.Contains(host, "linkedin.com") || IsJunkDomain(host) {
 		return ""
 	}
 	return host

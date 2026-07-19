@@ -162,6 +162,43 @@ func TestMatch_LowConfidence_FlagsByDefault(t *testing.T) {
 	}
 }
 
+// Wrong about → wrong market size must NOT hide accepted leads (Connor @ Kula).
+func TestMatch_SmallMarket_LowConf_SurfacesWithVerifyFlag(t *testing.T) {
+	// conf 0.5, under_1k market — old path auto-hid; must surface + flag.
+	c := Classification{
+		CompanyID:       "dom:hubs.ly",
+		SellsToType:     SellsToB2B,
+		SellsToIndustry: []string{"software_tech"},
+		BuyerMarketSize: MarketUnder1k,
+		SalesMotion:     MotionSelfServe,
+		Confidence:      0.5,
+		Reason:          "Abuse prevention for HubSpot users.",
+		ProductCategory: CatSecurityCompliance,
+	}
+	r := Match(c, DefaultScoutFilter())
+	if !r.Surface {
+		t.Fatalf("low-conf small market must not hide: %+v", r)
+	}
+	if !r.Flag || r.Rule != "buyer_market_size_verify" {
+		t.Fatalf("want verify flag, got %+v", r)
+	}
+}
+
+func TestMatch_SmallMarket_HighConf_Hides(t *testing.T) {
+	c := Classification{
+		CompanyID:       "plat:named",
+		SellsToType:     SellsToB2B,
+		SellsToIndustry: []string{"software_tech", "enterprise"},
+		BuyerMarketSize: MarketUnder1k,
+		Confidence:      0.85,
+		Reason:          "sells only to top-20 banks",
+	}
+	r := Match(c, DefaultScoutFilter())
+	if r.Surface || r.Rule != "buyer_market_size" {
+		t.Fatalf("high-conf tiny market should hide: %+v", r)
+	}
+}
+
 func TestSummarizeMatches(t *testing.T) {
 	classes := []Classification{
 		{CompanyID: "1", SellsToType: SellsToB2G, SellsToIndustry: []string{"government"}, BuyerMarketSize: MarketUnder1k, Confidence: 0.9},
