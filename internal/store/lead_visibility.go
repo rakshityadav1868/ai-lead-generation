@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -30,27 +31,64 @@ type LeadVisibility struct {
 // GetCampaignClassificationICP returns the stored buyer-side filter + enabled flag.
 // Empty filter + enabled=true still uses DefaultScoutFilter for auto-hide.
 // Also loads campaigns.product_category for user-relative competitor/partner.
+//
+// Resilience: never hard-fail the visibility/competitor path on a missing optional
+// column or a transient id-binding miss. Discovery already proved the campaign
+// exists via GetCampaignConfig; a no-rows here used to skip competitor tagging
+// entirely ("competitors_rejected=0 is unreliable").
 func (s *Store) GetCampaignClassificationICP(ctx context.Context, campaignID string) (companyclass.ICPFilter, bool, error) {
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" {
+		return companyclass.DefaultScoutFilter(), true, nil
+	}
+
+	icp, enabled, ok := s.tryLoadClassificationICP(ctx, campaignID)
+	if ok {
+		return icp, enabled, nil
+	}
+
+	// Missing classification_* columns (migrations not applied on this DB)?
+	// Best-effort ensure + one retry.
+	if err := s.EnsureCampaignClassificationColumns(ctx); err == nil {
+		if icp, enabled, ok = s.tryLoadClassificationICP(ctx, campaignID); ok {
+			return icp, enabled, nil
+		}
+	}
+
+	// Fallback: build filter from core campaign row (same id binding as GetCampaignConfig).
+	// Soft-succeed so ApplyClassificationVisibility still tags competitors.
+	return s.classificationICPFromCampaignFallback(ctx, campaignID)
+}
+
+// tryLoadClassificationICP attempts the primary lookup. ok=false means retry/fallback.
+func (s *Store) tryLoadClassificationICP(ctx context.Context, campaignID string) (companyclass.ICPFilter, bool, bool) {
 	var raw []byte
 	var enabled bool
 	var productCat string
 	var industries []string
+	// Match GetCampaignConfig binding style (id = $1, not $1::uuid) — same campaigns
+	// row must resolve for discovery and for visibility.
 	err := s.pool.QueryRow(ctx, `
 		select coalesce(classification_icp, '{}'::jsonb),
 		       coalesce(classification_filter_enabled, true),
 		       coalesce(product_category, ''),
 		       coalesce(industries, '{}')
-		from campaigns where id = $1::uuid`, campaignID).Scan(&raw, &enabled, &productCat, &industries)
+		from campaigns where id = $1`, campaignID).Scan(&raw, &enabled, &productCat, &industries)
 	if err != nil {
-		return companyclass.ICPFilter{}, true, fmt.Errorf("store: get classification icp: %w", err)
+		return companyclass.ICPFilter{}, true, false
 	}
+	return finalizeClassificationICP(raw, enabled, productCat, industries), enabled, true
+}
+
+func finalizeClassificationICP(raw []byte, enabled bool, productCat string, industries []string) companyclass.ICPFilter {
 	icp, err := companyclass.ICPFilterFromJSON(raw)
-	if err != nil {
-		return companyclass.ICPFilter{}, enabled, nil
-	}
-	// Empty stored filter → use DefaultScoutFilter when filtering is on.
-	if companyclass.ICPFilterIsEmpty(icp) {
-		icp = companyclass.DefaultScoutFilter()
+	if err != nil || companyclass.ICPFilterIsEmpty(icp) {
+		// Empty / corrupt stored filter → DefaultScoutFilter when filtering is on.
+		if enabled {
+			icp = companyclass.DefaultScoutFilter()
+		} else {
+			icp = companyclass.ICPFilter{}
+		}
 	}
 	icp.UserProductCategory = companyclass.NormalizeProductCategory(productCat)
 	if icp.UserProductCategory == companyclass.CatOther {
@@ -60,10 +98,102 @@ func (s *Store) GetCampaignClassificationICP(ctx context.Context, campaignID str
 		}
 	}
 	if len(icp.UserBuyerIndustries) == 0 && len(industries) > 0 {
-		// Map campaign industry labels onto sells_to enum where possible.
 		icp.UserBuyerIndustries = mapCampaignIndustries(industries)
 	}
+	return icp
+}
+
+// classificationICPFromCampaignFallback builds a usable ICP filter when the
+// primary classification_icp query fails (no rows / missing columns). Uses the
+// same campaign load path as discovery so competitor tagging still applies.
+func (s *Store) classificationICPFromCampaignFallback(ctx context.Context, campaignID string) (companyclass.ICPFilter, bool, error) {
+	// Prove campaign exists via the proven GetCampaignConfig path.
+	cfg, _, err := s.GetCampaignConfig(ctx, campaignID)
+	if err != nil {
+		// Campaign truly missing — soft-default so visibility does not abort the job.
+		// Callers log when Apply returns with defaults after a failed primary load.
+		return companyclass.DefaultScoutFilter(), true, nil
+	}
+
+	enabled := true
+	productCat := ""
+	// product_category may exist even when classification_icp does not.
+	_ = s.pool.QueryRow(ctx, `
+		select coalesce(product_category, '') from campaigns where id = $1`,
+		campaignID).Scan(&productCat)
+	// If column missing or empty, try icp jsonb / qualification_preferences.
+	if strings.TrimSpace(productCat) == "" {
+		productCat = s.productCategoryFromCampaignJSON(ctx, campaignID)
+	}
+
+	icp := companyclass.DefaultScoutFilter()
+	icp.UserProductCategory = companyclass.NormalizeProductCategory(productCat)
+	if icp.UserProductCategory == companyclass.CatOther && strings.TrimSpace(productCat) == "" {
+		icp.UserProductCategory = ""
+	}
+	if cfg != nil {
+		icp.UserBuyerIndustries = mapCampaignIndustries(cfg.IdealCustomer.Industries)
+	}
 	return icp, enabled, nil
+}
+
+// productCategoryFromCampaignJSON reads product_category from icp or
+// qualification_preferences when the dedicated column is empty.
+func (s *Store) productCategoryFromCampaignJSON(ctx context.Context, campaignID string) string {
+	var icpRaw, prefsRaw []byte
+	err := s.pool.QueryRow(ctx, `
+		select coalesce(icp, '{}'::jsonb),
+		       coalesce(qualification_preferences, '{}'::jsonb)
+		from campaigns where id = $1`, campaignID).Scan(&icpRaw, &prefsRaw)
+	if err != nil {
+		return ""
+	}
+	for _, raw := range [][]byte{icpRaw, prefsRaw} {
+		if cat := extractProductCategoryJSON(raw); cat != "" {
+			return cat
+		}
+	}
+	return ""
+}
+
+func extractProductCategoryJSON(raw []byte) string {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "{}" || string(raw) == "null" {
+		return ""
+	}
+	// Double-encoded jsonb string (historical bug).
+	if raw[0] == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil {
+			raw = []byte(s)
+		}
+	}
+	var draft struct {
+		ProductCategory string `json:"product_category"`
+	}
+	if err := json.Unmarshal(raw, &draft); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(draft.ProductCategory)
+}
+
+// EnsureCampaignClassificationColumns applies the classification filter columns
+// when migrations were not run on this database (common on shared Supabase).
+func (s *Store) EnsureCampaignClassificationColumns(ctx context.Context) error {
+	if s == nil || s.pool == nil {
+		return fmt.Errorf("store: nil pool")
+	}
+	_, err := s.pool.Exec(ctx, `
+		alter table campaigns
+		  add column if not exists classification_icp jsonb not null default '{}'::jsonb;
+		alter table campaigns
+		  add column if not exists classification_filter_enabled boolean not null default true;
+		alter table campaigns
+		  add column if not exists product_category text not null default ''`)
+	if err != nil {
+		return fmt.Errorf("store: ensure classification columns: %w", err)
+	}
+	return nil
 }
 
 func mapCampaignIndustries(labels []string) []string {
@@ -190,11 +320,20 @@ func (s *Store) SetCampaignClassificationICP(ctx context.Context, campaignID str
 
 // ApplyClassificationVisibility re-evaluates Match for all campaign people with
 // a class_company_id and writes auto_hidden / clears stale auto_hidden.
+// Also stamps competitor/partner flag reasons (never deletes; never hides competitors
+// — flag only) so UI badges still apply when clay gate CompetitorURLs are empty.
 // Respects user unhidden/hidden overrides. Phase 3 filter path.
 func (s *Store) ApplyClassificationVisibility(ctx context.Context, campaignID string) (hidden int, surfaced int, err error) {
+	campaignID = strings.TrimSpace(campaignID)
+	if campaignID == "" {
+		return 0, 0, nil
+	}
 	icp, enabled, err := s.GetCampaignClassificationICP(ctx, campaignID)
 	if err != nil {
-		return 0, 0, err
+		// Soft degrade: still run with defaults so competitor relation flags apply.
+		icp = companyclass.DefaultScoutFilter()
+		enabled = true
+		err = nil
 	}
 	// Best-effort: fill class_company_id on stubs that only have name/domain.
 	_, _ = s.pool.Exec(ctx, `
@@ -290,9 +429,18 @@ func (s *Store) ApplyClassificationVisibility(ctx context.Context, campaignID st
 			hidden++
 			continue
 		}
-		// Matches: clear auto_hidden if present.
-		if r.visState == VisAutoHidden {
-			_ = s.upsertLeadVisibility(ctx, campaignID, r.personID, VisVisible, m.Reason, m.Rule, "system")
+		// Surface: clear auto_hidden; keep flag rules (competitor/partner) on the row
+		// so UI badges work even when clay CompetitorURLs list is empty.
+		reason, rule := m.Reason, m.Rule
+		if m.Relation == companyclass.RelationCompetitor {
+			reason = companyclass.RelationLabel(m.Relation)
+			rule = "competitor"
+		} else if m.Relation == companyclass.RelationPartner {
+			reason = companyclass.RelationLabel(m.Relation)
+			rule = "partner"
+		}
+		if r.visState == VisAutoHidden || rule == "competitor" || rule == "partner" || r.visState == "" {
+			_ = s.upsertLeadVisibility(ctx, campaignID, r.personID, VisVisible, reason, rule, "system")
 		}
 		surfaced++
 	}
