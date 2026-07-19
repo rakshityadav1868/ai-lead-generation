@@ -1,5 +1,6 @@
 // Read-only helper for the current authenticated user, normalized for the UI.
 
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 
@@ -11,7 +12,8 @@ export type SessionUser = {
   initials: string;
 };
 
-export async function getSessionUser(): Promise<SessionUser | null> {
+// Request-scoped: layout + every processGtmData / page used to re-hit Supabase Auth.
+export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (!isSupabaseConfigured()) return null;
 
   const supabase = await createClient();
@@ -34,4 +36,4 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     .toUpperCase();
 
   return { id: user.id, name, email, avatarUrl, initials: initials || "?" };
-}
+});

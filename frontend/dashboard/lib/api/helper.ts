@@ -5,6 +5,7 @@
 // No JSON files: the database is the single source of truth. UI components
 // never touch this directly; they call lib/api/* server actions.
 
+import { cache } from "react";
 import {
   Agent,
   Company,
@@ -1116,7 +1117,9 @@ Alex`;
 
 // ── Public API used by lib/api/* server actions ─────────────────────────────
 
-export async function processGtmData(): Promise<GtmData> {
+// Request-scoped: contacts page used to call getContacts + getAgents = 2× full load.
+// Layout also pulled getConversations → full processGtmData again.
+export const processGtmData = cache(async (): Promise<GtmData> => {
   try {
     const ctx = await getOnboardingContext();
     if (!ctx || !ctx.campaignId) return EMPTY;
@@ -1137,6 +1140,7 @@ export async function processGtmData(): Promise<GtmData> {
       conversationRows,
       profile,
       plan,
+      campaignMeta,
     ] = await Promise.all([
       AgentRepository.getAll(campaignId),
       CompanyRepository.getAll(campaignId),
@@ -1147,23 +1151,23 @@ export async function processGtmData(): Promise<GtmData> {
       InboxRepository.getAll(campaignId),
       businessProfileId ? BusinessRepository.getById(businessProfileId) : null,
       PlannerRepository.getLatest(campaignId),
+      (async () => {
+        try {
+          const { getSql } = await import("../db/client");
+          const sql = getSql();
+          const [crow] = await sql<{ product_category: string; industries: string[] }[]>`
+            select coalesce(product_category, '') as product_category,
+                   coalesce(industries, '{}') as industries
+            from campaigns where id = ${campaignId}`;
+          return crow ?? { product_category: "", industries: [] as string[] };
+        } catch {
+          return { product_category: "", industries: [] as string[] };
+        }
+      })(),
     ]);
 
-    // User product category for competitor/partner matrix (campaign-scoped).
-    let userProductCategory = "";
-    let campaignIndustries: string[] = [];
-    try {
-      const { getSql } = await import("../db/client");
-      const sql = getSql();
-      const [crow] = await sql<{ product_category: string; industries: string[] }[]>`
-        select coalesce(product_category, '') as product_category,
-               coalesce(industries, '{}') as industries
-        from campaigns where id = ${campaignId}`;
-      userProductCategory = crow?.product_category ?? "";
-      campaignIndustries = crow?.industries ?? [];
-    } catch {
-      /* column may not exist pre-migrate */
-    }
+    const userProductCategory = campaignMeta.product_category ?? "";
+    const campaignIndustries = campaignMeta.industries ?? [];
 
     const planContext = {
       qualificationRules:
@@ -1208,7 +1212,7 @@ export async function processGtmData(): Promise<GtmData> {
     );
     return EMPTY;
   }
-}
+});
 
 // Backwards-compatible accessor: the workspace's primary agent.
 export async function getTracerootAgent(): Promise<Agent> {

@@ -131,14 +131,17 @@ export function getSql(): Sql {
     );
   }
 
-  // Serverless: 1 conn per isolate. Warm reuse via globalThis.
-  // Local: a few idle conns are fine for parallel RSC queries.
-  const max = Number(process.env.PG_POOL_MAX || (isServerless ? 1 : 3));
+  // Serverless: small pool so Promise.all of ~10 reads can run in parallel
+  // (max:1 serialized every query → multi-second pages). Still capped low
+  // vs Supabase session pool (~15 total across ALL lambdas).
+  // Prefer transaction pooler :6543 on Vercel (see preferTransactionPooler).
+  const defaultMax = isServerless ? 3 : 5;
+  const max = Number(process.env.PG_POOL_MAX || defaultMax);
   const instance = postgres(url, {
-    max: Math.max(1, Math.min(max, isServerless ? 2 : 5)),
+    max: Math.max(1, Math.min(max, isServerless ? 4 : 8)),
     // Release slots quickly so session poolers do not hold dead lambdas.
-    idle_timeout: isServerless ? 5 : 20,
-    max_lifetime: isServerless ? 60 * 5 : 60 * 30,
+    idle_timeout: isServerless ? 10 : 20,
+    max_lifetime: isServerless ? 60 * 10 : 60 * 30,
     connect_timeout: 10,
     prepare: false, // required for Supabase transaction-mode / pgbouncer
     connection: {
