@@ -385,16 +385,13 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 	}
 
 	base := companyFiltersFromExport(exp)
-	// Clay Public API enum is only "people" | "companies" (plural). Never "company".
+	// Clay Public API filters-mode enum is only "people" | "companies" (plural).
+	// Never send "company" — API returns 400 invalid enum.
 	var lastErr error
 	for _, src := range []string{"companies"} {
 		searchID, err := c.createSearch(ctx, src, base)
 		if err != nil {
 			lastErr = err
-			// Plan / quota errors: stop immediately — retrying burns nothing useful.
-			if isPlanLimitErr(err) {
-				return nil, err
-			}
 			if strings.Contains(err.Error(), "400") || strings.Contains(strings.ToLower(err.Error()), "filter") {
 				soft := copyFilters(base)
 				delete(soft, "company_industries_include")
@@ -402,9 +399,6 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 				searchID, err = c.createSearch(ctx, src, soft)
 				if err != nil {
 					lastErr = err
-					if isPlanLimitErr(err) {
-						return nil, err
-					}
 					continue
 				}
 			} else {

@@ -97,11 +97,6 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 					if findNote != "" {
 						clayNote = findNote
 					}
-					// Hard-fail launch when Clay quota/plan blocks discovery (0 leads).
-					// Previously job marked "done" with empty Contacts — silent failure.
-					if len(leads) == 0 && clay.IsPlanLimitNote(findNote) {
-						return nil, fmt.Errorf("Clay plan limit: %s", findNote)
-					}
 					// Skip people already in Contacts (append-only discovery).
 					known, _ := s.store.ListWarmLeadLinkedInURLs(ctx, req.CampaignID)
 					if len(known) > 0 && len(leads) > 0 {
