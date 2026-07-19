@@ -141,6 +141,7 @@ func (s *server) runMixedDiscoveryBatch(ctx context.Context, jobID, userID, camp
 	s.stage(jobID, "ingest", "Writing new contacts (existing leads kept)…", 50)
 	actuals := map[string]int{}
 	total := 0
+	var ingested []clay.PersonLead
 
 	order := []string{
 		signalstore.KindJobChange,
@@ -164,9 +165,16 @@ func (s *server) runMixedDiscoveryBatch(ctx context.Context, jobID, userID, camp
 			if isNew {
 				actuals[kind]++
 				total++
+				ingested = append(ingested, lead)
 			}
 		}
 		s.stageLabel(jobID, fmt.Sprintf("%s: %d new leads", kind, actuals[kind]), 60)
+	}
+
+	// Classify + visibility (competitor/partner flags). Must not skip on mixed runs —
+	// previously only launch called this; a failed ICP lookup then left competitors untagged.
+	if len(ingested) > 0 {
+		s.shadowClassifyCompaniesForCampaign(ctx, campaignID, ingested)
 	}
 
 	status := outbound.BatchStatus(total)

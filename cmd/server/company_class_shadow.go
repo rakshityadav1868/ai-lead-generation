@@ -64,13 +64,25 @@ func (s *server) shadowClassifyCompaniesForCampaign(ctx context.Context, campaig
 	}
 
 	// Phase 3: apply Match → lead_visibility (hidden with reason, never deleted).
+	// Competitor/partner flags also written here (flag only — never hide competitors).
 	if campaignID != "" {
 		hidden, surfaced, verr := s.store.ApplyClassificationVisibility(ctx, campaignID)
 		if verr != nil {
 			if s.logger != nil {
-				s.logger.Warn("companyclass visibility apply failed", "err", verr)
+				s.logger.Warn("companyclass visibility apply failed",
+					"campaign_id", campaignID, "err", verr)
 			}
-			return
+			// Do not return early forever — one retry after ensuring columns.
+			if rerr := s.store.EnsureCampaignClassificationColumns(ctx); rerr == nil {
+				hidden, surfaced, verr = s.store.ApplyClassificationVisibility(ctx, campaignID)
+			}
+			if verr != nil {
+				if s.logger != nil {
+					s.logger.Warn("companyclass visibility apply failed after retry",
+						"campaign_id", campaignID, "err", verr)
+				}
+				return
+			}
 		}
 		// Phase 4: relax ICP dimensions that users repeatedly unhide.
 		if learned, lerr := s.store.LearnFromOverrides(ctx, campaignID, 3); lerr != nil {
@@ -82,6 +94,7 @@ func (s *server) shadowClassifyCompaniesForCampaign(ctx context.Context, campaig
 		}
 		if s.logger != nil {
 			s.logger.Info("companyclass visibility applied",
+				"campaign_id", campaignID,
 				"hidden", hidden, "surfaced", surfaced)
 		}
 	}
