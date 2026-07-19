@@ -248,7 +248,12 @@ func (c *PublicClient) searchPeopleForKind(
 	}
 	batches := titleKeywordBatches(base)
 	if len(batches) == 0 {
-		batches = [][]string{{"sales"}, {"VP Sales"}, {"Director of Sales"}}
+		// Use this campaign's ICP titles — never a hard-coded sales pool.
+		if exp != nil && len(exp.Titles) > 0 {
+			batches = [][]string{expandTitleKeywords(exp.Titles)}
+		} else {
+			return nil, fmt.Errorf("clay: no job title keywords — set ICP decision_maker_roles")
+		}
 	}
 	// Rotate start batch so icp_match doesn't clone job_change lists.
 	start := 0
@@ -441,11 +446,12 @@ func peopleFiltersFromExport(exp *ExportRequest) map[string]any {
 		return f
 	}
 	titles := exp.Titles
-	if len(titles) == 0 {
-		titles = []string{"CTO", "VP Engineering", "Founder"}
+	// Never invent Founder/CTO when ICP is empty — that produced a shared celebrity pool.
+	kw := expandTitleKeywords(titles)
+	if len(kw) == 0 {
+		return f
 	}
-	// Clay: free-text title keywords - expand sales/tech phrases so ICP matches.
-	f["job_title_keywords"] = expandTitleKeywords(titles)
+	f["job_title_keywords"] = kw
 	// Exclude common false positives when hunting sales buyers.
 	if isSalesHeavyICP(titles) {
 		f["job_title_exclude_keywords"] = []string{
@@ -1007,10 +1013,12 @@ func linkedInPublicID(raw string) string {
 }
 
 // expandTitleKeywords turns ICP titles into Clay job_title_keywords.
+// Prefer functional titles (finance, billing, privacy…) over bare CEO/Founder
+// so Clay search does not become a global "recent job change" celebrity pool.
 func expandTitleKeywords(titles []string) []string {
 	seen := map[string]bool{}
-	var out []string
-	add := func(s string) {
+	var functional, generic []string
+	add := func(dst *[]string, s string) {
 		s = strings.TrimSpace(s)
 		if s == "" {
 			return
@@ -1020,36 +1028,123 @@ func expandTitleKeywords(titles []string) []string {
 			return
 		}
 		seen[k] = true
-		out = append(out, s)
+		*dst = append(*dst, s)
 	}
 	for _, t := range titles {
-		add(t)
-		low := strings.ToLower(t)
-		// Sales family expansions
-		if strings.Contains(low, "sales") || strings.Contains(low, "revenue") ||
-			strings.Contains(low, "sdr") || strings.Contains(low, "account executive") ||
-			strings.Contains(low, "cro") || strings.Contains(low, "growth") {
-			add("sales")
-			add("Head of Sales")
-			add("VP Sales")
-			add("Director of Sales")
-			add("Account Executive")
-			add("Revenue")
+		low := strings.ToLower(strings.TrimSpace(t))
+		if low == "" {
+			continue
 		}
-		if strings.Contains(low, "founder") {
-			add("Founder")
-			add("Co-Founder")
+		if isGenericExecutiveTitle(low) {
+			add(&generic, t)
+			continue
+		}
+		add(&functional, t)
+		// Tight family expansions (do NOT fan "revenue" into full sales stack —
+		// that made Metaview RevOps match a billing ICP).
+		switch {
+		case strings.Contains(low, "billing") || strings.Contains(low, "monetization") ||
+			strings.Contains(low, "quote-to-cash"):
+			add(&functional, "Head of Billing")
+			add(&functional, "VP Billing")
+			add(&functional, "Billing")
+			add(&functional, "Monetization")
+		case strings.Contains(low, "finance") || strings.Contains(low, "cfo") ||
+			strings.Contains(low, "controller") || strings.Contains(low, "accounting"):
+			add(&functional, "CFO")
+			add(&functional, "VP Finance")
+			add(&functional, "Head of Finance")
+			add(&functional, "Finance")
+		case strings.Contains(low, "privacy") || strings.Contains(low, "compliance") ||
+			strings.Contains(low, "dpo") || strings.Contains(low, "data protection"):
+			add(&functional, "DPO")
+			add(&functional, "Chief Privacy Officer")
+			add(&functional, "Head of Compliance")
+			add(&functional, "Privacy")
+		case strings.Contains(low, "sales") || strings.Contains(low, "sdr") ||
+			strings.Contains(low, "account executive") || low == "cro" ||
+			strings.Contains(low, "chief revenue"):
+			add(&functional, "sales")
+			add(&functional, "Head of Sales")
+			add(&functional, "VP Sales")
+			add(&functional, "Director of Sales")
+		case strings.Contains(low, "revenue") && !strings.Contains(low, "chief revenue"):
+			// "Head of Revenue" / monetization-adjacent — keep revenue, not AE/SDR.
+			add(&functional, "Head of Revenue")
+			add(&functional, "Revenue")
+			add(&functional, "Monetization")
 		}
 	}
+	// Functional first so Clay batches hit the real buyer roles before CEO.
+	out := append(functional, generic...)
 	if len(out) == 0 {
-		// No silent CTO default - empty means caller must set ICP titles.
-		return []string{"sales"}
+		return nil
 	}
-	// Cap keywords: enough for multi-batch free searches toward ~40–50 leads.
 	if len(out) > 12 {
 		out = out[:12]
 	}
 	return out
+}
+
+func isGenericExecutiveTitle(low string) bool {
+	low = strings.TrimSpace(low)
+	if low == "" {
+		return false
+	}
+	// Exact-ish generic exec labels (not "CEO of Sales" etc.).
+	generics := []string{
+		"ceo", "founder", "co-founder", "cofounder", "owner", "president",
+		"founder & ceo", "founder and ceo", "co-founder & ceo", "co-founder and ceo",
+		"chief executive officer", "managing director",
+	}
+	for _, g := range generics {
+		if low == g {
+			return true
+		}
+	}
+	// Bare "Founder & CEO" style without a function word.
+	if (strings.Contains(low, "founder") || strings.Contains(low, "ceo") || strings.Contains(low, "chief executive")) &&
+		!strings.Contains(low, "sales") && !strings.Contains(low, "finance") &&
+		!strings.Contains(low, "marketing") && !strings.Contains(low, "product") &&
+		!strings.Contains(low, "technology") && !strings.Contains(low, "revenue") &&
+		!strings.Contains(low, "billing") && !strings.Contains(low, "privacy") &&
+		!strings.Contains(low, "compliance") && !strings.Contains(low, "engineering") {
+		// Multi-word pure exec
+		if strings.Count(low, " ") <= 3 {
+			return true
+		}
+	}
+	return false
+}
+
+// functionalICPTitles are non-generic buyer roles (CFO, Head of Billing, DPO…).
+func functionalICPTitles(titles []string) []string {
+	var out []string
+	for _, t := range titles {
+		low := strings.ToLower(strings.TrimSpace(t))
+		if low == "" || isGenericExecutiveTitle(low) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// isSpecializedBuyerICP is true when functional titles target a domain other
+// than generic sales/eng (finance, billing, privacy, compliance, legal…).
+func isSpecializedBuyerICP(functional []string) bool {
+	for _, t := range functional {
+		low := strings.ToLower(t)
+		if strings.Contains(low, "finance") || strings.Contains(low, "cfo") ||
+			strings.Contains(low, "billing") || strings.Contains(low, "monetization") ||
+			strings.Contains(low, "privacy") || strings.Contains(low, "compliance") ||
+			strings.Contains(low, "dpo") || strings.Contains(low, "data protection") ||
+			strings.Contains(low, "legal") || strings.Contains(low, "controller") ||
+			strings.Contains(low, "accounting") || strings.Contains(low, "procurement") {
+			return true
+		}
+	}
+	return false
 }
 
 func isSalesHeavyICP(titles []string) bool {
@@ -1080,6 +1175,8 @@ func PhotoURLFromLinkedInForTest(u string, raw map[string]any) string {
 }
 
 // titleMatchesICP requires the person title to relate to at least one ICP title.
+// Specialized buyer ICPs (finance/billing/privacy…) reject bare Founder/CEO so
+// discovery does not reuse a celebrity job-change pool across campaigns.
 func titleMatchesICP(personTitle string, icpTitles []string) bool {
 	pt := strings.ToLower(strings.TrimSpace(personTitle))
 	if pt == "" {
@@ -1088,6 +1185,27 @@ func titleMatchesICP(personTitle string, icpTitles []string) bool {
 	// False CTO: Chief Talent Officer
 	if strings.Contains(pt, "talent") && !icpHasKeyword(icpTitles, "talent") {
 		return false
+	}
+
+	functional := functionalICPTitles(icpTitles)
+	// Pure Founder/CEO only fails when ICP has specialized functional roles.
+	// Sales ICPs that list "Founder" as a buyer still allow Founder matches.
+	if isGenericExecutiveTitle(pt) && isSpecializedBuyerICP(functional) {
+		return false
+	}
+
+	matchSet := icpTitles
+	if isSpecializedBuyerICP(functional) {
+		// Match against functional titles first; still allow explicit generic
+		// only when person is not bare-exec (already rejected above).
+		matchSet = functional
+	}
+
+	// Monetization ↔ revenue/billing synonym (Alguna-style ICPs).
+	if strings.Contains(pt, "monetization") &&
+		(icpHasKeyword(icpTitles, "revenue") || icpHasKeyword(icpTitles, "billing") ||
+			icpHasKeyword(icpTitles, "monetization") || icpHasKeyword(icpTitles, "finance")) {
+		return true
 	}
 
 	salesICP := isSalesHeavyICP(icpTitles)
@@ -1113,7 +1231,7 @@ func titleMatchesICP(personTitle string, icpTitles []string) bool {
 		}
 		if !ok {
 			// still allow exact ICP title phrase match
-			for _, t := range icpTitles {
+			for _, t := range matchSet {
 				tl := strings.ToLower(strings.TrimSpace(t))
 				if tl != "" && (strings.Contains(pt, tl) || strings.Contains(tl, pt)) {
 					return true
@@ -1123,7 +1241,7 @@ func titleMatchesICP(personTitle string, icpTitles []string) bool {
 		}
 	}
 
-	for _, t := range icpTitles {
+	for _, t := range matchSet {
 		tl := strings.ToLower(strings.TrimSpace(t))
 		if tl == "" {
 			continue
@@ -1135,12 +1253,11 @@ func titleMatchesICP(personTitle string, icpTitles []string) bool {
 		if titleAbbrevMatch(pt, tl) {
 			return true
 		}
-		// Token overlap: significant words
+		// Token overlap: significant words — but not single generic "head"/"vp" alone.
 		if titleTokenOverlap(pt, tl) {
 			return true
 		}
 	}
-	// Sales ICP already handled; if non-sales and no match, reject.
 	return false
 }
 
@@ -1208,11 +1325,25 @@ func titleTokenOverlap(person, icp string) bool {
 			hits++
 		}
 	}
-	// Need at least one strong token, or 2+ for multi-word ICP
-	if len(iset) == 1 {
-		return hits >= 1
+	// Need at least one strong function token — never pass on lone "head"/"vp"/"ceo".
+	weakAlone := map[string]bool{
+		"head": true, "vp": true, "svp": true, "evp": true, "chief": true,
+		"director": true, "manager": true, "lead": true, "senior": true,
+		"global": true, "group": true, "officer": true,
 	}
-	return hits >= 2 || (hits >= 1 && (iset["sales"] || iset["cto"] || iset["founder"] || iset["vp"]))
+	if len(iset) == 1 {
+		for t := range iset {
+			if weakAlone[t] {
+				return false
+			}
+			return hits >= 1
+		}
+	}
+	// Require 2+ content hits, or one strong family token (sales/finance/billing…).
+	strong := hits >= 1 && (iset["sales"] || iset["finance"] || iset["billing"] ||
+		iset["monetization"] || iset["privacy"] || iset["compliance"] ||
+		iset["revenue"] || iset["cfo"] || iset["cro"] || iset["dpo"])
+	return hits >= 2 || strong
 }
 
 func domainFromMap(raw map[string]any) string {

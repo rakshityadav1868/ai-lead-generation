@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/companyclass"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/outbound"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
@@ -260,8 +262,10 @@ func (s *server) fetchClayLeads(ctx context.Context, exp *clay.ExportRequest) ([
 	if len(found) == 0 {
 		return nil, "No people found for this ICP - widen titles/regions or check search credits. " + clay.ConfigHint()
 	}
-	// FindLeads already runs company enrich when configured; ensure gate sees size/HQ.
-	// Defense-in-depth: company-fit gate after firmographics.
+	// Homepage About when Clay left description empty — required for need_trigger /
+	// end_market / competitor filters (and company classification).
+	enrichClayLeadsAbout(ctx, found)
+	// Defense-in-depth: company-fit + title gate after firmographics/about.
 	before := len(found)
 	found, skipped := clay.FilterQualifiedAgainstExport(exp, found)
 	note := fmt.Sprintf("%d people found", len(found))
@@ -273,6 +277,62 @@ func (s *server) fetchClayLeads(ctx context.Context, exp *clay.ExportRequest) ([
 		return nil, note + " - all failed company/person fit. " + clay.ConfigHint()
 	}
 	return clay.CapLeads(found, exp.MaxLeads), note
+}
+
+// enrichClayLeadsAbout fills empty CompanyDescription from company domains
+// (homepage meta/body). Lives in server package to avoid clay↔companyclass cycle.
+func enrichClayLeadsAbout(ctx context.Context, leads []clay.PersonLead) {
+	if len(leads) == 0 {
+		return
+	}
+	type key struct{ dom, name string }
+	cache := map[key]string{}
+	var mu sync.Mutex
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i := range leads {
+		if companyclass.HasUsableAbout(leads[i].CompanyDescription) {
+			continue
+		}
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case <-ctx.Done():
+				return
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			}
+			dom := companyclass.NormalizeDomain(leads[i].CompanyDomain)
+			name := strings.TrimSpace(leads[i].CompanyName)
+			k := key{dom, strings.ToLower(name)}
+			mu.Lock()
+			if about, ok := cache[k]; ok {
+				if about != "" {
+					leads[i].CompanyDescription = about
+				}
+				mu.Unlock()
+				return
+			}
+			mu.Unlock()
+			in := companyclass.Input{
+				Name:        name,
+				Domain:      dom,
+				SourceURL:   strings.TrimSpace(leads[i].CompanyLinkedInURL),
+				Description: strings.TrimSpace(leads[i].CompanyDescription),
+			}
+			companyclass.EnrichAbout(ctx, &in)
+			about := strings.TrimSpace(in.Description)
+			mu.Lock()
+			cache[k] = about
+			if about != "" {
+				leads[i].CompanyDescription = about
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
 }
 
 
