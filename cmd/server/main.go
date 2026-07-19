@@ -115,6 +115,13 @@ func main() {
 		_ = p.Close()
 	}
 
+	// One-shot: unwrap double-encoded campaigns.icp so need_triggers load.
+	if n, err := st.RepairDoubleEncodedICPs(ctx); err != nil {
+		logger.Warn("repair double-encoded icp failed", "error", err)
+	} else if n > 0 {
+		logger.Info("repaired double-encoded campaign icp blobs", "campaigns", n)
+	}
+
 	// Background lead-sourcing scheduler: 8h mixed discovery batches, 24h
 	// invite windows, and accept probing for agents whose switches are on.
 	go srv.startSourcingScheduler(ctx)

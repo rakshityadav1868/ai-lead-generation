@@ -405,8 +405,13 @@ export async function getICPDraft(): Promise<ICPDraft | null> {
   const ctx = await getOnboardingContext();
   if (!ctx?.campaignId) return null;
   const sql = getSql();
+  // If icp was double-encoded as a jsonb string, unwrap once so need_triggers show.
   const [row] = await sql<{ icp: unknown }[]>`
-    select icp from campaigns where id = ${ctx.campaignId}`;
+    select case
+      when jsonb_typeof(icp) = 'string' then (icp #>> '{}')::jsonb
+      else icp
+    end as icp
+    from campaigns where id = ${ctx.campaignId}`;
   if (!row || !row.icp) return null;
   let draft: ICPDraft | null = null;
   if (typeof row.icp === "string") {
@@ -453,9 +458,11 @@ export async function saveICP(
   if (gate) return { error: gate };
 
   const sql = getSql();
+  // Use sql.json() so jsonb is stored as an object — JSON.stringify alone becomes
+  // a jsonb *string* and discovery cannot read need_triggers/end_markets.
   await sql`
     update campaigns set
-      icp = ${JSON.stringify(normalized)},
+      icp = ${sql.json(normalized)},
       industries = ${normalized.industries},
       countries = ${normalized.regions},
       company_sizes = ${normalized.company_sizes},
@@ -467,7 +474,7 @@ export async function saveICP(
       -- below so they're never contacted as buyers.)
       competitor_urls = ${normalized.competitors},
       pain_keywords = ${normalized.keywords},
-      exclusions = ${JSON.stringify({
+      exclusions = ${sql.json({
         companies: normalized.competitors,
         keywords: normalized.exclusions,
       })}

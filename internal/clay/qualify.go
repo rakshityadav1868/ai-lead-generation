@@ -950,8 +950,10 @@ func regionMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 
 // needTriggerMatch answers: does this company actually need the product?
 // Title match is not enough — About/industry must support a configured need trigger.
-// Soft-pass when About is missing (Clay free search often has none) so we don't
-// zero the funnel; hard-fail when About is present and contradicts every trigger.
+//
+// Fail-closed (not soft-pass): empty About or empty triggers must NOT silently
+// qualify CFOs at wrong-fit companies. Skip = not OK in QualifyLead (same as hard fail
+// for qualification; UI can still surface "needs review" via FailReasons).
 func needTriggerMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 	triggers := usableNeedTriggers(icp.NeedTriggers)
 	if len(triggers) == 0 {
@@ -959,7 +961,9 @@ func needTriggerMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 		triggers = usableNeedTriggers(icp.EndMarkets)
 	}
 	if len(triggers) == 0 {
-		return matchTrue("no need triggers configured")
+		// No config = cannot claim ICP fit on need. Fail closed so discovery
+		// does not ignore step-3 need triggers that failed to load/persist.
+		return matchSkip("need triggers not configured on campaign ICP")
 	}
 
 	desc := strings.TrimSpace(lead.CompanyDescription)
@@ -969,8 +973,8 @@ func needTriggerMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 	}, " "))
 
 	if desc == "" {
-		// Soft-pass without About — still block obvious non-buyers via industryMatch.
-		return matchTrue("SKIP: no company about for need-trigger check")
+		// Without About we cannot verify usage-based billing / need — do not auto-pass.
+		return matchSkip("no company about — cannot verify need triggers")
 	}
 
 	if matchNeedTriggers(blob, triggers) {

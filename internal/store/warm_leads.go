@@ -37,10 +37,28 @@ func (s *Store) CountWarmLeads(ctx context.Context, campaignID string) (int, err
 // ListWarmLeadLinkedInURLs returns lowercased LinkedIn profile URLs already in
 // people for this campaign (used to skip duplicate people-search results).
 func (s *Store) ListWarmLeadLinkedInURLs(ctx context.Context, campaignID string) (map[string]struct{}, error) {
-	rows, err := s.pool.Query(ctx, `
+	return s.listWarmLeadLinkedInURLs(ctx, `
 		select lower(linkedin_url) from people
-		where campaign_id = $1 and linkedin_url <> '' and linkedin_url like '%/in/%'`,
-		campaignID)
+		where campaign_id = $1 and linkedin_url <> '' and linkedin_url like '%/in/%'`, campaignID)
+}
+
+// ListWarmLeadLinkedInURLsForUser returns LinkedIn URLs already in *any* campaign
+// owned by the same user — cross-campaign dedupe (Adam Buerger must not reappear
+// in every new product campaign for the same workspace).
+func (s *Store) ListWarmLeadLinkedInURLsForUser(ctx context.Context, campaignID string) (map[string]struct{}, error) {
+	return s.listWarmLeadLinkedInURLs(ctx, `
+		select lower(p.linkedin_url)
+		from people p
+		join campaigns c on c.id = p.campaign_id
+		where p.linkedin_url <> '' and p.linkedin_url like '%/in/%'
+		  and c.user_id = (
+		    select user_id from campaigns where id = $1::uuid
+		  )
+		  and c.user_id is not null`, campaignID)
+}
+
+func (s *Store) listWarmLeadLinkedInURLs(ctx context.Context, query string, campaignID string) (map[string]struct{}, error) {
+	rows, err := s.pool.Query(ctx, query, campaignID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list warm lead urls: %w", err)
 	}
