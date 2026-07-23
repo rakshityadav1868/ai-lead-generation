@@ -164,30 +164,11 @@ func (c *Client) SearchPosts(ctx context.Context, p PostSearchParams) ([]PostRef
 		maxPages = 2
 	}
 	err := c.postPaginate(ctx, "/api/v1/linkedin/search", q, body, maxPages, func(items json.RawMessage) (bool, error) {
-		var raw []struct {
-			ID       string `json:"id"`
-			SocialID string `json:"social_id"`
-			ShareURL string `json:"share_url"`
-			URL      string `json:"url"`
-			Author   struct {
-				ProviderID string `json:"provider_id"`
-				ID         string `json:"id"`
-			} `json:"author"`
-		}
-		if err := json.Unmarshal(items, &raw); err != nil {
+		refs, err := parsePostRefs(items)
+		if err != nil {
 			return false, err
 		}
-		for _, r := range raw {
-			id := firstNonEmpty(r.ID, r.SocialID)
-			if id == "" {
-				continue
-			}
-			out = append(out, PostRef{
-				ID:     id,
-				URL:    firstNonEmpty(r.ShareURL, r.URL),
-				Author: firstNonEmpty(r.Author.ProviderID, r.Author.ID),
-			})
-		}
+		out = append(out, refs...)
 		return false, nil
 	})
 	if err != nil {
