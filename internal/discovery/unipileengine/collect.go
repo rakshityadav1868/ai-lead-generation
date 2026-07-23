@@ -13,6 +13,7 @@ type sourceKind int
 const (
 	kindTitle sourceKind = iota
 	kindKeyword
+	kindPostKeyword
 	kindCompetitor
 	kindFounder
 )
@@ -46,6 +47,9 @@ func (e *Engine) buildQueue(ctx context.Context, plan Plan) []source {
 	}
 	for _, k := range rotateWindow(dedupeNonEmpty(plan.Keywords), offset, keywordN) {
 		q = append(q, source{kind: kindKeyword, value: k})
+	}
+	for _, k := range dedupeNonEmpty(plan.PostKeywords) {
+		q = append(q, source{kind: kindPostKeyword, value: k})
 	}
 	for _, u := range dedupeNonEmpty(plan.CompetitorURLs) {
 		q = append(q, source{kind: kindCompetitor, value: u})
@@ -135,6 +139,8 @@ func (e *Engine) collect(ctx context.Context, plan Plan, sources []source, locID
 			e.collectTitle(ctx, plan, s.value, locIDs, add)
 		case kindKeyword:
 			e.collectKeyword(ctx, plan, s.value, locIDs, add)
+		case kindPostKeyword:
+			e.collectPostKeyword(ctx, s.value, add)
 		case kindCompetitor, kindFounder:
 			e.collectURL(ctx, s.value, add)
 		}
@@ -193,6 +199,30 @@ func (e *Engine) collectKeyword(ctx context.Context, plan Plan, keyword string, 
 		Limit:     e.limits.PostsPerKeyword,
 	})
 	if err != nil {
+		return
+	}
+	for _, post := range posts {
+		if ctx.Err() != nil {
+			return
+		}
+		engagers, _ := e.client.PostComments(ctx, e.accountID, post.ID, e.limits.CommentsPerPost)
+		for _, p := range engagers {
+			add(p, Signal{Type: SignalKeywordSearch, Source: "Commented on a post matching: " + keyword})
+		}
+	}
+}
+
+// collectPostKeyword: post search only → each post's commenters, tagged
+// keyword_search. These phrases target posts where buyers complain/hire rather
+// than people directly.
+func (e *Engine) collectPostKeyword(ctx context.Context, keyword string, add func(unipile.Profile, Signal)) {
+	posts, err := e.client.SearchPosts(ctx, unipile.PostSearchParams{
+		AccountID: e.accountID,
+		Keywords:  keyword,
+		Limit:     e.limits.PostsPerKeyword,
+	})
+	if err != nil {
+		e.log.Debug("post-keyword search failed", "keyword", keyword, "error", err)
 		return
 	}
 	for _, post := range posts {
