@@ -570,7 +570,9 @@ func parseLinkedInProfile(r search.Result, companyName string) (name, title stri
 	}
 	
 	parts := strings.FieldsFunc(t, func(rn rune) bool {
-		return rn == '-' || rn == '-' || rn == '|'
+		// LinkedIn titles separate name from role with a hyphen, an en dash, or a
+		// pipe ("Jane Doe – VP Sales", "Jane Doe | Acme").
+		return rn == '-' || rn == '–' || rn == '|'
 	})
 	if len(parts) == 0 {
 		return "", "", false

@@ -91,7 +91,14 @@ type scrapedPerson struct {
 	Matched string
 }
 
-var nameTitleSep = regexp.MustCompile(`\s*[-\--|,:]\s+`)
+// nameTitleSep matches the separator between a name and a title on a single line
+// ("Jane Doe - CEO", "Jane Doe — CEO", "Jane Doe | CEO", "Jane Doe, CEO",
+// "Jane Doe: CEO"). The separator must have trailing whitespace, so a hyphen
+// inside a token ("Co-Founder") is never treated as a separator. NOTE: the
+// hyphen is placed first so it is a literal, not a range endpoint — the previous
+// form `[-\--|,:]` accidentally defined the range 0x2D–0x7C (matching almost
+// every letter/digit), which split names at the wrong character.
+var nameTitleSep = regexp.MustCompile(`\s*[-–—|,:]\s+`)
 
 // splitNameTitle splits an inline "Name <sep> Title" line, returning ok only
 // when the left side parses as a name.
