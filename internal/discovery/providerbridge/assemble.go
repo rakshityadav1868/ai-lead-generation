@@ -17,6 +17,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/hiring"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/linkedinposts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/news"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/unipile"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/voyager"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/website"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
@@ -49,6 +50,17 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 	// window costs $0. Disabled when TTL <= 0 (PROVIDER_CACHE_TTL_HOURS=0).
 	cache := provider.NewDiskCache(cacheDir(), cacheTTL())
 	wrap := func(p provider.Provider) provider.Provider { return provider.WithCache(p, cache) }
+
+	// Unipile is the primary LinkedIn source (people search, profile enrichment,
+	// live post-engagement signals). Registered first so it takes priority. It
+	// replaces the browser/cookie Voyager path and the Clay/Apollo LinkedIn data;
+	// registers only when UNIPILE_DSN + UNIPILE_API_KEY are configured. Disable
+	// with PROVIDER_DISABLE_UNIPILE=true.
+	if uc, ok := unipile.NewFromEnv(); ok && !disabled("UNIPILE") {
+		reg.Register(wrap(unipile.NewProvider(uc,
+			unipile.WithAccountID(os.Getenv("UNIPILE_ACCOUNT_ID")),
+		)))
+	}
 
 	if key := strings.TrimSpace(os.Getenv("APOLLO_API_KEY")); key != "" {
 		reg.Register(wrap(apollo.New(key)))
