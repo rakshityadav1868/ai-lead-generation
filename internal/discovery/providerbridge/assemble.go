@@ -11,9 +11,6 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/emailfinder"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/github"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/harvest"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/hiring"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/linkedinposts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/news"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/unipile"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/website"
@@ -76,32 +73,14 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 		os.Getenv("PROSPEO_API_KEY"),
 		os.Getenv("ANYMAILFINDER_API_KEY"),
 	)))
-	if tok := strings.TrimSpace(os.Getenv("APIFY_TOKEN")); tok != "" {
-		withEmail := strings.EqualFold(os.Getenv("HARVEST_EMAIL_SEARCH"), "true")
-		reg.Register(wrap(harvest.New(tok,
-			harvest.WithEmailSearch(withEmail),
-			harvest.WithSearchActor(os.Getenv("APIFY_PROFILE_SEARCH_ACTOR")),
-			harvest.WithScraperActor(os.Getenv("APIFY_PROFILE_SCRAPER_ACTOR")),
-		)))
-		// Hiring-intent source: companies hiring salespeople right now → SignalHiring.
-		// Additive to the ICP people search; disable with PROVIDER_DISABLE_HIRING=true.
-		if !disabled("HIRING") {
-			reg.Register(wrap(hiring.New(tok,
-				hiring.WithActor(os.Getenv("APIFY_JOBS_ACTOR")),
-				hiring.WithRoles(os.Getenv("HIRING_JOB_TITLES")),
-			)))
-		}
-		// LinkedIn post-engagement source → SignalPost: competitor post engagers
-		// (ICP.CompetitorURLs) + public pain-post authors (ICP.Keywords). The two
-		// intent signals no static database can serve. Disable with
-		// PROVIDER_DISABLE_POSTS=true.
-		if !disabled("POSTS") {
-			reg.Register(wrap(linkedinposts.New(tok,
-				linkedinposts.WithCompanyPostsActor(os.Getenv("APIFY_COMPANY_POSTS_ACTOR")),
-				linkedinposts.WithPostSearchActor(os.Getenv("APIFY_POST_SEARCH_ACTOR")),
-			)))
-		}
-	}
+
+	// The Apify LinkedIn scrapers (HarvestAPI people/email search, hiring-jobs,
+	// post-engagement) were removed from the discovery path in the Unipile
+	// migration: they are third-party LinkedIn scrapers in the same ban-risk
+	// category as Voyager, and Unipile now serves people search, enrichment, and
+	// post engagers directly. Discovery's LinkedIn sourcing is Unipile only. The
+	// emailfinder waterfall above is kept — it is API-based email enrichment, not
+	// a LinkedIn scraper.
 
 	// Keyless HTTP providers (company website, news, GitHub). They cost nothing
 	// to register - their capability slots are live now; only their Fetch bodies

@@ -34,7 +34,7 @@ Discovery mirrors the Omentir model: Unipile does all LinkedIn communication; Sc
 
 All hard limits live in one place (`internal/discovery/unipileengine/config.go`): 15-min run window; 6/12 title & 6/16 keyword searches; 25 profiles/title, 40/keyword; 4 posts/keyword; 5 posts/source URL; 25 comments + 25 reactions/post; 250-result / 5-page deep-paging; **75 enrichments/run (account-safety cap)**; 75 daily qualified cap; **65 qualified threshold**.
 
-The legacy discovery sources (Clay, the raw-`li_at` Voyager poller, Apollo, Coresignal) are no longer part of the discovery path.
+The legacy discovery sources — Clay, the raw-`li_at` Voyager poller, Apollo, Coresignal, and the Apify LinkedIn scrapers (HarvestAPI, hiring-jobs, post-engagement) — are no longer part of the discovery path. Discovery's LinkedIn sourcing is Unipile only. (The API-based `emailfinder` waterfall is kept for email enrichment — it is not a LinkedIn scraper.)
 
 ---
 
