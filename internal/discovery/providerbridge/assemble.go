@@ -9,25 +9,24 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/apollo"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/coresignal"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/emailfinder"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/github"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/harvest"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/hiring"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/linkedinposts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/news"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/voyager"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/unipile"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/website"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
 
-// signalRepo is the optional Signal Store used by the voyager reader. Set via
-// SetSignalRepository (tests / process wiring). When nil, voyager stays inert.
+// signalRepo previously fed the Voyager signal-store reader, which was removed
+// from the discovery path in the Unipile migration. It is retained only so
+// existing process wiring (cmd/server) that calls SetSignalRepository keeps
+// compiling; nothing in the discovery registry reads it anymore.
 var signalRepo signalstore.Repository
 
-// SetSignalRepository injects the Signal Store for voyager.Provider registration.
+// SetSignalRepository is retained for backward-compatible process wiring. The
+// discovery registry no longer consumes the Signal Store (Unipile serves
+// LinkedIn signals directly); this is now a no-op for discovery.
 func SetSignalRepository(repo signalstore.Repository) {
 	signalRepo = repo
 }
@@ -39,9 +38,11 @@ func SetSignalRepository(repo signalstore.Repository) {
 // registered.
 
 // BuildRegistryFromEnv wires whichever providers have credentials configured, in
-// priority order: Apollo (breadth), Coresignal (funding/job-change + enrichment),
-// then the Apify family (HarvestAPI people/email, hiring, post engagement). Order
-// is priority - registration order is preserved by the registry.
+// priority order: Unipile (the sole LinkedIn/people source - search, enrichment,
+// live post-engagement signals), then the email waterfall and the remaining
+// keyless enrichment/signal providers. The legacy LinkedIn sources (Voyager,
+// Apollo, Coresignal) were removed from the discovery path in the Unipile
+// migration. Order is priority - registration order is preserved by the registry.
 func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 	reg := provider.NewRegistry()
 
@@ -50,20 +51,19 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 	cache := provider.NewDiskCache(cacheDir(), cacheTTL())
 	wrap := func(p provider.Provider) provider.Provider { return provider.WithCache(p, cache) }
 
-	if key := strings.TrimSpace(os.Getenv("APOLLO_API_KEY")); key != "" {
-		reg.Register(wrap(apollo.New(key)))
-	}
-
-	// Coresignal - kept ONLY for the job-change signal (its priciest capability,
-	// funding + enrichment, has been dropped in favor of the free `news` provider
-	// and the `emailfinder` waterfall below) while a cheaper job-change source is
-	// built. Registers only when its key is present.
-	if key := strings.TrimSpace(os.Getenv("CORESIGNAL_API_KEY")); key != "" {
-		reg.Register(wrap(coresignal.New(key,
-			coresignal.WithEmployeeDataset(os.Getenv("CORESIGNAL_EMPLOYEE_DATASET")),
-			coresignal.WithCompanyDataset(os.Getenv("CORESIGNAL_COMPANY_DATASET")),
+	// Unipile is the sole LinkedIn source (people search, profile enrichment,
+	// live post-engagement signals). It replaced the browser/cookie Voyager path
+	// and the Clay/Apollo LinkedIn data; registers only when UNIPILE_DSN +
+	// UNIPILE_API_KEY are configured. Disable with PROVIDER_DISABLE_UNIPILE=true.
+	if uc, ok := unipile.NewFromEnv(); ok && !disabled("UNIPILE") {
+		reg.Register(wrap(unipile.NewProvider(uc,
+			unipile.WithAccountID(os.Getenv("UNIPILE_ACCOUNT_ID")),
 		)))
 	}
+
+	// Apollo and Coresignal are no longer part of the discovery path (Unipile is
+	// the sole LinkedIn/people source now); their registrations were removed in the
+	// Unipile migration.
 
 	// emailfinder - cheap per-lookup waterfall (Findymail → Prospeo →
 	// Anymailfinder) replacing Coresignal's collect-credit enrichment. Registers
@@ -73,32 +73,14 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 		os.Getenv("PROSPEO_API_KEY"),
 		os.Getenv("ANYMAILFINDER_API_KEY"),
 	)))
-	if tok := strings.TrimSpace(os.Getenv("APIFY_TOKEN")); tok != "" {
-		withEmail := strings.EqualFold(os.Getenv("HARVEST_EMAIL_SEARCH"), "true")
-		reg.Register(wrap(harvest.New(tok,
-			harvest.WithEmailSearch(withEmail),
-			harvest.WithSearchActor(os.Getenv("APIFY_PROFILE_SEARCH_ACTOR")),
-			harvest.WithScraperActor(os.Getenv("APIFY_PROFILE_SCRAPER_ACTOR")),
-		)))
-		// Hiring-intent source: companies hiring salespeople right now → SignalHiring.
-		// Additive to the ICP people search; disable with PROVIDER_DISABLE_HIRING=true.
-		if !disabled("HIRING") {
-			reg.Register(wrap(hiring.New(tok,
-				hiring.WithActor(os.Getenv("APIFY_JOBS_ACTOR")),
-				hiring.WithRoles(os.Getenv("HIRING_JOB_TITLES")),
-			)))
-		}
-		// LinkedIn post-engagement source → SignalPost: competitor post engagers
-		// (ICP.CompetitorURLs) + public pain-post authors (ICP.Keywords). The two
-		// intent signals no static database can serve. Disable with
-		// PROVIDER_DISABLE_POSTS=true.
-		if !disabled("POSTS") {
-			reg.Register(wrap(linkedinposts.New(tok,
-				linkedinposts.WithCompanyPostsActor(os.Getenv("APIFY_COMPANY_POSTS_ACTOR")),
-				linkedinposts.WithPostSearchActor(os.Getenv("APIFY_POST_SEARCH_ACTOR")),
-			)))
-		}
-	}
+
+	// The Apify LinkedIn scrapers (HarvestAPI people/email search, hiring-jobs,
+	// post-engagement) were removed from the discovery path in the Unipile
+	// migration: they are third-party LinkedIn scrapers in the same ban-risk
+	// category as Voyager, and Unipile now serves people search, enrichment, and
+	// post engagers directly. Discovery's LinkedIn sourcing is Unipile only. The
+	// emailfinder waterfall above is kept — it is API-based email enrichment, not
+	// a LinkedIn scraper.
 
 	// Keyless HTTP providers (company website, news, GitHub). They cost nothing
 	// to register - their capability slots are live now; only their Fetch bodies
@@ -113,17 +95,9 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 		reg.Register(wrap(github.New()))
 	}
 
-	// Voyager Signal Store reader - DB read of icp_match rows, never live LinkedIn
-	// in Fetch. Registered when a repository was injected (or an in-process
-	// memory store for tests). Disable with PROVIDER_DISABLE_VOYAGER=true.
-	if !disabled("VOYAGER") && signalRepo != nil {
-		pool := voyager.PoolFromEnv("")
-		reg.Register(wrap(voyager.New(signalRepo,
-			voyager.WithLogger(log),
-			voyager.WithAccountsConfigured(pool.Len() > 0),
-			voyager.WithCampaignID(strings.TrimSpace(os.Getenv("VOYAGER_CAMPAIGN_ID"))),
-		)))
-	}
+	// The Voyager signal-store reader was removed from the discovery path in the
+	// Unipile migration — Unipile now serves live LinkedIn post-engagement signals
+	// (FindLinkedInSignals) directly, so no cookie/li_at-derived source remains.
 	return reg
 }
 
