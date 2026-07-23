@@ -98,3 +98,8 @@ qualified-leads.json
 lead-search-plan.json
 campaign-config.json
 business-profile.json
+
+# Deployment env files with real secrets — never track (rotate + scrub history if already committed)
+koyeb-backend.env
+*.env
+!*.env.example
