@@ -21,11 +21,15 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/planner"
 )
 
-// signalRepo is the optional Signal Store used by the voyager reader. Set via
-// SetSignalRepository (tests / process wiring). When nil, voyager stays inert.
+// signalRepo previously fed the Voyager signal-store reader, which was removed
+// from the discovery path in the Unipile migration. It is retained only so
+// existing process wiring (cmd/server) that calls SetSignalRepository keeps
+// compiling; nothing in the discovery registry reads it anymore.
 var signalRepo signalstore.Repository
 
-// SetSignalRepository injects the Signal Store for voyager.Provider registration.
+// SetSignalRepository is retained for backward-compatible process wiring. The
+// discovery registry no longer consumes the Signal Store (Unipile serves
+// LinkedIn signals directly); this is now a no-op for discovery.
 func SetSignalRepository(repo signalstore.Repository) {
 	signalRepo = repo
 }
@@ -50,11 +54,10 @@ func BuildRegistryFromEnv(log *slog.Logger) *provider.Registry {
 	cache := provider.NewDiskCache(cacheDir(), cacheTTL())
 	wrap := func(p provider.Provider) provider.Provider { return provider.WithCache(p, cache) }
 
-	// Unipile is the primary LinkedIn source (people search, profile enrichment,
-	// live post-engagement signals). Registered first so it takes priority. It
-	// replaces the browser/cookie Voyager path and the Clay/Apollo LinkedIn data;
-	// registers only when UNIPILE_DSN + UNIPILE_API_KEY are configured. Disable
-	// with PROVIDER_DISABLE_UNIPILE=true.
+	// Unipile is the sole LinkedIn source (people search, profile enrichment,
+	// live post-engagement signals). It replaced the browser/cookie Voyager path
+	// and the Clay/Apollo LinkedIn data; registers only when UNIPILE_DSN +
+	// UNIPILE_API_KEY are configured. Disable with PROVIDER_DISABLE_UNIPILE=true.
 	if uc, ok := unipile.NewFromEnv(); ok && !disabled("UNIPILE") {
 		reg.Register(wrap(unipile.NewProvider(uc,
 			unipile.WithAccountID(os.Getenv("UNIPILE_ACCOUNT_ID")),
