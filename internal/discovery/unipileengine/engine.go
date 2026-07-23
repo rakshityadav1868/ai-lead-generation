@@ -55,7 +55,8 @@ type CursorStore interface {
 // Plan is the resolved input for one engine run (produced by the planner).
 type Plan struct {
 	Titles         []string
-	Keywords       []string
+	Keywords       []string // people-search phrases (also mined as posts)
+	PostKeywords   []string // phrases specifically for post search → engagers
 	CompetitorURLs []string
 	FounderURLs    []string
 	Locations      []string
