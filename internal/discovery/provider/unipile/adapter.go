@@ -262,6 +262,10 @@ func toPerson(pr Profile) provider.Person {
 	}
 }
 
+// IdentifierFromURL is the exported form of identifierFromURL for callers outside
+// this package (e.g. the discovery engine) that need the same slug extraction.
+func IdentifierFromURL(raw string) string { return identifierFromURL(raw) }
+
 // identifierFromURL extracts the LinkedIn identifier (vanity slug) from a profile
 // or company URL, or returns a bare slug/provider_id unchanged. Handles
 // linkedin.com/in/<slug> and linkedin.com/company/<slug>.
