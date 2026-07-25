@@ -57,7 +57,7 @@ func TestRankCandidates_SortsDescending(t *testing.T) {
 	high.addSignal(Signal{Type: SignalPostComment, Source: "b"})
 
 	cands := []*Candidate{low, high}
-	rankCandidates(cands, []string{"VP Sales"}, lim)
+	rankCandidates(cands, []string{"VP Sales"}, nil, lim)
 	if cands[0] != high {
 		t.Errorf("expected high-priority candidate first")
 	}

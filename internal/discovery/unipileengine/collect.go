@@ -41,15 +41,16 @@ func (e *Engine) buildQueue(ctx context.Context, plan Plan) []source {
 		offset = e.cursor.Load(ctx)
 	}
 
+	// Source order mirrors Omentir: titles first (jobs that need the product are
+	// always attempted), then competitor/founder URLs, THEN the wide keyword
+	// block. The URL sources yield the highest-intent signal the engine has —
+	// people who commented on a competitor's post (weight 3) — and the run is
+	// bounded to 15 minutes, so they must be reached before the 16 keyword
+	// searches (each of which fans out into post + comment lookups) can burn the
+	// whole window.
 	var q []source
 	for _, t := range rotateWindow(dedupeNonEmpty(plan.Titles), offset, titleN) {
 		q = append(q, source{kind: kindTitle, value: t})
-	}
-	for _, k := range rotateWindow(dedupeNonEmpty(plan.Keywords), offset, keywordN) {
-		q = append(q, source{kind: kindKeyword, value: k})
-	}
-	for _, k := range dedupeNonEmpty(plan.PostKeywords) {
-		q = append(q, source{kind: kindPostKeyword, value: k})
 	}
 	for _, u := range dedupeNonEmpty(plan.CompetitorURLs) {
 		q = append(q, source{kind: kindCompetitor, value: u})
@@ -57,9 +58,28 @@ func (e *Engine) buildQueue(ctx context.Context, plan Plan) []source {
 	for _, u := range dedupeNonEmpty(plan.FounderURLs) {
 		q = append(q, source{kind: kindFounder, value: u})
 	}
+	for _, k := range rotateWindow(dedupeNonEmpty(plan.Keywords), offset, keywordN) {
+		q = append(q, source{kind: kindKeyword, value: k})
+	}
+	for _, k := range dedupeNonEmpty(plan.PostKeywords) {
+		q = append(q, source{kind: kindPostKeyword, value: k})
+	}
 
 	if e.cursor != nil {
-		_ = e.cursor.Save(ctx, offset+1)
+		// Advance the rotation past everything this run covered, not by a single
+		// step. A +1 advance slides a 12-wide window by one title per run, so
+		// consecutive runs re-issue ~92% of the same queries and LinkedIn serves
+		// the same first page — a mature agent then discovers nobody new.
+		// Advancing by the larger window makes each run start on fresh queries
+		// (until the list wraps).
+		step := titleN
+		if keywordN > step {
+			step = keywordN
+		}
+		if step < 1 {
+			step = 1
+		}
+		_ = e.cursor.Save(ctx, offset+step)
 	}
 	return q
 }
