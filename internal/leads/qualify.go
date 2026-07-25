@@ -1410,3 +1410,16 @@ func CriteriaFromCampaign(cfg *campaign.CampaignConfig) ICPCriteria {
 		TargetTitles:     append([]string{}, ic.BuyerTitles...),
 	}
 }
+
+// HasUsableNeedCriteria reports whether the criteria carry a need trigger or end
+// market that the gate can actually check against.
+//
+// This exists because "configured" and "usable" are not the same thing: ICP
+// generation seeds a placeholder need trigger when the model returns none, and
+// usableNeedTriggers deliberately ignores placeholders. A caller that enables
+// the gate on raw list length therefore turns on a FAIL-CLOSED filter with
+// nothing to check — which drops every lead. Callers must gate on this instead.
+func HasUsableNeedCriteria(c ICPCriteria) bool {
+	return len(usableNeedTriggers(c.NeedTriggers)) > 0 ||
+		len(usableNeedTriggers(c.EndMarkets)) > 0
+}

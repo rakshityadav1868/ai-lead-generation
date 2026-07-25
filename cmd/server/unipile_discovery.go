@@ -435,12 +435,21 @@ func (s *server) runUnipileDiscovery(
 	}
 
 	sink := &unipileSink{store: s.store, campaignID: campaignID}
-	// The gate only makes sense with real criteria behind it. With no need
-	// triggers and no end markets it would be a fail-closed filter with nothing
-	// to check against, so leave it off rather than silently drop every lead.
-	if cfg != nil && (len(cfg.IdealCustomer.NeedTriggers) > 0 || len(cfg.IdealCustomer.EndMarkets) > 0) {
-		sink.criteria = leads.CriteriaFromCampaign(cfg)
-		sink.gateOn = true
+	// The gate is fail-closed, so it may only run when it has something real to
+	// check against. Testing raw list length is NOT enough: ICP generation seeds
+	// a placeholder need trigger when the model returns none, and the gate
+	// ignores placeholders — so a raw-length check would enable a fail-closed
+	// filter with nothing to match, dropping 100% of leads for every user who
+	// never hand-edited their ICP.
+	if cfg != nil {
+		criteria := leads.CriteriaFromCampaign(cfg)
+		if leads.HasUsableNeedCriteria(criteria) {
+			sink.criteria = criteria
+			sink.gateOn = true
+		} else {
+			s.logger.Info("company-fit gate off: no usable need triggers or end markets",
+				"campaign", campaignID)
+		}
 	}
 	engine := unipileengine.New(client, accountID,
 		unipileengine.WithScorer(parity.NewScorer(s.provider)),

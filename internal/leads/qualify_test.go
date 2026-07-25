@@ -906,3 +906,31 @@ func TestNeedTrigger_BillingRejectsDevOps(t *testing.T) {
 		t.Fatalf("usage-based billing SaaS should pass: %s", d.Label)
 	}
 }
+
+// ICP generation seeds a placeholder need trigger when the model returns none.
+// The gate ignores placeholders, so a caller that switches the gate on by raw
+// list length turns on a fail-closed filter with nothing to match — dropping
+// every lead for any user who never hand-edited their ICP.
+func TestHasUsableNeedCriteria_RejectsPlaceholders(t *testing.T) {
+	placeholder := leads.ICPCriteria{
+		NeedTriggers: []string{"company work matches product value prop (edit: add concrete need trigger)"},
+		EndMarkets:   []string{"companies that would actually buy this product (edit: name end market)"},
+	}
+	if leads.HasUsableNeedCriteria(placeholder) {
+		t.Error("placeholders reported as usable; the gate would drop 100% of leads")
+	}
+
+	real := leads.ICPCriteria{NeedTriggers: []string{"trains models in-house"}}
+	if !leads.HasUsableNeedCriteria(real) {
+		t.Error("a real need trigger must count as usable")
+	}
+
+	endMarketOnly := leads.ICPCriteria{EndMarkets: []string{"AI labs training foundation models"}}
+	if !leads.HasUsableNeedCriteria(endMarketOnly) {
+		t.Error("an end market alone must count as usable")
+	}
+
+	if leads.HasUsableNeedCriteria(leads.ICPCriteria{}) {
+		t.Error("empty criteria must not be usable")
+	}
+}
