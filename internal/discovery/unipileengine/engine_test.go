@@ -241,8 +241,11 @@ func TestEngine_Run_RotationCursorAdvances(t *testing.T) {
 	if cur.loaded == 0 {
 		t.Error("cursor not loaded")
 	}
-	if cur.val != 4 {
-		t.Errorf("cursor = %d, want 4 (advanced)", cur.val)
+	// The cursor advances by the run's window size, not a single step, so the
+	// next run starts on fresh queries instead of re-issuing ~92% of the same
+	// ones. This is a setup pass (default window 6), so 3 + 6 = 9.
+	if cur.val != 9 {
+		t.Errorf("cursor = %d, want 9 (advanced by window)", cur.val)
 	}
 }
 

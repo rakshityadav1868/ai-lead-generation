@@ -42,8 +42,9 @@ type Limits struct {
 	QualifiedThreshold int // score gate (0-100)
 
 	// Ranking bonuses.
-	PriorityTitleBonus int // added when the title matches the target function
-	MultiSignalBonus   int // added per extra distinct signal beyond the first
+	PriorityTitleBonus    int // added when the title matches the target function
+	PriorityLocationBonus int // added when the location is already visibly in-region
+	MultiSignalBonus      int // added per extra signal beyond the first
 }
 
 // DefaultLimits returns the canonical Omentir limits.
@@ -69,15 +70,17 @@ func DefaultLimits() Limits {
 		// 50, not the 75 daily cap: every enrichment is a live profile view
 		// drawn from the same per-account daily budget that outbound and inbox
 		// loads spend. Capping the engine below the full budget stops a
-		// high-candidate run from starving those. Unenriched candidates are
-		// still scored on their search data, so this bounds enrichment quality,
-		// not lead discovery. Matches Omentir's DEFAULT_MAX_ENRICHMENTS_PER_RUN.
+		// high-candidate run from starving those. Candidates past the cap are
+		// skipped (not scored) — this is why candidates are ranked first, so the
+		// scarce budget lands on the highest-priority people. Matches Omentir's
+		// DEFAULT_MAX_ENRICHMENTS_PER_RUN.
 		EnrichmentsPerRun:  50,
 		DailyQualifiedCap:  75,
 		QualifiedThreshold: 65,
 
-		PriorityTitleBonus: 5,
-		MultiSignalBonus:   2,
+		PriorityTitleBonus:    5,
+		PriorityLocationBonus: 4,
+		MultiSignalBonus:      2,
 	}
 }
 

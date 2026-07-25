@@ -147,7 +147,7 @@ func (e *Engine) Run(ctx context.Context, plan Plan) (RunResult, error) {
 	// title-mismatch verdict without spending an LLM call.
 	plan.Product.TargetTitles = plan.Titles
 
-	rankCandidates(cands, plan.Titles, e.limits)
+	rankCandidates(cands, plan.Titles, plan.Locations, e.limits)
 
 	res := RunResult{
 		Sources:      len(sources),
@@ -177,9 +177,14 @@ func (e *Engine) funnel(ctx context.Context, plan Plan, cands []*Candidate, res 
 			continue
 		}
 
-		// 3. Enrichment cap — bound live profile views (account safety).
+		// 3. Enrichment cap — bound live profile views (account safety). Skip
+		// this candidate rather than ending the run (Omentir uses continue): the
+		// candidates are ranked, so the ones past the cap are the lowest-priority
+		// anyway, and continuing lets a later already-in-budget path (none today,
+		// but kept for parity) still run. The DailyQualifiedCap above is the
+		// hard stop.
 		if res.Enriched >= e.limits.EnrichmentsPerRun {
-			return
+			continue
 		}
 
 		// 4. Enrich (one live profile view).
