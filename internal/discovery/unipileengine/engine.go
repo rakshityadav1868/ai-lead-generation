@@ -15,6 +15,10 @@ type ProductProfile struct {
 	ICPSummary    string
 	CompanyDomain string // the product company's own domain (its employees score 0)
 	CompanyName   string
+	// TargetTitles is the buyer-title list the scorer judges against. Set by the
+	// engine from the plan; a lead whose title falls outside it is scored
+	// deterministically rather than sent to the LLM.
+	TargetTitles []string
 }
 
 // ScoreResult is the LLM scorer's verdict for one candidate.
@@ -67,13 +71,16 @@ type Plan struct {
 
 // RunResult reports what a run did.
 type RunResult struct {
-	Sources     int
-	Collected   int
-	Enriched    int
-	Qualified   int
-	DroppedLoc  int // dropped on location (pre + post enrichment)
-	DroppedAnon int
-	Rejected    int // scored below the gate
+	Sources   int
+	Collected int
+	// DroppedTitle counts candidates discarded on title before any budget was
+	// spent on them.
+	DroppedTitle int
+	Enriched     int
+	Qualified    int
+	DroppedLoc   int // dropped on location (pre + post enrichment)
+	DroppedAnon  int
+	Rejected     int // scored below the gate
 }
 
 // Engine orchestrates a discovery run.
@@ -130,9 +137,23 @@ func (e *Engine) Run(ctx context.Context, plan Plan) (RunResult, error) {
 	locIDs, _ := e.client.ResolveLocationIDs(ctx, e.accountID, plan.Locations, 1)
 
 	cands := e.collect(ctx, plan, sources, locIDs)
+	collected := len(cands)
+
+	// Drop off-function titles before ranking: this filter is free, and every
+	// candidate that survives it competes for the run's enrichment budget.
+	cands = filterByTargetTitle(cands, plan.Titles)
+
+	// The scorer needs the same target titles to apply its deterministic
+	// title-mismatch verdict without spending an LLM call.
+	plan.Product.TargetTitles = plan.Titles
+
 	rankCandidates(cands, plan.Titles, e.limits)
 
-	res := RunResult{Sources: len(sources), Collected: len(cands)}
+	res := RunResult{
+		Sources:      len(sources),
+		Collected:    collected,
+		DroppedTitle: collected - len(cands),
+	}
 	e.funnel(ctx, plan, cands, &res)
 	return res, ctx.Err()
 }

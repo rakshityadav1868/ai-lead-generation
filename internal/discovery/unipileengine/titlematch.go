@@ -12,6 +12,14 @@ import (
 // FUNCTION/DOMAIN token in common. Pure leadership titles (CEO / Founder / Owner
 // / President / CxO) are always allowed through, because a founder owns every
 // function.
+// MatchesTargetTitle is matchesTargetTitle exported for the scorer, which lives
+// in the parity sub-package and must apply the same rule the engine filters by.
+// Both must agree, or the scorer would LLM-score people the engine already
+// dropped (or vice versa).
+func MatchesTargetTitle(candidateTitle string, targetTitles []string) bool {
+	return matchesTargetTitle(candidateTitle, targetTitles)
+}
+
 func matchesTargetTitle(candidateTitle string, targetTitles []string) bool {
 	cand := functionTokens(candidateTitle)
 	if len(cand) == 0 {

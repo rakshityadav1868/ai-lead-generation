@@ -369,13 +369,14 @@ func dedupeStrings(in []string) []string {
 // unipileDiscoveryResult reports the funnel so "the agent found nobody" is
 // always diagnosable: each counter says where candidates died.
 type unipileDiscoveryResult struct {
-	Sources     int `json:"sources"`
-	Collected   int `json:"collected"`
-	Enriched    int `json:"enriched"`
-	Qualified   int `json:"qualified"`
-	Ingested    int `json:"ingested"`
-	SkippedSave int `json:"skipped_save"`
-	GateDropped int `json:"dropped_company_fit"`
+	Sources      int `json:"sources"`
+	Collected    int `json:"collected"`
+	DroppedTitle int `json:"dropped_off_function_title"`
+	Enriched     int `json:"enriched"`
+	Qualified    int `json:"qualified"`
+	Ingested     int `json:"ingested"`
+	SkippedSave  int `json:"skipped_save"`
+	GateDropped  int `json:"dropped_company_fit"`
 
 	// saved carries the written leads to the caller for company classification.
 	// Not serialised — it is plumbing, not a metric.
@@ -450,22 +451,24 @@ func (s *server) runUnipileDiscovery(
 
 	res, err := engine.Run(ctx, plan)
 	out = unipileDiscoveryResult{
-		Sources:     res.Sources,
-		Collected:   res.Collected,
-		Enriched:    res.Enriched,
-		Qualified:   res.Qualified,
-		Ingested:    sink.ingested,
-		SkippedSave: sink.skipped,
-		GateDropped: sink.gateDropped,
-		saved:       sink.saved,
-		DroppedLoc:  res.DroppedLoc,
-		DroppedAnon: res.DroppedAnon,
-		Rejected:    res.Rejected,
+		Sources:      res.Sources,
+		Collected:    res.Collected,
+		DroppedTitle: res.DroppedTitle,
+		Enriched:     res.Enriched,
+		Qualified:    res.Qualified,
+		Ingested:     sink.ingested,
+		SkippedSave:  sink.skipped,
+		GateDropped:  sink.gateDropped,
+		saved:        sink.saved,
+		DroppedLoc:   res.DroppedLoc,
+		DroppedAnon:  res.DroppedAnon,
+		Rejected:     res.Rejected,
 	}
 	s.logger.Info("unipile discovery funnel",
 		"campaign", campaignID,
 		"sources", out.Sources,
 		"collected", out.Collected,
+		"off_function_title", out.DroppedTitle,
 		"enriched", out.Enriched,
 		"qualified", out.Qualified,
 		"ingested", out.Ingested,

@@ -67,6 +67,29 @@ func (c *Candidate) computePriority(lim Limits) {
 	c.Priority = score
 }
 
+// filterByTargetTitle drops candidates whose title is clearly outside the buyer
+// function, BEFORE anything is spent on them. This is the cheapest filter in the
+// pipeline and the highest-leverage: every candidate kept here competes for the
+// run's enrichment budget (live profile views), so an off-function title left in
+// the list costs a view that a real buyer could have had.
+//
+// Two candidates are always kept, matching Omentir:
+//   - no title at all — enrichment fills it in, then scoring decides
+//   - no target titles configured — nothing to filter against
+func filterByTargetTitle(cands []*Candidate, targetTitles []string) []*Candidate {
+	if len(targetTitles) == 0 {
+		return cands
+	}
+	out := cands[:0]
+	for _, c := range cands {
+		if strings.TrimSpace(c.Profile.Headline) == "" ||
+			matchesTargetTitle(c.Profile.Headline, targetTitles) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // rankCandidates computes title-match + priority for every candidate and returns
 // them sorted by priority descending (stable, so equal priorities keep insertion
 // order for determinism).

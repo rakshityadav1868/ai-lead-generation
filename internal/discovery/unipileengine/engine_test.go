@@ -96,14 +96,14 @@ func testEngine(t *testing.T, srv *httptest.Server, opts ...Option) *Engine {
 func TestEngine_Run_QualifiesAndGates(t *testing.T) {
 	people := `{"items":[
 		{"provider_id":"ACo1","name":"Vera VP","headline":"VP Sales","location":"New York, USA"},
-		{"provider_id":"ACo2","name":"Lena Low","headline":"Marketing Intern","location":"New York, USA"}
+		{"provider_id":"ACo2","name":"Lena Low","headline":"Sales Development Rep","location":"New York, USA"}
 	],"cursor":null}`
 	enrich := func(id string) string {
 		// Enriched profiles keep the same location (in-region).
 		if id == "ACo1" {
 			return `{"provider_id":"ACo1","name":"Vera VP","headline":"VP Sales","location":"New York, USA"}`
 		}
-		return `{"provider_id":"` + id + `","name":"Lena Low","headline":"Marketing Intern","location":"New York, USA"}`
+		return `{"provider_id":"` + id + `","name":"Lena Low","headline":"Sales Development Rep","location":"New York, USA"}`
 	}
 	srv := mockServer(t, people, enrich)
 	defer srv.Close()
@@ -243,5 +243,81 @@ func TestEngine_Run_RotationCursorAdvances(t *testing.T) {
 	}
 	if cur.val != 4 {
 		t.Errorf("cursor = %d, want 4 (advanced)", cur.val)
+	}
+}
+
+// The whole point of the title filter is that an off-function candidate costs
+// NO enrichment. Enrichments are live profile views drawn from a small daily
+// account budget, so a candidate dropped here frees one for a real buyer.
+func TestEngine_Run_DropsOffFunctionTitleBeforeEnriching(t *testing.T) {
+	people := `{"items":[
+		{"provider_id":"ACo1","name":"Vera VP","headline":"VP Sales","location":"New York, USA"},
+		{"provider_id":"ACo2","name":"Ivan Intern","headline":"Marketing Intern","location":"New York, USA"}
+	],"cursor":null}`
+	enrich := func(id string) string {
+		return `{"provider_id":"` + id + `","name":"Vera VP","headline":"VP Sales","location":"New York, USA"}`
+	}
+	srv := mockServer(t, people, enrich)
+	defer srv.Close()
+
+	sink := &stubSink{}
+	e := testEngine(t, srv,
+		WithScorer(stubScorer{scoreByName: map[string]int{"Vera VP": 90}}),
+		WithSink(sink),
+	)
+
+	res, err := e.Run(context.Background(), Plan{
+		Titles:    []string{"VP Sales"},
+		Locations: []string{"United States"},
+		Product:   ProductProfile{Name: "Acme"},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Collected != 2 {
+		t.Errorf("collected = %d, want 2", res.Collected)
+	}
+	if res.DroppedTitle != 1 {
+		t.Errorf("dropped on title = %d, want 1 (the intern)", res.DroppedTitle)
+	}
+	if res.Enriched != 1 {
+		t.Errorf("enriched = %d, want 1 — the intern must not cost a profile view", res.Enriched)
+	}
+	if res.Qualified != 1 {
+		t.Errorf("qualified = %d, want 1", res.Qualified)
+	}
+}
+
+// A candidate whose title is unknown must survive the filter: enrichment fills
+// the title in, and scoring decides. Dropping them here would discard people the
+// search simply returned without a headline.
+func TestEngine_Run_KeepsUntitledCandidates(t *testing.T) {
+	people := `{"items":[
+		{"provider_id":"ACo1","name":"Nora NoTitle","headline":"","location":"New York, USA"}
+	],"cursor":null}`
+	enrich := func(id string) string {
+		return `{"provider_id":"ACo1","name":"Nora NoTitle","headline":"VP Sales","location":"New York, USA"}`
+	}
+	srv := mockServer(t, people, enrich)
+	defer srv.Close()
+
+	e := testEngine(t, srv,
+		WithScorer(stubScorer{scoreByName: map[string]int{"Nora NoTitle": 88}}),
+		WithSink(&stubSink{}),
+	)
+
+	res, err := e.Run(context.Background(), Plan{
+		Titles:    []string{"VP Sales"},
+		Locations: []string{"United States"},
+		Product:   ProductProfile{Name: "Acme"},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.DroppedTitle != 0 {
+		t.Errorf("dropped on title = %d, want 0 — an unknown title is not a mismatch", res.DroppedTitle)
+	}
+	if res.Qualified != 1 {
+		t.Errorf("qualified = %d, want 1", res.Qualified)
 	}
 }

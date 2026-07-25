@@ -51,7 +51,7 @@ func TestScorer_ProductEmployeeScoresZeroWithoutLLM(t *testing.T) {
 	// If the LLM were called it would return 99; the deterministic special case
 	// must short-circuit to 0.
 	s := NewScorer(mockLLM(`{"score":99}`))
-	c := unipileengine.Candidate{Profile: unipile.Profile{Name: "Insider", Company: "Acme Inc"}}
+	c := unipileengine.Candidate{Profile: unipile.Profile{Name: "Insider", Headline: "VP Sales", Company: "Acme Inc"}}
 	got, _ := s.Score(context.Background(), c, unipileengine.ProductProfile{Name: "Acme", CompanyName: "Acme Inc"})
 	if got.Score != 0 {
 		t.Errorf("product employee score = %d, want 0", got.Score)
@@ -88,4 +88,53 @@ func countOccurrences(s, sub string) int {
 		}
 	}
 	return n
+}
+
+// No title means there is nothing to judge fit from. 45 sits below the 65 gate,
+// so the lead is skipped rather than guessed at — and no LLM call is spent.
+func TestScorer_NoTitleScores45WithoutLLM(t *testing.T) {
+	s := NewScorer(mockLLM(`{"score":99}`))
+	c := unipileengine.Candidate{Profile: unipile.Profile{Name: "Anon", Company: "SomeCo"}}
+	got, _ := s.Score(context.Background(), c, unipileengine.ProductProfile{Name: "Acme"})
+	if got.Score != 45 {
+		t.Errorf("untitled lead score = %d, want 45", got.Score)
+	}
+}
+
+// A role outside the buyer function is rejected in code, not by the model:
+// stating the rule in the prompt only made it likely.
+func TestScorer_OffFunctionTitleScores40WithoutLLM(t *testing.T) {
+	s := NewScorer(mockLLM(`{"score":99}`))
+	c := unipileengine.Candidate{Profile: unipile.Profile{Name: "Ivan", Headline: "Marketing Intern", Company: "SomeCo"}}
+	got, _ := s.Score(context.Background(), c, unipileengine.ProductProfile{
+		Name:         "Acme",
+		TargetTitles: []string{"VP Sales", "Head of Sales"},
+	})
+	if got.Score != 40 {
+		t.Errorf("off-function score = %d, want 40", got.Score)
+	}
+}
+
+// Title variants of the SAME function must still reach the model — rejecting
+// them in code is exactly what the LLM scoring exists to avoid.
+func TestScorer_TitleVariantStillReachesLLM(t *testing.T) {
+	s := NewScorer(mockLLM(`{"score":82,"reasons":["owns pipeline"]}`))
+	c := unipileengine.Candidate{Profile: unipile.Profile{Name: "Gita", Headline: "GTM Lead", Company: "SomeCo"}}
+	got, _ := s.Score(context.Background(), c, unipileengine.ProductProfile{
+		Name:         "Acme",
+		TargetTitles: []string{"Head of Growth", "VP Sales"},
+	})
+	if got.Score != 82 {
+		t.Errorf("score = %d, want 82 from the LLM (variant must not be code-rejected)", got.Score)
+	}
+}
+
+// With no target titles configured there is nothing to reject against.
+func TestScorer_NoTargetTitlesDoesNotRejectInCode(t *testing.T) {
+	s := NewScorer(mockLLM(`{"score":77}`))
+	c := unipileengine.Candidate{Profile: unipile.Profile{Name: "Ivan", Headline: "Marketing Intern", Company: "SomeCo"}}
+	got, _ := s.Score(context.Background(), c, unipileengine.ProductProfile{Name: "Acme"})
+	if got.Score != 77 {
+		t.Errorf("score = %d, want 77 from the LLM", got.Score)
+	}
 }
