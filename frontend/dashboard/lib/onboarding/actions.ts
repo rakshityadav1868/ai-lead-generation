@@ -206,7 +206,52 @@ export type CampaignAnswers = {
   objections: string[];
   /** Closed product category for competitor/partner detection (once per campaign). */
   product_category?: string;
+
+  // ── About you ─────────────────────────────────────────────────────────────
+  // These describe the person and their team, not the campaign. Targeting comes
+  // from the ICP; these shape positioning — a solo founder and a 200-person
+  // sales org selling the same product need different framing.
+  /** Where they heard about us. Attribution only; never used for targeting. */
+  q_source?: string;
+  /** Their job. */
+  q_role?: string;
+  /** Their own team size. Not the target company size. */
+  q_company_size?: string;
+  /** Free text: what they want the product to do for them. */
+  q_goal?: string;
 };
+
+/** Omentir's onboarding question options, kept verbatim. */
+export const ONBOARDING_SOURCES = [
+  "LinkedIn",
+  "Google",
+  "A founder friend",
+  "Twitter / X",
+  "YouTube",
+  "Reddit",
+  "Newsletter / blog",
+  "Product Hunt",
+  "Other",
+];
+export const ONBOARDING_ROLES = [
+  "Founder",
+  "Sales",
+  "Marketing",
+  "Operator",
+  "Growth",
+  "Agency owner",
+  "Recruiter",
+  "Freelancer / consultant",
+  "Other",
+];
+export const ONBOARDING_TEAM_SIZES = [
+  "Just me",
+  "2-10",
+  "11-50",
+  "51-200",
+  "201-500",
+  "500+",
+];
 
 // Maps onboarding goals onto the pipeline's campaign goal enum.
 const GOAL_MAP: Record<string, string> = {
@@ -268,6 +313,18 @@ export async function saveCampaignGoals(
       ) returning id`;
     campaignId = row.id;
   }
+
+  // Who the user is, stored once on the workspace rather than per campaign.
+  // Written BEFORE the strategy job so a job failure never discards answers the
+  // user already typed. Only a real answer overwrites, so re-running the goals
+  // step cannot blank what was already collected.
+  await sql`
+    update onboarding_states set
+      q_source       = coalesce(nullif(${answers.q_source ?? ""}, ''), q_source),
+      q_role         = coalesce(nullif(${answers.q_role ?? ""}, ''), q_role),
+      q_company_size = coalesce(nullif(${answers.q_company_size ?? ""}, ''), q_company_size),
+      q_goal         = coalesce(nullif(${answers.q_goal ?? ""}, ''), q_goal)
+    where user_id = ${ctx.dbUserId}`;
 
   const job = await startGoJob("/v1/campaign/strategy", {
     user_id: ctx.dbUserId,

@@ -875,5 +875,23 @@ func (s *server) loadCampaignContext(ctx context.Context, campaignID string) (*b
 	if cfg.CustomInstructions != "" {
 		fmt.Fprintf(&b, "Founder notes: %s\n", cfg.CustomInstructions)
 	}
+
+	// Who is SENDING. Fenced and labelled because it is easy to misread as
+	// targeting: a user whose own job is "Recruiter" is not asking to target
+	// recruiters, and a "Just me" team is not a signal to target solo founders.
+	if q := s.store.GetOnboardingQuestions(ctx, campaignID); !q.Empty() {
+		b.WriteString("\nABOUT THE SENDER (their own team — NOT the target buyer.\n")
+		b.WriteString("Use this only for tone, framing and credibility. NEVER derive\n")
+		b.WriteString("target titles, industries or company sizes from it):\n")
+		if q.Role != "" {
+			fmt.Fprintf(&b, "  Their job: %s\n", q.Role)
+		}
+		if q.CompanySize != "" {
+			fmt.Fprintf(&b, "  Their team size: %s\n", q.CompanySize)
+		}
+		if q.Goal != "" {
+			fmt.Fprintf(&b, "  What they want from this: %s\n", q.Goal)
+		}
+	}
 	return profile, b.String(), nil
 }

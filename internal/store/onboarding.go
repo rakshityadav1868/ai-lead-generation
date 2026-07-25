@@ -666,3 +666,50 @@ func (s *Store) SaveFirstDraft(ctx context.Context, campaignID string, lead Laun
 	}
 	return nil
 }
+
+// OnboardingQuestions is who the user is, collected once during onboarding.
+// It describes the SENDER and their team — never the target buyer.
+type OnboardingQuestions struct {
+	Source      string
+	Role        string
+	CompanySize string
+	Goal        string
+}
+
+// Empty reports whether nothing was answered, so callers can skip rendering an
+// all-blank block into a prompt.
+func (q OnboardingQuestions) Empty() bool {
+	return strings.TrimSpace(q.Source) == "" && strings.TrimSpace(q.Role) == "" &&
+		strings.TrimSpace(q.CompanySize) == "" && strings.TrimSpace(q.Goal) == ""
+}
+
+// GetOnboardingQuestions loads the onboarding answers for the user who owns this
+// campaign. Missing columns (migration 019 not applied) or no row yield an empty
+// struct: these answers shape tone, so their absence must never fail a job.
+func (s *Store) GetOnboardingQuestions(ctx context.Context, campaignID string) OnboardingQuestions {
+	var q OnboardingQuestions
+	if s == nil || s.pool == nil || strings.TrimSpace(campaignID) == "" {
+		return q
+	}
+	var src, role, size, goal *string
+	err := s.pool.QueryRow(ctx, `
+		select os.q_source, os.q_role, os.q_company_size, os.q_goal
+		from onboarding_states os
+		join campaigns c on c.user_id = os.user_id
+		where c.id = $1
+		limit 1`, campaignID).Scan(&src, &role, &size, &goal)
+	if err != nil {
+		return q
+	}
+	deref := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return strings.TrimSpace(*p)
+	}
+	q.Source = deref(src)
+	q.Role = deref(role)
+	q.CompanySize = deref(size)
+	q.Goal = deref(goal)
+	return q
+}

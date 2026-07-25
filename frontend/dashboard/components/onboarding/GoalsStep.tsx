@@ -11,6 +11,9 @@ import {
   saveCampaignGoals,
   startCampaignSuggestion,
   type CampaignAnswers,
+  ONBOARDING_SOURCES,
+  ONBOARDING_ROLES,
+  ONBOARDING_TEAM_SIZES,
   type JobView,
 } from "@/lib/onboarding/actions";
 import { JobProgress } from "./JobProgress";
@@ -21,6 +24,7 @@ import {
   StepCard,
   StepHeading,
   TagEditor,
+  TextArea,
   TextField,
 } from "./primitives";
 
@@ -70,7 +74,45 @@ function answersFrom(source: Record<string, unknown>): CampaignAnswers {
     objections: arr(source.objections),
     // Prefer AI-suggested category; never hard-default to lead_generation.
     product_category: str(source.product_category, ""),
+    q_source: str(source.q_source, ""),
+    q_role: str(source.q_role, ""),
+    q_company_size: str(source.q_company_size, ""),
+    q_goal: str(source.q_goal, ""),
   };
+}
+
+/** A labelled dropdown with a "choose" placeholder, matching the step's fields. */
+function QuestionSelect({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full h-10 rounded-xl border border-ink/10 bg-white px-3 text-[13px] text-ink outline-none focus-visible:border-leaf-500 focus-visible:ring-2 focus-visible:ring-leaf-200"
+      >
+        <option value="">Select…</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 }
 
 export function GoalsStep({
@@ -239,6 +281,52 @@ export function GoalsStep({
               onChange={(v) => set("objections", v)}
             />
 
+          </StepCard>
+
+          <StepCard className="space-y-6">
+            <div>
+              <h3 className="text-[15px] font-semibold text-ink">Tell us about you</h3>
+              <p className="mt-1 text-[13px] leading-relaxed text-mist">
+                Who is doing the outreach, not who you are targeting. A solo
+                founder and a 200-person sales team selling the same product
+                need very different framing.
+              </p>
+            </div>
+            <div className="grid gap-6 sm:grid-cols-2">
+              <QuestionSelect
+                id="q-source"
+                label="Where did you hear about us?"
+                value={answers.q_source ?? ""}
+                options={ONBOARDING_SOURCES}
+                onChange={(v) => set("q_source", v)}
+              />
+              <QuestionSelect
+                id="q-role"
+                label="What is your job?"
+                value={answers.q_role ?? ""}
+                options={ONBOARDING_ROLES}
+                onChange={(v) => set("q_role", v)}
+              />
+            </div>
+            <QuestionSelect
+              id="q-size"
+              label="Company size"
+              value={answers.q_company_size ?? ""}
+              options={ONBOARDING_TEAM_SIZES}
+              onChange={(v) => set("q_company_size", v)}
+            />
+            <div>
+              <FieldLabel htmlFor="q-goal">
+                What do you want this to help with?
+              </FieldLabel>
+              <TextArea
+                id="q-goal"
+                rows={3}
+                value={answers.q_goal ?? ""}
+                onChange={(e) => set("q_goal", e.target.value)}
+                placeholder="Example: find SaaS founders and start LinkedIn outreach"
+              />
+            </div>
           </StepCard>
 
           <ErrorNote message={error} />
