@@ -59,7 +59,13 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 
 			s.stage(jobID, "discovery", "Planning LinkedIn people search…", 18)
 			s.stage(jobID, "leads", "Finding people whose job needs your product…", 30)
-			res, derr := s.runUnipileDiscovery(ctx, req.UserID, req.CampaignID, true)
+			// Setup pass, not a full run: 6 title + 6 keyword searches instead of
+			// 12 + 16. This is the very first thing a freshly connected LinkedIn
+			// account ever does, and a free account's commercial-use limit is low
+			// enough that a full-width run can trip it on day one. Omentir halves
+			// its onboarding pass the same way (initialLeadTarget). The recurring
+			// 8h batch runs at full width once the account is warm.
+			res, derr := s.runUnipileDiscovery(ctx, req.UserID, req.CampaignID, false)
 			if derr != nil {
 				// Surface the reason rather than reporting an empty run: "not
 				// configured", "LinkedIn not connected" and "found nobody" are
