@@ -99,6 +99,11 @@ export interface Contact {
   linkedin: string;
   linkedinUrl: string;
   confidence: number;
+  /**
+   * Concrete evidence behind `confidence`, from the LLM scorer. Empty for rows
+   * scored by the legacy keyword heuristic, which has no real evidence to cite.
+   */
+  scoreReasons: string[];
   /** Human reason this person was found (signal + ICP / comment). */
   why: string;
   /** Clean signal label for the SIGNAL column. */

@@ -320,9 +320,26 @@ function sourceChannel(signals: unknown): string {
 }
 
 /**
+ * True when the row's score came from the Unipile engine's LLM scorer rather
+ * than the keyword heuristic below. Those rows carry a "unipile" source tag and
+ * the scorer's evidence in confidence_reasons.
+ */
+function hasLLMFitScore(sources: string[] | null, reasons: string[] | null): boolean {
+  const tagged = (sources ?? []).some((s) => s.trim().toLowerCase() === "unipile");
+  return tagged && (reasons ?? []).length > 0;
+}
+
+/**
  * Real fit score (0–100) for Contacts fire icons.
  * 3🔥 ≥80 · 2🔥 55–79 · 1🔥 <55
  * Weights signal type, title seniority / ICP-ish language, and hiring proof.
+ *
+ * This is the LEGACY path, for rows with no genuine score (Clay / crawler).
+ * Leads scored by the Unipile engine bypass it entirely — see the caller.
+ * Blending an LLM verdict into this would corrupt it three ways: the stored
+ * value only carries 15% weight, `icp_match` is capped at 70 (every Unipile
+ * lead is icp_match, so 3🔥 would be unreachable), and the seniority table is
+ * written for sales titles and mis-scores every other buyer function.
  */
 function scoreContactFire(input: {
   stored?: number | null;
@@ -875,16 +892,23 @@ function buildGtmData(
     }
 
     const role = p.title || p.role || "Decision Maker";
-    // Live fire score from signal + title + proof (not flat 85/95 for everyone).
-    const confidence = scoreContactFire({
-      stored: p.confidence,
-      signalKinds: productSignalKinds(p.signals),
-      title: role,
-      company: companyName,
-      why,
-      proofUrl,
-      source: sourceLabel,
-    });
+    // A real LLM fit judgement is used verbatim; only rows without one fall
+    // back to the keyword heuristic.
+    const scoredByLLM = hasLLMFitScore(p.sources, p.confidence_reasons);
+    const confidence = scoredByLLM
+      ? (p.confidence ?? 0)
+      : scoreContactFire({
+          stored: p.confidence,
+          signalKinds: productSignalKinds(p.signals),
+          title: role,
+          company: companyName,
+          why,
+          proofUrl,
+          source: sourceLabel,
+        });
+    // Shown as the "why this scored what it did" evidence. Heuristic rows have
+    // no real evidence to show, so they stay empty rather than inventing some.
+    const scoreReasons = scoredByLLM ? (p.confidence_reasons ?? []) : [];
 
     const vis = (p.visibility_state || "visible").toLowerCase();
     const isHidden = vis === "auto_hidden" || vis === "hidden";
@@ -965,6 +989,7 @@ function buildGtmData(
       linkedin,
       linkedinUrl,
       confidence,
+      scoreReasons,
       why,
       signal,
       status,

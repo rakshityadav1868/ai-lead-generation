@@ -11,6 +11,8 @@ export const PeopleRepository = {
         p.linkedin_url,
         coalesce(nullif(p.photo_url, ''), '') as photo_url,
         p.email, p.confidence, p.reason_discovered,
+        coalesce(p.confidence_reasons, '{}') as confidence_reasons,
+        coalesce(p.sources, '{}') as sources,
         coalesce(p.signals, '[]'::jsonb) as signals,
         p.is_best_contact, p.status, p.created_at,
         c.name                 as company_name,
@@ -63,6 +65,9 @@ export const PeopleRepository = {
         and p.linkedin_url is not null
         and btrim(p.linkedin_url) <> ''
         and p.linkedin_url ilike '%/in/%'
-      order by p.created_at asc`;
+      -- Best fit first: the score is now a real LLM judgement of whether this
+      -- person's job needs the product, so it is the most useful ordering.
+      -- created_at breaks ties so the list stays stable between loads.
+      order by p.confidence desc nulls last, p.created_at desc`;
   },
 };

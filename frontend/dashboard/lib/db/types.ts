@@ -107,6 +107,14 @@ export interface PersonRow {
   photo_url?: string | null;
   email: string | null;
   confidence: number | null;
+  /**
+   * Concrete reasons behind `confidence`. For Unipile-discovered leads these
+   * are the LLM scorer's evidence; for older heuristic leads it is the single
+   * "why found" line.
+   */
+  confidence_reasons: string[] | null;
+  /** people.sources labels, e.g. ["unipile"] or ["clay"]. */
+  sources: string[] | null;
   reason_discovered: string | null;
   signals: { Kind?: string; Text?: string; url?: string; why?: string; proof?: string; photo?: string }[];
   is_best_contact: boolean;

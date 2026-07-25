@@ -12,25 +12,54 @@ import { correctRelation, hideContact, unhideContact } from "@/lib/api/classific
 // 1 fire  = confidence < 55   (cool — weak ICP / fill)
 // 2 fires = confidence 55-79  (warm — solid fit)
 // 3 fires = confidence >= 80  (hot — strong signal + senior ICP title)
-function FireScore({ confidence }: { confidence: number }) {
+function FireScore({
+  confidence,
+  reasons,
+}: {
+  confidence: number;
+  reasons?: string[];
+}) {
   const filled = confidence >= 80 ? 3 : confidence >= 55 ? 2 : 1;
+  const score = Math.round(confidence);
+  const evidence = (reasons ?? []).filter((r) => r.trim());
+  // Scored leads state WHY. A number with no reasoning is the thing that makes
+  // a score untrustworthy, so the evidence rides along wherever the score does.
+  const title = evidence.length
+    ? `Fit score ${score} / 100\n\n${evidence.map((r) => `• ${r}`).join("\n")}`
+    : `Fit score ${score} / 100`;
+
   return (
-    <span
-      className="inline-flex items-center gap-0.5"
-      aria-label={`Priority: ${filled} of 3 · score ${Math.round(confidence)}`}
-      title={`Fit score ${Math.round(confidence)} / 100`}
-    >
-      {[1, 2, 3].map((i) => (
+    <span className="inline-flex flex-col gap-0.5">
+      <span
+        className="inline-flex items-center gap-1"
+        aria-label={
+          evidence.length
+            ? `Priority: ${filled} of 3 · score ${score}. ${evidence.join(". ")}`
+            : `Priority: ${filled} of 3 · score ${score}`
+        }
+        title={title}
+      >
+        {[1, 2, 3].map((i) => (
+          <span
+            key={i}
+            className={cn(
+              "text-[15px] leading-none select-none",
+              i <= filled ? "opacity-100" : "opacity-20",
+            )}
+          >
+            🔥
+          </span>
+        ))}
+        <span className="text-[11px] tabular-nums text-ink-soft">{score}</span>
+      </span>
+      {evidence.length ? (
         <span
-          key={i}
-          className={cn(
-            "text-[15px] leading-none select-none",
-            i <= filled ? "opacity-100" : "opacity-20",
-          )}
+          className="max-w-[15rem] text-[11px] leading-snug text-mist line-clamp-2"
+          title={evidence.map((r) => `• ${r}`).join("\n")}
         >
-          🔥
+          {evidence[0]}
         </span>
-      ))}
+      ) : null}
     </span>
   );
 }
@@ -514,7 +543,7 @@ function ContactRow({
 
       {/* SCORE (fire) */}
       <td className="px-4 py-3">
-        <FireScore confidence={c.confidence} />
+        <FireScore confidence={c.confidence} reasons={c.scoreReasons} />
       </td>
 
       {/* OUTREACH STEP */}
