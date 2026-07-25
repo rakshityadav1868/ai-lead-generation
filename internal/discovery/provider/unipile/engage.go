@@ -138,20 +138,50 @@ func (c *Client) engagers(ctx context.Context, path, accountID string, limit int
 	return out, nil
 }
 
-// actorFromEngagement pulls the person out of a comment/reaction item, trying the
-// nested author/user/from/profile keys in Omentir's order, then falling back to
-// the item's own top-level fields (some reaction endpoints return the reactor
-// inline rather than nested).
+// actorFromEngagement pulls the person out of a comment or reaction item.
+//
+// The two endpoints do NOT share a shape, which is why "author" is decoded
+// lazily instead of straight into a rawProfile:
+//
+//	reactions: {"author": {"id":…, "name":…, "headline":…, "profile_url":…}}
+//	comments:  {"author": "Jane Doe",           ← display name, a STRING
+//	            "author_details": {"id":…, "headline":…, "profile_url":…}}
+//
+// Decoding the comment form into a rawProfile fails on that string, and the
+// old fallback then picked up the COMMENT's own id with no name — which reads
+// as an anonymized profile and gets dropped. That silently discarded every
+// commenter, the highest-intent signal the engine has.
 func actorFromEngagement(raw json.RawMessage) rawProfile {
 	var nested struct {
-		Author  *rawProfile `json:"author"`
-		User    *rawProfile `json:"user"`
-		From    *rawProfile `json:"from"`
-		Profile *rawProfile `json:"profile"`
+		Author        json.RawMessage `json:"author"`
+		AuthorDetails *rawProfile     `json:"author_details"`
+		User          *rawProfile     `json:"user"`
+		From          *rawProfile     `json:"from"`
+		Profile       *rawProfile     `json:"profile"`
 	}
 	if err := json.Unmarshal(raw, &nested); err == nil {
-		for _, a := range []*rawProfile{nested.Author, nested.User, nested.From, nested.Profile} {
-			if a != nil && (a.ProviderID != "" || a.ID != "" || a.PublicIdentifier != "" || a.Name != "") {
+		// Comment form: profile in author_details, display name alongside it.
+		if nested.AuthorDetails != nil {
+			p := *nested.AuthorDetails
+			if strings.TrimSpace(p.Name) == "" {
+				var name string
+				if json.Unmarshal(nested.Author, &name) == nil {
+					p.Name = strings.TrimSpace(name)
+				}
+			}
+			if usableActor(p) {
+				return p
+			}
+		}
+		// Reaction form: author is the profile object itself.
+		if len(nested.Author) > 0 {
+			var p rawProfile
+			if json.Unmarshal(nested.Author, &p) == nil && usableActor(p) {
+				return p
+			}
+		}
+		for _, a := range []*rawProfile{nested.User, nested.From, nested.Profile} {
+			if a != nil && usableActor(*a) {
 				return *a
 			}
 		}
@@ -159,6 +189,11 @@ func actorFromEngagement(raw json.RawMessage) rawProfile {
 	var self rawProfile
 	_ = json.Unmarshal(raw, &self)
 	return self
+}
+
+// usableActor reports whether a decoded actor carries enough identity to keep.
+func usableActor(p rawProfile) bool {
+	return p.ProviderID != "" || p.ID != "" || p.PublicIdentifier != "" || p.Name != ""
 }
 
 // parsePostRefs decodes a page of posts into PostRefs (shared by SearchPosts and
