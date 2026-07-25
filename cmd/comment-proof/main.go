@@ -48,8 +48,8 @@ func main() {
 		os.Exit(1)
 	}
 	want := map[string]string{
-		"singhsaksham":  "Saksham Singh",
-		"gtmabhisingh":  "Abhishek Singh",
+		"singhsaksham": "Saksham Singh",
+		"gtmabhisingh": "Abhishek Singh",
 	}
 	fmt.Printf("Total non-staff comment findings: %d\n\n", len(findings))
 	found := map[string]bool{}

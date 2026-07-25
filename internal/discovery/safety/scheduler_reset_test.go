@@ -50,4 +50,3 @@ func TestSafetyScheduler_IsBudgetExhausted_AfterDrain(t *testing.T) {
 		t.Error("scheduler with budget < RiskCompanyVisit should report exhausted")
 	}
 }
-

@@ -51,16 +51,16 @@ DO NOT wrap output in markdown code blocks. Return raw JSON text only.`
 
 // Assessment is the parsed committee output.
 type Assessment struct {
-	ExecutiveSummary     string                      `json:"executive_summary"`
-	DimensionAssessments []DimensionClaim            `json:"dimension_assessments"`
-	BuyingSignals        []research.CitedStatement   `json:"buying_signals"`
-	NegativeSignals      []research.CitedStatement   `json:"negative_signals"`
-	Risks                []string                    `json:"risks"`
-	OpenQuestions        []string                    `json:"open_questions"`
-	RejectionArguments   []research.CitedStatement   `json:"rejection_arguments"`
-	ApprovalArgument     *research.CitedStatement    `json:"approval_argument,omitempty"`
-	Recommendation       string                      `json:"recommendation"`
-	Usage                llm.TokenUsage              `json:"-"`
+	ExecutiveSummary     string                    `json:"executive_summary"`
+	DimensionAssessments []DimensionClaim          `json:"dimension_assessments"`
+	BuyingSignals        []research.CitedStatement `json:"buying_signals"`
+	NegativeSignals      []research.CitedStatement `json:"negative_signals"`
+	Risks                []string                  `json:"risks"`
+	OpenQuestions        []string                  `json:"open_questions"`
+	RejectionArguments   []research.CitedStatement `json:"rejection_arguments"`
+	ApprovalArgument     *research.CitedStatement  `json:"approval_argument,omitempty"`
+	Recommendation       string                    `json:"recommendation"`
+	Usage                llm.TokenUsage            `json:"-"`
 }
 
 // DimensionClaim is a per-dimension committee judgement.
@@ -100,9 +100,9 @@ func (a *LLMArbiter) Assess(
 			Business ltypes.BusinessUnderstanding `json:"business_understanding"`
 			Customer ltypes.CustomerUnderstanding `json:"customer_understanding"`
 		} `json:"icp"`
-		Company  research.CompanyDossier    `json:"company"`
-		Findings []research.Finding         `json:"deterministic_findings"`
-		Evidence []promptEvidence           `json:"evidence"`
+		Company  research.CompanyDossier `json:"company"`
+		Findings []research.Finding      `json:"deterministic_findings"`
+		Evidence []promptEvidence        `json:"evidence"`
 	}{}
 	payload.ICP.Business = icp.BusinessUnderstanding
 	payload.ICP.Customer = icp.CustomerUnderstanding

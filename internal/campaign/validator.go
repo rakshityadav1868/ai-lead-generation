@@ -7,7 +7,7 @@ import (
 )
 
 // Validate normalizes and checks the campaign configuration for consistency, limits, and completeness.
-// Lead-ready / Clay-ready ICP requires non-empty buyer titles, industries, concrete regions
+// A lead-ready ICP requires non-empty buyer titles, industries, concrete regions
 // (not Global-only), company size or employee band, and a job-change window (default 150).
 func (c *CampaignConfig) Validate() error {
 	// First, normalize inputs (trim space, deduplicate, normalize capitalization)
@@ -30,7 +30,7 @@ func (c *CampaignConfig) Validate() error {
 		}
 	}
 
-	// 2. Ideal Customer - required for Clay / lead export
+	// 2. Ideal Customer - required for discovery
 	if len(c.IdealCustomer.Industries) == 0 {
 		return errors.New("ideal customer: at least one industry is required")
 	}
@@ -162,12 +162,6 @@ func (c *CampaignConfig) Validate() error {
 	}
 
 	return nil
-}
-
-// ValidateForClay is an alias that makes intent explicit: same rules as Validate
-// after Normalize (required ICP for Clay export).
-func (c *CampaignConfig) ValidateForClay() error {
-	return c.Validate()
 }
 
 func validateCompanySize(size CompanySize) error {

@@ -21,7 +21,7 @@ import (
 const (
 	fetchTimeout = 20 * time.Second
 	maxBodyBytes = 1 * 1024 * 1024 // 1 MB per page
-	maxMarkdown  = 8000             // chars - keeps LLM prompts manageable
+	maxMarkdown  = 8000            // chars - keeps LLM prompts manageable
 	fetchUA      = "Mozilla/5.0 (compatible; MarketResearchBot/1.0)"
 )
 

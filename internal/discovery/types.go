@@ -143,4 +143,3 @@ type RetryItem struct {
 	NextRetry time.Time `json:"next_retry"`
 	LastErr   string    `json:"last_err"`
 }
-

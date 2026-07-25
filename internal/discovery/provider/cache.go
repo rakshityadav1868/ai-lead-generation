@@ -40,8 +40,8 @@ func WithCache(p Provider, c Cache) Provider {
 	return &CachingProvider{inner: p, cache: c}
 }
 
-func (c *CachingProvider) Name() string                 { return c.inner.Name() }
-func (c *CachingProvider) Capabilities() []Capability   { return c.inner.Capabilities() }
+func (c *CachingProvider) Name() string               { return c.inner.Name() }
+func (c *CachingProvider) Capabilities() []Capability { return c.inner.Capabilities() }
 
 // Fetch returns a cached result when present, otherwise calls the inner provider
 // and stores the result. Errors are never cached (a transient failure must not

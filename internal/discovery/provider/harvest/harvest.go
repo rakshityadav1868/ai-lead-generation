@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	defaultBase          = "https://api.apify.com/v2"
-	profileSearchActorID = "harvestapi~linkedin-profile-search"
+	defaultBase           = "https://api.apify.com/v2"
+	profileSearchActorID  = "harvestapi~linkedin-profile-search"
 	profileScraperActorID = "harvestapi~linkedin-profile-scraper"
 	// companyDetailActorID scrapes a company's LinkedIn page (no cookies, bulk) to
 	// backfill website/industry/description - the firmographics profile-search omits.

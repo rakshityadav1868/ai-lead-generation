@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/linkedin/parser"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/merge"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
@@ -319,9 +319,9 @@ func (e *EnrichmentEngine) Enrich(ctx context.Context, c *merge.CandidateCompany
 	payload := struct {
 		Company  *merge.CandidateCompany `json:"company"`
 		Websites []struct {
-			URL      string `json:"url"`
-			Title    string `json:"title"`
-			Content  string `json:"content"`
+			URL     string `json:"url"`
+			Title   string `json:"title"`
+			Content string `json:"content"`
 		} `json:"websites"`
 	}{
 		Company: c,

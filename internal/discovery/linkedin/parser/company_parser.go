@@ -155,10 +155,18 @@ func ParseCompany(page types.RawPage) (*CompanyEntity, error) {
 				Confidence:   src.ParserCertainty,
 			}
 		}
-		if e.OrganizationURN == "" { e.OrganizationURN = src.OrganizationURN }
-		if e.OrganizationID == "" { e.OrganizationID = src.OrganizationID }
-		if e.Source == "unknown" || e.Source == "" { e.Source = src.Source }
-		if e.ParserCertainty < src.ParserCertainty { e.ParserCertainty = src.ParserCertainty }
+		if e.OrganizationURN == "" {
+			e.OrganizationURN = src.OrganizationURN
+		}
+		if e.OrganizationID == "" {
+			e.OrganizationID = src.OrganizationID
+		}
+		if e.Source == "unknown" || e.Source == "" {
+			e.Source = src.Source
+		}
+		if e.ParserCertainty < src.ParserCertainty {
+			e.ParserCertainty = src.ParserCertainty
+		}
 	}
 
 	// 1. Rendered DOM (structured)

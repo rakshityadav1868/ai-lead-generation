@@ -135,11 +135,11 @@ func TestProvider_ImplementsInterface(t *testing.T) {
 
 func TestIdentifierFromURL(t *testing.T) {
 	cases := map[string]string{
-		"https://www.linkedin.com/in/satyanadella/":  "satyanadella",
-		"https://linkedin.com/company/acme?trk=x":     "acme",
-		"linkedin.com/in/jane-doe-123":                 "jane-doe-123",
-		"ACoAAB123":                                    "ACoAAB123",
-		"janedoe":                                      "janedoe",
+		"https://www.linkedin.com/in/satyanadella/": "satyanadella",
+		"https://linkedin.com/company/acme?trk=x":   "acme",
+		"linkedin.com/in/jane-doe-123":              "jane-doe-123",
+		"ACoAAB123":                                 "ACoAAB123",
+		"janedoe":                                   "janedoe",
 	}
 	for in, want := range cases {
 		if got := identifierFromURL(in); got != want {

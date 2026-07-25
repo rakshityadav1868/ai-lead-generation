@@ -113,21 +113,21 @@ type ExtractorPerf struct {
 type PipelineMetrics struct {
 	mu sync.Mutex
 
-	PagesLoaded              int                      `json:"pages_loaded"`
-	PagesFiltered            int                      `json:"pages_filtered"`
-	EntitiesExtracted        int                      `json:"entities_extracted"`
-	RelationshipsCreated     int                      `json:"relationships_created"`
-	DuplicatesRemoved        int                      `json:"duplicates_removed"`
-	ConfidenceDistribution   map[string]int           `json:"confidence_distribution"`
-	ReasoningDuration        time.Duration            `json:"reasoning_duration"`
-	GraphBuildDuration       time.Duration            `json:"graph_build_duration"`
-	ValidationErrors         int                      `json:"validation_errors"`
-	ExtractorFailures        map[string]string        `json:"extractor_failures"`
+	PagesLoaded            int               `json:"pages_loaded"`
+	PagesFiltered          int               `json:"pages_filtered"`
+	EntitiesExtracted      int               `json:"entities_extracted"`
+	RelationshipsCreated   int               `json:"relationships_created"`
+	DuplicatesRemoved      int               `json:"duplicates_removed"`
+	ConfidenceDistribution map[string]int    `json:"confidence_distribution"`
+	ReasoningDuration      time.Duration     `json:"reasoning_duration"`
+	GraphBuildDuration     time.Duration     `json:"graph_build_duration"`
+	ValidationErrors       int               `json:"validation_errors"`
+	ExtractorFailures      map[string]string `json:"extractor_failures"`
 	// ExtractorDurations records the wall-clock execution time per extractor.
-	ExtractorDurations       map[string]time.Duration `json:"extractor_durations"`
-	LoaderDuration           time.Duration            `json:"loader_duration"`
-	ProjectionDuration       time.Duration            `json:"projection_duration"`
-	ExtractorPerfs           []ExtractorPerf          `json:"extractor_perfs"`
+	ExtractorDurations map[string]time.Duration `json:"extractor_durations"`
+	LoaderDuration     time.Duration            `json:"loader_duration"`
+	ProjectionDuration time.Duration            `json:"projection_duration"`
+	ExtractorPerfs     []ExtractorPerf          `json:"extractor_perfs"`
 }
 
 // NewPipelineMetrics creates metrics with initialized maps.

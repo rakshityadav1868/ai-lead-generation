@@ -110,13 +110,13 @@ func ApplyToGraph(g *graph.KnowledgeGraph, candidateNodeID string, r research.Re
 
 	// ── Report node ─────────────────────────────────────────────────────────
 	reportJSON, _ := json.Marshal(struct {
-		ExecutiveSummary string                                                  `json:"executive_summary"`
-		ICPMatch         map[research.Dimension]research.DimensionAssessment    `json:"icp_match"`
-		BuyingSignals    []research.CitedStatement                              `json:"buying_signals"`
-		NegativeSignals  []research.CitedStatement                              `json:"negative_signals"`
-		Risks            []string                                               `json:"risks"`
-		OpenQuestions    []string                                               `json:"open_questions"`
-		Coverage         map[research.Dimension]float64                         `json:"coverage"`
+		ExecutiveSummary string                                              `json:"executive_summary"`
+		ICPMatch         map[research.Dimension]research.DimensionAssessment `json:"icp_match"`
+		BuyingSignals    []research.CitedStatement                           `json:"buying_signals"`
+		NegativeSignals  []research.CitedStatement                           `json:"negative_signals"`
+		Risks            []string                                            `json:"risks"`
+		OpenQuestions    []string                                            `json:"open_questions"`
+		Coverage         map[research.Dimension]float64                      `json:"coverage"`
 	}{r.ExecutiveSummary, r.ICPMatch, r.BuyingSignals, r.NegativeSignals, r.Risks, r.OpenQuestions, r.Coverage})
 
 	reportNode := &graph.Node{

@@ -16,8 +16,8 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/config"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/discovery"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/fetcher"
-	crawlermarkdown "github.com/rakshityadav1868/ai-lead-generation/internal/crawler/markdown"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/manifest"
+	crawlermarkdown "github.com/rakshityadav1868/ai-lead-generation/internal/crawler/markdown"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/parser"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/storage"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/crawler/types"
@@ -242,8 +242,6 @@ func (c *Impl) Crawl(ctx context.Context, cfg config.CrawlConfig) (*types.CrawlS
 		if colSegment := getCollectionSegment(raw.URL); colSegment != "" {
 			collectionVisitedCounts[colSegment]++
 		}
-
-
 
 		// Parse
 		parsed, err := parse.Parse(raw)

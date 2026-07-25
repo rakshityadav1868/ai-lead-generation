@@ -19,11 +19,11 @@ import (
 
 // Resolver fetches and optionally disk-caches real profile photos.
 type Resolver struct {
-	HTTP    *http.Client
+	HTTP     *http.Client
 	CacheDir string
 	// memory cache slug → photo URL (or "" if known miss)
-	mu    sync.RWMutex
-	mem   map[string]string
+	mu  sync.RWMutex
+	mem map[string]string
 }
 
 // New builds a resolver. CacheDir defaults to .cache/avatars under cwd.

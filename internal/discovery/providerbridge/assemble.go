@@ -31,7 +31,6 @@ func SetSignalRepository(repo signalstore.Repository) {
 	signalRepo = repo
 }
 
-
 // The provider layer is the entire discovery path - every source is an API
 // provider (no LinkedIn browser crawler). Which SOURCES participate is decided by
 // which credentials are present; a provider with no key is simply never

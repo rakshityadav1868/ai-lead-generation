@@ -22,8 +22,8 @@ import (
 // The result is a clean, deduplicated set of companies - each carrying the ICP-
 // matched people that are the product's actual output. No company ever repeats.
 type Orchestrator struct {
-	reg    *Registry
-	log    *slog.Logger
+	reg *Registry
+	log *slog.Logger
 	// perProviderTimeout caps how long any single provider call may run so one
 	// slow source can't stall the whole discovery.
 	perProviderTimeout time.Duration

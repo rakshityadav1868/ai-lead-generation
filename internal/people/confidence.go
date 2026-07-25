@@ -53,25 +53,25 @@ func scoreConfidence(p Person, roles []string) ConfidenceBreakdown {
 	_ = strongest
 
 	// 2. Incremental bonuses (Phase 6)
-	
+
 	// Found on Team Page: +15
 	if containsAny(sources, SourceTeamPage) {
 		score += 15
 		reasons = append(reasons, "+ Found on Team Page (+15)")
 	}
-	
+
 	// Found on LinkedIn: +20
 	if containsAny(sources, SourceLinkedInEmployees, SourceLinkedInSearch, SourceLinkedInBrowser) || p.LinkedIn != "" {
 		score += 20
 		reasons = append(reasons, "+ Found on LinkedIn (+20)")
 	}
-	
+
 	// Found on Website: +10
 	if containsAny(sources, SourceWebsite) {
 		score += 10
 		reasons = append(reasons, "+ Found on Company Website (+10)")
 	}
-	
+
 	// Found on multiple sources: +10 per additional source, up to +20
 	if extra := len(sources) - 1; extra > 0 {
 		bonus := extra * 10
@@ -81,7 +81,7 @@ func scoreConfidence(p Person, roles []string) ConfidenceBreakdown {
 		score += bonus
 		reasons = append(reasons, fmt.Sprintf("+ %s independent sources agree", numberWord(len(sources))))
 	}
-	
+
 	// Role matches target list: +15
 	if roleHit {
 		score += 15
@@ -94,7 +94,7 @@ func scoreConfidence(p Person, roles []string) ConfidenceBreakdown {
 	}
 
 	// 3. Incremental deductions (Phase 6)
-	
+
 	// Only one weak source: -10
 	if len(sources) == 1 {
 		s := sources[0]
@@ -103,19 +103,19 @@ func scoreConfidence(p Person, roles []string) ConfidenceBreakdown {
 			reasons = append(reasons, "- Only one weak source (-10)")
 		}
 	}
-	
+
 	// Old evidence (all evidence is > 30 days old): -10
 	if len(p.Evidence) > 0 && !evidenceIsRecent(p.Evidence, time.Now()) {
 		score -= 10
 		reasons = append(reasons, "- Old evidence (>30 days ago) (-10)")
 	}
-	
+
 	// No company confirmation: -15 (not on team, leadership, about, or website)
 	if !containsAny(sources, SourceTeamPage, SourceLeadershipPage, SourceAboutPage, SourceWebsite) {
 		score -= 15
 		reasons = append(reasons, "- No company confirmation (-15)")
 	}
-	
+
 	// Anonymous author: -20
 	if isAnonymousName(p.Name) {
 		score -= 20

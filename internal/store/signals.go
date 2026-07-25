@@ -255,8 +255,8 @@ func (s *Store) ListUserLinkedInCookies(ctx context.Context) ([]string, error) {
 }
 
 // PrimaryUserLinkedInCookie returns exactly one onboarding LinkedIn cookie:
-//  1) Owner of the campaign with the most watcher jobs (active discovery campaign)
-//  2) Else most recently updated onboarding_states row with a non-empty li_at
+//  1. Owner of the campaign with the most watcher jobs (active discovery campaign)
+//  2. Else most recently updated onboarding_states row with a non-empty li_at
 //
 // Used for outreach / invites / single-tenant fallback. Multi-tenant discovery
 // prefers ListCampaignLinkedInSessions + campaign binding.

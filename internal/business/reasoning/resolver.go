@@ -13,41 +13,41 @@ import (
 // dropped.
 var relTypeAliases = map[graph.RelationType]graph.RelationType{
 	// Feature / containment aliases
-	"HAS_FEATURE":  graph.RelTypeContains,
-	"INCLUDES":     graph.RelTypeContains,
-	"CONSISTS_OF":  graph.RelTypeContains,
-	"PART_OF":      graph.RelTypeBelongsTo,
-	"IS_A":         graph.RelTypeBelongsTo,
-	"MEMBER_OF":    graph.RelTypeBelongsTo,
+	"HAS_FEATURE": graph.RelTypeContains,
+	"INCLUDES":    graph.RelTypeContains,
+	"CONSISTS_OF": graph.RelTypeContains,
+	"PART_OF":     graph.RelTypeBelongsTo,
+	"IS_A":        graph.RelTypeBelongsTo,
+	"MEMBER_OF":   graph.RelTypeBelongsTo,
 	// Offering aliases
 	"PROVIDES":    graph.RelTypeOffers,
 	"DELIVERS":    graph.RelTypeOffers,
 	"HAS_PRODUCT": graph.RelTypeOffers,
 	// Technology / build aliases
-	"BUILT_WITH":  graph.RelTypeUses,
-	"POWERED_BY":  graph.RelTypeUses,
-	"RUNS_ON":     graph.RelTypeUses,
-	"BUILT_ON":    graph.RelTypeUses,
+	"BUILT_WITH": graph.RelTypeUses,
+	"POWERED_BY": graph.RelTypeUses,
+	"RUNS_ON":    graph.RelTypeUses,
+	"BUILT_ON":   graph.RelTypeUses,
 	// Support / enabling aliases
 	"ENABLES":     graph.RelTypeSupports,
 	"FACILITATES": graph.RelTypeSupports,
 	"ALLOWS":      graph.RelTypeSupports,
 	// Solving aliases
-	"ADDRESSES":   graph.RelTypeSolves,
-	"FIXES":       graph.RelTypeSolves,
-	"RESOLVES":    graph.RelTypeSolves,
+	"ADDRESSES": graph.RelTypeSolves,
+	"FIXES":     graph.RelTypeSolves,
+	"RESOLVES":  graph.RelTypeSolves,
 	// Targeting aliases
-	"USED_BY":     graph.RelTypeTargets,
-	"AIMED_AT":    graph.RelTypeTargets,
+	"USED_BY":      graph.RelTypeTargets,
+	"AIMED_AT":     graph.RelTypeTargets,
 	"DESIGNED_FOR": graph.RelTypeTargets,
 	// Integration aliases
 	"INTEGRATES":  graph.RelTypeIntegrates,
 	"CONNECTS_TO": graph.RelTypeIntegrates,
 	"WORKS_WITH":  graph.RelTypeIntegrates,
 	// Competition aliases
-	"COMPETES":           graph.RelTypeCompetesWith,
-	"IS_COMPETITOR_OF":   graph.RelTypeCompetesWith,
-	"ALTERNATIVE_TO":     graph.RelTypeCompetesWith,
+	"COMPETES":         graph.RelTypeCompetesWith,
+	"IS_COMPETITOR_OF": graph.RelTypeCompetesWith,
+	"ALTERNATIVE_TO":   graph.RelTypeCompetesWith,
 }
 
 // canonicalizeRelType maps a relationship type to its canonical form.

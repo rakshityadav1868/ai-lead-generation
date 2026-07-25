@@ -4,10 +4,10 @@ import "testing"
 
 func TestParseEmployeeRange(t *testing.T) {
 	cases := []struct {
-		in      string
-		min     int
-		max     int
-		ok      bool
+		in  string
+		min int
+		max int
+		ok  bool
 	}{
 		{"11-50 employees", 11, 50, true},
 		{"1,001-5,000", 1001, 5000, true},

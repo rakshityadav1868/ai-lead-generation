@@ -196,8 +196,8 @@ func websiteKey(c merge.CandidateCompany) string {
 }
 
 type ValidationReport struct {
-	Passed  bool
-	Errors  []string
+	Passed bool
+	Errors []string
 }
 
 func ValidateGraphIntegrity(g *graph.KnowledgeGraph) ValidationReport {

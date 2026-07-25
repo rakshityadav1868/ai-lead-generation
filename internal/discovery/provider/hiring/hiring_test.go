@@ -5,7 +5,7 @@ import "testing"
 func TestGroupByCompany_CollapsesAndDedupes(t *testing.T) {
 	items := []map[string]any{
 		{"companyName": "Acme", "companyLinkedinUrl": "https://linkedin.com/company/acme", "title": "SDR"},
-		{"companyName": "Acme", "companyLinkedinUrl": "https://linkedin.com/company/acme", "title": "SDR"},        // dup role → collapsed
+		{"companyName": "Acme", "companyLinkedinUrl": "https://linkedin.com/company/acme", "title": "SDR"}, // dup role → collapsed
 		{"companyName": "Acme", "companyLinkedinUrl": "https://linkedin.com/company/acme", "title": "Account Executive"},
 		{"companyName": "Beta", "companyUrl": "https://linkedin.com/company/beta", "title": "BDR"},
 	}

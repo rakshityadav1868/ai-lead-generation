@@ -11,7 +11,7 @@ type cbState int
 const (
 	stateClosed   cbState = iota // normal operation
 	stateOpen                    // all requests paused
-	stateHalfOpen               // one probe request allowed
+	stateHalfOpen                // one probe request allowed
 )
 
 // CircuitBreaker trips after threshold consecutive rate-limit signals (HTTP 429

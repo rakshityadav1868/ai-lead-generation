@@ -26,7 +26,7 @@ func TestFingerprintDeterministic(t *testing.T) {
 		Industry:      "SaaS",
 		EmployeeCount: "10-50",
 		Signals:       []string{"Buying Signal B", "Buying Signal A"}, // swapped
-		Specialities:  []string{"Cloud", "AI"},         // swapped
+		Specialities:  []string{"Cloud", "AI"},                        // swapped
 	}
 
 	f1 := GenerateFingerprint(c1)
@@ -118,10 +118,10 @@ func TestCompanyMatchesSuffixAndDomain(t *testing.T) {
 	state := NewDiscoveryState()
 
 	existing := CompanyState{
-		ID: "existing-id",
+		ID:   "existing-id",
 		Name: "Google LLC",
 		CompanyRecord: merge.CandidateCompany{
-			Name: "Google LLC",
+			Name:    "Google LLC",
 			Website: "https://google.com/",
 		},
 	}
@@ -138,7 +138,7 @@ func TestCompanyMatchesSuffixAndDomain(t *testing.T) {
 
 	// Test 2: Website domain mismatch fallback checks
 	candidate2 := merge.CandidateCompany{
-		Name: "Google",
+		Name:    "Google",
 		Website: "http://www.google.com/about",
 	}
 	_, found2 := state.FindCompany(candidate2)

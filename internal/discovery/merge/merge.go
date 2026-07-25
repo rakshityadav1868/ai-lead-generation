@@ -109,14 +109,14 @@ type CandidateCompany struct {
 	Relationships []string `json:"relationships,omitempty"`
 
 	// Enriched company profile schema fields
-	BusinessModel       string   `json:"business_model,omitempty"`
-	Technologies        []string `json:"technologies,omitempty"`
-	BuyingSignals       []string `json:"buying_signals,omitempty"`
-	Products            []string `json:"products,omitempty"`
-	Services            []string `json:"services,omitempty"`
-	Liveness            string   `json:"liveness,omitempty"`
-	ExtractionConfidence int     `json:"extraction_confidence,omitempty"`
-	ExtractionTimestamp string   `json:"extraction_timestamp,omitempty"`
+	BusinessModel        string   `json:"business_model,omitempty"`
+	Technologies         []string `json:"technologies,omitempty"`
+	BuyingSignals        []string `json:"buying_signals,omitempty"`
+	Products             []string `json:"products,omitempty"`
+	Services             []string `json:"services,omitempty"`
+	Liveness             string   `json:"liveness,omitempty"`
+	ExtractionConfidence int      `json:"extraction_confidence,omitempty"`
+	ExtractionTimestamp  string   `json:"extraction_timestamp,omitempty"`
 }
 
 func Merge(companies []CandidateCompany) []CandidateCompany {
@@ -908,16 +908,36 @@ func (c *CandidateCompany) Rebuild() {
 	}
 
 	var reasons []string
-	if uniqueTypes[EvidenceTypeWebsite] { reasons = append(reasons, "✓ Website Verified") }
-	if uniqueTypes[EvidenceTypeHiring] { reasons = append(reasons, "✓ Hiring") }
-	if uniqueTypes[EvidenceTypeFunding] { reasons = append(reasons, "✓ Funding") }
-	if uniqueTypes[EvidenceTypeFounderPost] { reasons = append(reasons, "✓ Founder discussing AI/pain points") }
-	if uniqueTypes[EvidenceTypeEmployeePost] { reasons = append(reasons, "✓ Employee posts") }
-	if uniqueTypes[EvidenceTypeTechnology] { reasons = append(reasons, "✓ Verified Technology stack") }
-	if uniqueTypes[EvidenceTypeCompetitor] { reasons = append(reasons, "✓ Competitor mentions detected") }
-	if uniqueTypes[EvidenceTypeIntegration] { reasons = append(reasons, "✓ Integrations detected") }
-	if uniqueTypes[EvidenceTypeNews] { reasons = append(reasons, "✓ News mentions") }
-	if uniqueTypes[EvidenceTypeCommunity] { reasons = append(reasons, "✓ Community activity") }
+	if uniqueTypes[EvidenceTypeWebsite] {
+		reasons = append(reasons, "✓ Website Verified")
+	}
+	if uniqueTypes[EvidenceTypeHiring] {
+		reasons = append(reasons, "✓ Hiring")
+	}
+	if uniqueTypes[EvidenceTypeFunding] {
+		reasons = append(reasons, "✓ Funding")
+	}
+	if uniqueTypes[EvidenceTypeFounderPost] {
+		reasons = append(reasons, "✓ Founder discussing AI/pain points")
+	}
+	if uniqueTypes[EvidenceTypeEmployeePost] {
+		reasons = append(reasons, "✓ Employee posts")
+	}
+	if uniqueTypes[EvidenceTypeTechnology] {
+		reasons = append(reasons, "✓ Verified Technology stack")
+	}
+	if uniqueTypes[EvidenceTypeCompetitor] {
+		reasons = append(reasons, "✓ Competitor mentions detected")
+	}
+	if uniqueTypes[EvidenceTypeIntegration] {
+		reasons = append(reasons, "✓ Integrations detected")
+	}
+	if uniqueTypes[EvidenceTypeNews] {
+		reasons = append(reasons, "✓ News mentions")
+	}
+	if uniqueTypes[EvidenceTypeCommunity] {
+		reasons = append(reasons, "✓ Community activity")
+	}
 	c.ConfidenceReasons = reasons
 }
 
@@ -929,18 +949,42 @@ func (c *CandidateCompany) CalculateConfidenceScore() int {
 	}
 
 	// 1. Diversity base points
-	if uniqueTypes[EvidenceTypeWebsite] { score += 10 }
-	if uniqueTypes[EvidenceTypeFounderPost] { score += 15 }
-	if uniqueTypes[EvidenceTypeEmployeePost] { score += 5 }
-	if uniqueTypes[EvidenceTypeHiring] { score += 20 }
-	if uniqueTypes[EvidenceTypeFunding] { score += 20 }
-	if uniqueTypes[EvidenceTypeTechnology] { score += 10 }
-	if uniqueTypes[EvidenceTypeCompetitor] { score += 15 }
-	if uniqueTypes[EvidenceTypeIntegration] { score += 10 }
-	if uniqueTypes[EvidenceTypeNews] { score += 10 }
-	if uniqueTypes[EvidenceTypeCommunity] { score += 10 }
-	if uniqueTypes[EvidenceTypePlannerQuery] { score += 5 }
-	if uniqueTypes[EvidenceTypeExpandedQuery] { score += 5 }
+	if uniqueTypes[EvidenceTypeWebsite] {
+		score += 10
+	}
+	if uniqueTypes[EvidenceTypeFounderPost] {
+		score += 15
+	}
+	if uniqueTypes[EvidenceTypeEmployeePost] {
+		score += 5
+	}
+	if uniqueTypes[EvidenceTypeHiring] {
+		score += 20
+	}
+	if uniqueTypes[EvidenceTypeFunding] {
+		score += 20
+	}
+	if uniqueTypes[EvidenceTypeTechnology] {
+		score += 10
+	}
+	if uniqueTypes[EvidenceTypeCompetitor] {
+		score += 15
+	}
+	if uniqueTypes[EvidenceTypeIntegration] {
+		score += 10
+	}
+	if uniqueTypes[EvidenceTypeNews] {
+		score += 10
+	}
+	if uniqueTypes[EvidenceTypeCommunity] {
+		score += 10
+	}
+	if uniqueTypes[EvidenceTypePlannerQuery] {
+		score += 5
+	}
+	if uniqueTypes[EvidenceTypeExpandedQuery] {
+		score += 5
+	}
 
 	// 2. Count contribution (duplicate type bonus)
 	typeCounts := make(map[EvidenceType]int)

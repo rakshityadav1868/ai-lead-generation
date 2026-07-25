@@ -9,15 +9,15 @@ import (
 )
 
 type SafetyScheduler struct {
-	mu           sync.Mutex
-	sequential   sync.Mutex // Serializes browser requests when health score is < 80
-	cfg          Config
-	health       *HealthTracker
-	budget       *RiskBudget
-	behavior     *BehaviorEngine
-	Checkpoint   *CheckpointManager
-	Metrics      *MetricsCollector
-	
+	mu         sync.Mutex
+	sequential sync.Mutex // Serializes browser requests when health score is < 80
+	cfg        Config
+	health     *HealthTracker
+	budget     *RiskBudget
+	behavior   *BehaviorEngine
+	Checkpoint *CheckpointManager
+	Metrics    *MetricsCollector
+
 	sessionStart time.Time
 	lastRotation time.Time
 	isPaused     bool
@@ -55,7 +55,7 @@ func (s *SafetyScheduler) BeforeAction(ctx context.Context, action ActionType, u
 	}
 
 	if !s.budget.CanAfford(riskPoints) {
-		return false, fmt.Errorf("safety_scheduler: action rejected due to insufficient risk budget (remaining: %d, required: %d)", 
+		return false, fmt.Errorf("safety_scheduler: action rejected due to insufficient risk budget (remaining: %d, required: %d)",
 			s.budget.GetRemaining(), riskPoints)
 	}
 

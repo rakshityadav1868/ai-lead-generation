@@ -176,7 +176,7 @@ func TestIncrementalMerge_DeltaAndNoDuplicates(t *testing.T) {
 		{Name: "Bob Smith", Title: "CTO", CreatedAt: created, UpdatedAt: created, Confidence: 80},
 	}
 	fresh := []Person{
-		{Name: "Jane Founder", Title: "CEO", Confidence: 92}, // re-found
+		{Name: "Jane Founder", Title: "CEO", Confidence: 92},         // re-found
 		{Name: "Carol New", Title: "VP Engineering", Confidence: 70}, // delta
 	}
 

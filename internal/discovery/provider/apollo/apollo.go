@@ -98,18 +98,18 @@ type apolloSearchResponse struct {
 }
 
 type apolloPerson struct {
-	Name        string           `json:"name"`
-	FirstName   string           `json:"first_name"`
-	LastName    string           `json:"last_name"`
-	Title       string           `json:"title"`
-	Email       string           `json:"email"`
-	EmailStatus string           `json:"email_status"`
-	LinkedInURL string           `json:"linkedin_url"`
-	Seniority   string           `json:"seniority"`
-	City        string           `json:"city"`
-	State       string           `json:"state"`
-	Country     string           `json:"country"`
-	Org         *apolloOrg       `json:"organization"`
+	Name        string     `json:"name"`
+	FirstName   string     `json:"first_name"`
+	LastName    string     `json:"last_name"`
+	Title       string     `json:"title"`
+	Email       string     `json:"email"`
+	EmailStatus string     `json:"email_status"`
+	LinkedInURL string     `json:"linkedin_url"`
+	Seniority   string     `json:"seniority"`
+	City        string     `json:"city"`
+	State       string     `json:"state"`
+	Country     string     `json:"country"`
+	Org         *apolloOrg `json:"organization"`
 }
 
 type apolloOrg struct {
@@ -207,12 +207,12 @@ func mapApollo(ap apolloPerson) (provider.Person, *provider.Company) {
 		person.CompanyDomain = firstNonEmpty(ap.Org.PrimaryDomain, ap.Org.WebsiteURL)
 		person.CompanyLinkedIn = ap.Org.LinkedInURL
 		comp = &provider.Company{
-			Domain:       firstNonEmpty(ap.Org.PrimaryDomain, ap.Org.WebsiteURL),
-			Website:      ap.Org.WebsiteURL,
-			Name:         ap.Org.Name,
-			Industry:     ap.Org.Industry,
-			LinkedInURL:  ap.Org.LinkedInURL,
-			Location:     strings.Trim(strings.Join(nonEmpty(ap.Org.City, ap.Org.Country), ", "), ", "),
+			Domain:      firstNonEmpty(ap.Org.PrimaryDomain, ap.Org.WebsiteURL),
+			Website:     ap.Org.WebsiteURL,
+			Name:        ap.Org.Name,
+			Industry:    ap.Org.Industry,
+			LinkedInURL: ap.Org.LinkedInURL,
+			Location:    strings.Trim(strings.Join(nonEmpty(ap.Org.City, ap.Org.Country), ", "), ", "),
 		}
 		if ap.Org.Founded > 0 {
 			comp.Founded = itoa(ap.Org.Founded)

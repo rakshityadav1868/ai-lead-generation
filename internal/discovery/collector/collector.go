@@ -10,20 +10,20 @@ import (
 )
 
 type CompanyMetadata struct {
-	Name               string   `json:"name"`
-	LinkedInURL        string   `json:"linkedin_url"`
-	Website            string   `json:"website"`
-	About              string   `json:"about"`
-	Description        string   `json:"description"`
-	Industry           string   `json:"industry"`
-	EmployeeCount      string   `json:"employee_count"`
-	Followers          string   `json:"followers"`
-	Headquarters       string   `json:"headquarters"`
-	Location           string   `json:"location"`
-	Founded            string   `json:"founded"`
-	CompanyType        string   `json:"company_type"`
-	Specialities       []string `json:"specialities"`
-	WebsiteDomain      string   `json:"website_domain"`
+	Name                string   `json:"name"`
+	LinkedInURL         string   `json:"linkedin_url"`
+	Website             string   `json:"website"`
+	About               string   `json:"about"`
+	Description         string   `json:"description"`
+	Industry            string   `json:"industry"`
+	EmployeeCount       string   `json:"employee_count"`
+	Followers           string   `json:"followers"`
+	Headquarters        string   `json:"headquarters"`
+	Location            string   `json:"location"`
+	Founded             string   `json:"founded"`
+	CompanyType         string   `json:"company_type"`
+	Specialities        []string `json:"specialities"`
+	WebsiteDomain       string   `json:"website_domain"`
 	ProfileCompleteness string   `json:"profile_completeness"`
 }
 

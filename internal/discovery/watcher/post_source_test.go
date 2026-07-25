@@ -28,7 +28,7 @@ func TestParseCommentPeopleSetsPostSourceNotCompany(t *testing.T) {
 	  }]
 	}`)
 	job := signalstore.WatcherJob{
-		JobKind: signalstore.JobCompetitorPosts,
+		JobKind:   signalstore.JobCompetitorPosts,
 		TargetURL: "https://www.linkedin.com/company/apolloio/",
 	}
 	out := parseCommentPeople(body, job, "urn:li:activity:7476261771201376256")

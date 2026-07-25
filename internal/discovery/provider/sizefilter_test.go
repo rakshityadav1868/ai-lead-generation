@@ -27,10 +27,10 @@ func TestDropOversizedCompanies(t *testing.T) {
 	o := NewOrchestrator(NewRegistry(), slog.Default()) // default ceiling 1000
 	in := []Company{
 		{Name: "SmallCo", EmployeeSize: "11-50"},
-		{Name: "MidCo", EmployeeSize: "501-1000"},   // lower bound 501 → kept
-		{Name: "BigCo", EmployeeSize: "1001-5000"},  // lower bound 1001 → dropped
-		{Name: "Oracle", EmployeeSize: "10000+"},    // dropped
-		{Name: "UnknownCo", EmployeeSize: ""},        // unknown → always kept
+		{Name: "MidCo", EmployeeSize: "501-1000"},  // lower bound 501 → kept
+		{Name: "BigCo", EmployeeSize: "1001-5000"}, // lower bound 1001 → dropped
+		{Name: "Oracle", EmployeeSize: "10000+"},   // dropped
+		{Name: "UnknownCo", EmployeeSize: ""},      // unknown → always kept
 	}
 	got := o.dropOversizedCompanies(in)
 	keep := map[string]bool{}

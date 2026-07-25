@@ -13,16 +13,16 @@ const (
 	ErrNotCompanyLike ParseErrorCode = "not_company_like"
 
 	// Blocked / interstitial pages - the HTML is not a real company profile.
-	ErrLoginWall     ParseErrorCode = "login_wall"
-	ErrAccessDenied  ParseErrorCode = "access_denied"
-	ErrCloudflare    ParseErrorCode = "cloudflare"
-	ErrRateLimited   ParseErrorCode = "rate_limited" // LinkedIn error 1015 / 429
-	ErrCaptcha       ParseErrorCode = "captcha"
-	ErrHumanVerify   ParseErrorCode = "human_verification"
-	ErrEmptyDocument ParseErrorCode = "empty_document"
+	ErrLoginWall          ParseErrorCode = "login_wall"
+	ErrAccessDenied       ParseErrorCode = "access_denied"
+	ErrCloudflare         ParseErrorCode = "cloudflare"
+	ErrRateLimited        ParseErrorCode = "rate_limited" // LinkedIn error 1015 / 429
+	ErrCaptcha            ParseErrorCode = "captcha"
+	ErrHumanVerify        ParseErrorCode = "human_verification"
+	ErrEmptyDocument      ParseErrorCode = "empty_document"
 	ErrAccountRestriction ParseErrorCode = "account_restricted"
-	ErrEmptyCompanyPage    ParseErrorCode = "empty_company_page"
-	ErrUnexpectedRedirect  ParseErrorCode = "unexpected_redirect"
+	ErrEmptyCompanyPage   ParseErrorCode = "empty_company_page"
+	ErrUnexpectedRedirect ParseErrorCode = "unexpected_redirect"
 
 	// Content present but not a valid company record.
 	ErrEmptyName       ParseErrorCode = "empty_name"

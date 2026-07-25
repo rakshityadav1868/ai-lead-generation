@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 )
 
 // GET /v1/avatar?linkedin=https://www.linkedin.com/in/slug
@@ -21,7 +21,7 @@ func (s *server) handleAvatarResolve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "linkedin query param required")
 		return
 	}
-	u := clay.PhotoURLFromLinkedInForTest(li, nil)
+	u := leads.PhotoURLFromLinkedIn(li)
 	if u == "" {
 		if r.URL.Query().Get("redirect") == "1" {
 			http.NotFound(w, r)
@@ -75,7 +75,7 @@ func (s *server) handleAvatarBackfill(w http.ResponseWriter, r *http.Request) {
 
 	updated, failed := 0, 0
 	for _, p := range rows {
-		u := clay.PhotoURLFromLinkedInForTest(p.LinkedInURL, nil)
+		u := leads.PhotoURLFromLinkedIn(p.LinkedInURL)
 		if u == "" {
 			failed++
 			continue
@@ -96,8 +96,8 @@ func (s *server) handleAvatarBackfill(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// POST /v1/clay/photos — optional Clay/webhook push of photo URLs (still supported).
-func (s *server) handleClayPhotosIngest(w http.ResponseWriter, r *http.Request) {
+// POST /v1/photos/ingest — optional external webhook push of profile photo URLs.
+func (s *server) handlePhotosIngest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CampaignID string `json:"campaign_id"`
 		Photos     []struct {

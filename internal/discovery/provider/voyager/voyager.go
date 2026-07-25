@@ -155,14 +155,14 @@ func (p *Provider) readSignals(ctx context.Context, req provider.FetchRequest) (
 			Confidence: 0.7,
 		}
 		person := provider.Person{
-			LinkedInURL:     s.PersonLinkedInURL,
-			FullName:        s.PersonName,
-			Title:           s.PersonTitle,
-			CompanyDomain:   s.CompanyDomain,
-			CompanyName:     s.CompanyName,
-			Signals:         []provider.Signal{sig},
-			Sources:         []string{"voyager"},
-			Confidence:      0.7,
+			LinkedInURL:   s.PersonLinkedInURL,
+			FullName:      s.PersonName,
+			Title:         s.PersonTitle,
+			CompanyDomain: s.CompanyDomain,
+			CompanyName:   s.CompanyName,
+			Signals:       []provider.Signal{sig},
+			Sources:       []string{"voyager"},
+			Confidence:    0.7,
 		}
 		people = append(people, person)
 
@@ -176,11 +176,11 @@ func (p *Provider) readSignals(ctx context.Context, req provider.FetchRequest) (
 		c, ok := companiesByKey[key]
 		if !ok {
 			c = &provider.Company{
-				Domain:      s.CompanyDomain,
-				Name:        s.CompanyName,
-				Sources:     []string{"voyager"},
-				Confidence:  0.7,
-				FirstSeen:   s.ObservedAt,
+				Domain:     s.CompanyDomain,
+				Name:       s.CompanyName,
+				Sources:    []string{"voyager"},
+				Confidence: 0.7,
+				FirstSeen:  s.ObservedAt,
 			}
 			if c.FirstSeen.IsZero() {
 				c.FirstSeen = time.Now().UTC()

@@ -65,17 +65,17 @@ type Person struct {
 	FullName    string
 
 	// Attributes.
-	Title          string
-	Headline       string
-	CompanyDomain  string // real registrable domain when known (Apollo)
+	Title           string
+	Headline        string
+	CompanyDomain   string // real registrable domain when known (Apollo)
 	CompanyLinkedIn string // company LinkedIn URL when known (HarvestAPI) - a
 	// second join key so a person from HarvestAPI (LinkedIn only) and one from
 	// Apollo (domain only) still resolve to the same Company.
-	CompanyName    string
-	Location       string
-	Seniority      string // "c_suite", "vp", "director"… as the source reports it
-	EmailStatus    string // "verified" | "inferred" | "unavailable"
-	Phone          string
+	CompanyName string
+	Location    string
+	Seniority   string // "c_suite", "vp", "director"… as the source reports it
+	EmailStatus string // "verified" | "inferred" | "unavailable"
+	Phone       string
 
 	Signals []Signal
 

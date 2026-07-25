@@ -330,12 +330,12 @@ func EnsureAllContactTypes(contacts []ContactMethod, name, website, linkedin str
 		ContactPersonalWebsite,
 		ContactCompanyProfile,
 	}
-	
+
 	existing := make(map[ContactType]ContactMethod)
 	for _, c := range contacts {
 		existing[c.Type] = c
 	}
-	
+
 	var out []ContactMethod
 	for _, t := range types {
 		if c, ok := existing[t]; ok {
@@ -344,11 +344,11 @@ func EnsureAllContactTypes(contacts []ContactMethod, name, website, linkedin str
 				continue
 			}
 		}
-		
+
 		status := ContactUnavailable
 		val := ""
 		conf := 0
-		
+
 		if t == ContactLinkedIn && linkedin != "" {
 			val = normalizeContact(ContactLinkedIn, linkedin)
 			if val != "" {
@@ -362,7 +362,7 @@ func EnsureAllContactTypes(contacts []ContactMethod, name, website, linkedin str
 				conf = contactConfidence(ContactCompanyProfile, ContactVerified)
 			}
 		}
-		
+
 		out = append(out, ContactMethod{
 			Type:       t,
 			Value:      val,

@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/companyclass"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 )
 
 // CountWarmLeads returns unique people with a LinkedIn /in/ URL (warm contacts).
@@ -95,7 +95,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 		return "", false, nil
 	}
 	// Canonical /in/ URL only — drop broken / empty / company-page links.
-	li := clay.NormalizeLinkedInProfileURL(sig.PersonLinkedInURL)
+	li := leads.NormalizeLinkedInProfileURL(sig.PersonLinkedInURL)
 	if li == "" {
 		return "", false, nil
 	}
@@ -105,7 +105,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 	}
 
 	// Stable person_key across vanity renames (femi-i-XXX vs oluwafemi-…-XXX).
-	idKey := clay.LinkedInIdentityKey(li)
+	idKey := leads.LinkedInIdentityKey(li)
 	personKey := idKey
 	if personKey == "" {
 		personKey = sanitizeKey(li)
@@ -321,28 +321,15 @@ func WarmLeadContactRows(linkedinURL, email string, sources []string) []WarmLead
 }
 
 func warmLeadSources(sig signalstore.Signal) []string {
+	// The provider comes from the signal's own tags. This used to infer "clay"
+	// from the presence of an email and otherwise prepend "voyager", which
+	// mislabelled every Unipile lead as coming from the scraper we removed.
+	// Nothing is inferred now: an untagged signal is simply an intent signal.
 	base := []string{"intent_signal", sig.SignalKind}
-	hasClay := false
 	for _, t := range sig.SourceTags {
-		t = strings.TrimSpace(t)
-		if t == "" {
-			continue
+		if t = strings.TrimSpace(t); t != "" {
+			base = append([]string{t}, base...)
 		}
-		base = append(base, t)
-		if strings.EqualFold(t, "clay") {
-			hasClay = true
-		}
-	}
-	if !hasClay && strings.TrimSpace(sig.Email) != "" {
-		// Clay-enriched emails often arrive without explicit tags.
-		base = append(base, "clay")
-		hasClay = true
-	}
-	if !hasClay {
-		base = append([]string{"voyager"}, base...)
-	} else {
-		// Prefer clay label first when present.
-		base = append([]string{"clay"}, base...)
 	}
 	// Dedup while preserving order.
 	seen := map[string]bool{}

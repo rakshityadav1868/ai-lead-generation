@@ -535,7 +535,7 @@ func matchesSignal(cProfile map[string]interface{}, signal string) bool {
 	if sigLower == "" {
 		return false
 	}
-	
+
 	if bs, ok := cProfile["buying_signals"].(string); ok && bs != "" {
 		if strings.Contains(strings.ToLower(bs), sigLower) {
 			return true

@@ -8,14 +8,14 @@ import (
 )
 
 type CoverageSummary struct {
-	CoveredIndustries    []string `json:"covered_industries"`
-	MissingIndustries    []string `json:"missing_industries"`
-	CoveredTechnologies  []string `json:"covered_technologies"`
-	MissingTechnologies  []string `json:"missing_technologies"`
-	CoveredRegions       []string `json:"covered_regions"`
-	MissingRegions       []string `json:"missing_regions"`
-	CoveredSignals       []string `json:"covered_signals"`
-	MissingSignals       []string `json:"missing_signals"`
+	CoveredIndustries   []string `json:"covered_industries"`
+	MissingIndustries   []string `json:"missing_industries"`
+	CoveredTechnologies []string `json:"covered_technologies"`
+	MissingTechnologies []string `json:"missing_technologies"`
+	CoveredRegions      []string `json:"covered_regions"`
+	MissingRegions      []string `json:"missing_regions"`
+	CoveredSignals      []string `json:"covered_signals"`
+	MissingSignals      []string `json:"missing_signals"`
 
 	// Counters / Totals
 	TotalIndustries    int `json:"total_industries"`

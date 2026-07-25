@@ -284,8 +284,8 @@ func TestCrawlerNavigationPriorityAndHierarchy(t *testing.T) {
 	defer ts.Close()
 
 	cfg := config.CrawlConfig{
-		StartURL: ts.URL,
-		Profile:  config.ProfileBusinessUnderstanding,
+		StartURL:       ts.URL,
+		Profile:        config.ProfileBusinessUnderstanding,
 		RequestTimeout: 5 * time.Second,
 		MaxConcurrency: 1,
 	}
@@ -373,8 +373,8 @@ func TestCrawlerUtilitySkip(t *testing.T) {
 	defer ts.Close()
 
 	cfg := config.CrawlConfig{
-		StartURL: ts.URL,
-		Profile:  config.ProfileBusinessUnderstanding,
+		StartURL:       ts.URL,
+		Profile:        config.ProfileBusinessUnderstanding,
 		RequestTimeout: 5 * time.Second,
 		MaxConcurrency: 1,
 	}

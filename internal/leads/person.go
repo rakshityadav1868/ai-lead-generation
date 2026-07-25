@@ -1,13 +1,13 @@
-package clay
+package leads
 
 import (
 	"strings"
-	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
-// PersonLead is a person-level row from Clay (or Clay-shaped webhook/fixture).
+// PersonLead is a person-level lead row: the shared shape discovery and the
+// company-fit gate both speak.
 // Company enrichment fields power the company-fit qualification gate
 // (industry / size / HQ / description) — see QualifyLead.
 type PersonLead struct {
@@ -28,7 +28,7 @@ type PersonLead struct {
 	// JobChangeDate is latest role start (YYYY-MM-DD) for signal_recency_match.
 	JobChangeDate string `json:"job_change_date,omitempty"`
 
-	// Company enrichment (Clay Find Company / Clearbit / LinkedIn scraper).
+	// Company enrichment (resolved About / firmographics).
 	CompanyIndustry      string `json:"company_industry,omitempty"`
 	CompanyEmployeeCount int    `json:"company_employee_count,omitempty"`
 	CompanySizeLabel     string `json:"company_size_label,omitempty"` // e.g. "51-200"
@@ -64,71 +64,6 @@ func NormalizeSignalKind(kind string) string {
 	default:
 		return strings.ToLower(strings.TrimSpace(kind))
 	}
-}
-
-// ToSignal maps a Clay person lead into a signalstore.Signal for the warm-lead path.
-// ICPMatch is set true so UpsertWarmLeadFromSignal accepts the lead (Clay already filtered by ICP).
-func ToSignal(campaignID string, p PersonLead) signalstore.Signal {
-	kind := NormalizeSignalKind(p.SignalKind)
-	if kind == "" {
-		kind = signalstore.KindJobChange
-	}
-	obs := time.Now().UTC()
-	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(p.ObservedAt)); err == nil {
-		obs = t
-	}
-	li := strings.TrimSpace(p.LinkedInURL)
-	src := strings.TrimSpace(p.SourceURL)
-	if src == "" {
-		src = li
-	}
-	snip := strings.TrimSpace(p.Snippet)
-	if snip == "" {
-		snip = "Clay · " + signalstore.SignalLabel(kind)
-	}
-	return signalstore.Signal{
-		CampaignID:         campaignID,
-		SignalKind:         kind,
-		PersonLinkedInURL:  li,
-		PersonName:         strings.TrimSpace(p.Name),
-		PersonTitle:        strings.TrimSpace(p.Title),
-		CompanyDomain:      strings.TrimSpace(p.CompanyDomain),
-		CompanyName:        strings.TrimSpace(p.CompanyName),
-		CompanyLinkedInURL: strings.TrimSpace(p.CompanyLinkedInURL),
-		CompanyDescription: strings.TrimSpace(p.CompanyDescription),
-		CompanyIndustry:    strings.TrimSpace(p.CompanyIndustry),
-		PhotoURL:           strings.TrimSpace(p.PhotoURL),
-		SourceURL:          src,
-		TextSnippet:        snip,
-		ICPMatch:           true,
-		ObservedAt:         obs,
-		// Email is carried for store contact write (see store.UpsertWarmLeadFromSignal).
-		Email:      strings.TrimSpace(p.Email),
-		SourceTags: []string{"clay"},
-	}
-}
-
-// ContactEntries builds person_contacts rows from a Clay lead (LinkedIn + email + optional phone).
-// Empty email still yields LinkedIn when present (pending email enrichment later).
-func ContactEntries(p PersonLead) []ContactEntry {
-	var out []ContactEntry
-	sources := []string{"clay"}
-	if li := strings.TrimSpace(p.LinkedInURL); li != "" {
-		out = append(out, ContactEntry{
-			Type: "linkedin", Value: li, Status: "verified", Confidence: 90, Sources: sources,
-		})
-	}
-	if em := strings.TrimSpace(p.Email); em != "" {
-		out = append(out, ContactEntry{
-			Type: "email", Value: em, Status: "enriched", Confidence: 80, Sources: sources,
-		})
-	}
-	if ph := strings.TrimSpace(p.Phone); ph != "" {
-		out = append(out, ContactEntry{
-			Type: "phone", Value: ph, Status: "enriched", Confidence: 70, Sources: sources,
-		})
-	}
-	return out
 }
 
 // SortPersonLeads orders leads by signal priority (job_change first), then name.

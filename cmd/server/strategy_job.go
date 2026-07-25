@@ -170,7 +170,7 @@ Guidance for product_category (read the product, NOT the campaign goal):
   - GPU / model training / inference infra / AI cloud → vertical_saas or devtools (NOT lead_generation)
   - ATS / hiring / recruiting → recruiting_ats
   - Consent / privacy / compliance for websites → security_compliance
-  - Outbound prospecting / find buyers / Clay-like GTM → lead_generation
+  - Outbound prospecting / find buyers / GTM tooling → lead_generation
   - Dialer / sequences / sales engagement → sales_engagement
   - Contact data / enrichment → data_enrichment
   - Generic B2B SaaS for a specific industry → vertical_saas
@@ -304,7 +304,7 @@ func (s *server) handleICPGenerate(w http.ResponseWriter, r *http.Request) {
 
 			var icp generatedICP
 			system := "You are a B2B targeting expert. Respond with a single JSON object only - no prose, no markdown."
-			user := fmt.Sprintf(`Generate a tight Ideal Customer Profile for Clay + intent signals.
+			user := fmt.Sprintf(`Generate a tight Ideal Customer Profile for LinkedIn people search + intent signals.
 
 BUSINESS:
 %s
@@ -331,7 +331,7 @@ RULES:
   WRONG: only "uses AI" or only "privacy-conscious". RIGHT: concrete work that creates the need.
 - competitors (REQUIRED, 3-8): brand names or LinkedIn company URLs in the SAME product category.
   People at these companies must never become leads (same-category drop).
-- industries: 3-5 short sector LABELS for Clay filters (e.g. "B2B SaaS", "Developer Tools").
+- industries: 3-5 short sector LABELS for company filters (e.g. "B2B SaaS", "Developer Tools").
   Long framing goes in industry_entries.buyer_framing, not industries[].
 - industry_entries (REQUIRED, one per industries[] label): requires_software_buyer + buyer_framing.
   Vendor vs operator: pure operators (loan servicer, hospital) are NOT SaaS-tool buyers.
@@ -391,7 +391,7 @@ Return JSON with exactly these fields:
 			if err := s.completeJSON(ctx, system, user, &icp); err != nil {
 				return nil, err
 			}
-			// Harden for Clay / UI regardless of model drift.
+			// Harden for discovery / UI regardless of model drift.
 			hardenGeneratedICP(&icp)
 
 			s.stage(jobID, "save", "Saving ICP…", 85)
@@ -445,7 +445,7 @@ type generatedICP struct {
 	// on LinkedIn (not the way we describe our product).
 	PainPoints []string `json:"pain_points,omitempty"`
 	// SearchKeywords: 8-14 LinkedIn people-search phrases, 1-3 words each.
-	// Distinct from Keywords, which are Clay company-filter pain phrases.
+	// Distinct from Keywords, which are company-filter pain phrases.
 	SearchKeywords []string `json:"search_keywords,omitempty"`
 }
 
@@ -457,7 +457,7 @@ type campaignIndustryEntry struct {
 	Note                  string `json:"note,omitempty"`
 }
 
-// hardenGeneratedICP enforces Clay-ready fields so the UI always shows a valid ICP.
+// hardenGeneratedICP enforces required fields so the UI always shows a valid ICP.
 func hardenGeneratedICP(icp *generatedICP) {
 	if icp == nil {
 		return
@@ -622,7 +622,7 @@ func hardenBuyerDiscovery(icp *generatedICP) {
 		icp.BuyerTitles = cleanStringList(widened)
 	}
 
-	// Buyer-phrased pains: the Clay `keywords` list is already pain phrasing,
+	// Buyer-phrased pains: the `keywords` list is already pain phrasing,
 	// so it is the closest available source.
 	if len(icp.PainPoints) == 0 {
 		icp.PainPoints = cleanStringList(icp.Keywords)
@@ -682,7 +682,7 @@ func cleanStringList(in []string) []string {
 	return out
 }
 
-// hardenIndustryEntries keeps industries[] as short sector labels for Clay
+// hardenIndustryEntries keeps industries[] as short sector labels for company
 // filters, and ensures industry_entries has requires_software_buyer (+ framing).
 func hardenIndustryEntries(icp *generatedICP) {
 	if icp == nil {

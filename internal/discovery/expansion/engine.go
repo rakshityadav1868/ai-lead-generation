@@ -288,7 +288,7 @@ func (e *Engine) checkDiversity(queries []types.QueryStrategy, originalCategorie
 // semanticNormalizeKey generates an internal semantic key for exact comparison without changing search strings
 func semanticNormalizeKey(query string) string {
 	query = strings.ToLower(query)
-	
+
 	// Normalize common full phrases to snake_case before splitting
 	query = strings.ReplaceAll(query, "sales development representative", "sales_development_representative")
 	query = strings.ReplaceAll(query, "artificial intelligence", "artificial_intelligence")

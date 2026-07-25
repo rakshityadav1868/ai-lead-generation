@@ -139,10 +139,10 @@ func TestEngine_ExtractorRecoveryMode(t *testing.T) {
 		Profile:  "business_understanding",
 		Results: []crawlertypes.CrawlResult{
 			{
-				URL:        "https://stripe.com",
-				PageType:   crawlertypes.PageTypeHomepage,
-				StatusCode: 200,
-				Markdown:   "Stripe page",
+				URL:             "https://stripe.com",
+				PageType:        crawlertypes.PageTypeHomepage,
+				StatusCode:      200,
+				Markdown:        "Stripe page",
 				ImportanceScore: crawlertypes.ImportanceScore{Score: 90},
 			},
 		},

@@ -27,8 +27,9 @@ func DefaultSalesCompetitorURLs() []string {
 }
 
 // ActiveLaunchedCampaign picks the campaign that should receive voyager batch work:
-//   1) agent with leads_sourcing_enabled + status running, owned by a real user
-//   2) else onboarding completed with a campaign_id for a real user
+//  1. agent with leads_sourcing_enabled + status running, owned by a real user
+//  2. else onboarding completed with a campaign_id for a real user
+//
 // Never picks orphan campaigns left after account deletion (user_id missing).
 func (s *Store) ActiveLaunchedCampaign(ctx context.Context) (campaignID string, agentName string, err error) {
 	// Prefer live agent owned by an existing user (user finished launch + sourcing on).

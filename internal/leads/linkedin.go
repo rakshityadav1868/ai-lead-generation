@@ -1,4 +1,4 @@
-package clay
+package leads
 
 import (
 	"net/url"
@@ -13,7 +13,7 @@ func NormalizeLinkedInProfileURL(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	// Fix common Clay junk.
+	// Fix common provider junk.
 	raw = strings.ReplaceAll(raw, " ", "")
 	if strings.HasPrefix(strings.ToLower(raw), "linkedin.com/") {
 		raw = "https://www." + raw
@@ -101,5 +101,20 @@ func linkedInTrailingMemberID(slug string) string {
 }
 
 // LinkedInIdentityKeyForTest / NormalizeLinkedInProfileURLForTest — test hooks.
-func LinkedInIdentityKeyForTest(u string) string   { return LinkedInIdentityKey(u) }
+func LinkedInIdentityKeyForTest(u string) string         { return LinkedInIdentityKey(u) }
 func NormalizeLinkedInProfileURLForTest(u string) string { return NormalizeLinkedInProfileURL(u) }
+
+// PhotoURLFromLinkedIn returns a public avatar URL derived from a LinkedIn
+// profile slug, or "" when the URL carries no slug.
+//
+// This replaces the Clay photo resolver, which also dug through Clay's own
+// response shapes for an embedded image. Every caller passed a nil response, so
+// only this slug path was ever exercised. The UI cascades to a ui-avatars
+// monogram when unavatar rate-limits (429).
+func PhotoURLFromLinkedIn(linkedinURL string) string {
+	slug := linkedInPublicID(linkedinURL)
+	if slug == "" {
+		return ""
+	}
+	return "https://unavatar.io/linkedin/" + slug
+}

@@ -75,12 +75,12 @@ func (c *Client) Search(query string) ([]Result, error) {
 			fallbackErr = fmt.Errorf("no results returned")
 		}
 		fmt.Printf("[Search] DuckDuckGo failed (%v). Falling back to Yahoo search for: %q\n", fallbackErr, query)
-		
+
 		resultsYahoo, errYahoo := c.searchYahoo(query)
 		if errYahoo == nil && len(resultsYahoo) > 0 {
 			return resultsYahoo, nil
 		}
-		
+
 		if errYahoo != nil {
 			return nil, fmt.Errorf("search: both DDG (%v) and Yahoo (%v) failed", err, errYahoo)
 		}

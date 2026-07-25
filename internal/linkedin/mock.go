@@ -11,8 +11,8 @@ import (
 type MockProvider struct {
 	logger *slog.Logger
 
-	mu      sync.Mutex
-	Invites []string
+	mu       sync.Mutex
+	Invites  []string
 	Messages []struct {
 		URL  string
 		Body string

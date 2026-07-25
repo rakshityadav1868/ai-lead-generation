@@ -13,9 +13,9 @@ var ErrUnsupported = errors.New("provider: capability not supported")
 // Registry indexes registered providers by capability so routing is O(1) and
 // vendor-agnostic. It is safe for concurrent use.
 type Registry struct {
-	mu       sync.RWMutex
-	all      []Provider
-	byCap    map[Capability][]Provider
+	mu    sync.RWMutex
+	all   []Provider
+	byCap map[Capability][]Provider
 }
 
 // NewRegistry returns an empty registry.

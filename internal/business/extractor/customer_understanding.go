@@ -41,7 +41,9 @@ func NewCustomerUnderstandingExtractor(provider llm.Provider, pm *prompts.Manage
 
 func (e *CustomerUnderstandingExtractor) Name() string { return e.base.name }
 
-func (e *CustomerUnderstandingExtractor) TargetPageTypes() []types.PageType { return e.base.targetTypes }
+func (e *CustomerUnderstandingExtractor) TargetPageTypes() []types.PageType {
+	return e.base.targetTypes
+}
 
 func (e *CustomerUnderstandingExtractor) SkipIfNoTargets() bool { return e.base.skipIfNoTargets }
 

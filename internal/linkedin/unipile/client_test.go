@@ -14,10 +14,10 @@ func TestPublicIdentifier(t *testing.T) {
 		"https://www.linkedin.com/in/satyanadella/": "satyanadella",
 		"https://linkedin.com/in/foo-bar?trk=xyz":   "foo-bar",
 		"http://www.linkedin.com/in/abc/details/":   "abc",
-		"satyanadella":                              "satyanadella",
-		"ACoAAAEkwwAB9KEc2TrQgOLEQ-vzRyZeCDyc6DQ":   "ACoAAAEkwwAB9KEc2TrQgOLEQ-vzRyZeCDyc6DQ",
-		"":                                          "",
-		"https://example.com/not-linkedin":          "",
+		"satyanadella": "satyanadella",
+		"ACoAAAEkwwAB9KEc2TrQgOLEQ-vzRyZeCDyc6DQ": "ACoAAAEkwwAB9KEc2TrQgOLEQ-vzRyZeCDyc6DQ",
+		"":                                 "",
+		"https://example.com/not-linkedin": "",
 	}
 	for in, want := range cases {
 		if got := PublicIdentifier(in); got != want {

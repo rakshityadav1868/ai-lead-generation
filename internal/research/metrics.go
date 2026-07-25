@@ -31,12 +31,12 @@ type Metrics struct {
 	EvidenceGathered  int `json:"evidence_gathered"`
 	EvidenceCacheHits int `json:"evidence_cache_hits"`
 
-	LLMCalls          int     `json:"llm_calls"`
-	LLMInputTokens    int     `json:"llm_input_tokens"`
-	LLMOutputTokens   int     `json:"llm_output_tokens"`
-	LLMEstimatedCost  float64 `json:"llm_estimated_cost"`
-	RuleSetCompiled   bool    `json:"ruleset_compiled"`
-	RuleSetFromCache  bool    `json:"ruleset_from_cache"`
+	LLMCalls         int     `json:"llm_calls"`
+	LLMInputTokens   int     `json:"llm_input_tokens"`
+	LLMOutputTokens  int     `json:"llm_output_tokens"`
+	LLMEstimatedCost float64 `json:"llm_estimated_cost"`
+	RuleSetCompiled  bool    `json:"ruleset_compiled"`
+	RuleSetFromCache bool    `json:"ruleset_from_cache"`
 
 	TotalDuration time.Duration `json:"total_duration"`
 }

@@ -15,7 +15,7 @@ func TestExplainLiveTitlesVsICP(t *testing.T) {
 		want        bool
 	}{
 		{"Achraf M.", "Principal Sales Consultant @ Acclivity", false}, // consultant noise
-		{"Saksham Singh", "GTM @ Rippling", true},                       // GTM Lead / GTM token
+		{"Saksham Singh", "GTM @ Rippling", true},                      // GTM Lead / GTM token
 		{"Abhishek Singh", "Lead Generation | Demand Generation", true},
 		{"Jared Crews", "Sr. BDR - Building the AI-Influenced Pipeline", false}, // IC not manager
 		{"Sheeza Sarwar", "Strategic Partnerships | Business Development", true},

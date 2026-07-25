@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/companyclass"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 )
 
 // classifyProvider returns the dedicated deepseek-v4-flash client for company
@@ -19,13 +19,13 @@ func (s *server) classifyProvider() (llm.Provider, string) {
 
 // shadowClassifyCompanies classifies companies (global store) then applies
 // campaign visibility (Phase 3 hide-with-reason). Failures are logged only.
-func (s *server) shadowClassifyCompanies(ctx context.Context, leads []clay.PersonLead) {
+func (s *server) shadowClassifyCompanies(ctx context.Context, leads []leads.PersonLead) {
 	s.shadowClassifyCompaniesForCampaign(ctx, "", leads)
 }
 
 // shadowClassifyCompaniesForCampaign is the full path when campaign_id is known
 // so visibility can be applied after classify.
-func (s *server) shadowClassifyCompaniesForCampaign(ctx context.Context, campaignID string, leads []clay.PersonLead) {
+func (s *server) shadowClassifyCompaniesForCampaign(ctx context.Context, campaignID string, leads []leads.PersonLead) {
 	if s == nil || s.store == nil {
 		return
 	}

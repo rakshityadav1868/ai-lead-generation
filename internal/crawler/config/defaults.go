@@ -4,16 +4,16 @@ import "time"
 
 // HTTP defaults
 const (
-	DefaultRequestTimeout    = 15 * time.Second
-	DefaultCrawlDelay        = 500 * time.Millisecond
-	DefaultMaxConcurrency    = 3
-	DefaultMaxBodySize       = 10 * 1024 * 1024 // 10 MB
-	DefaultUserAgent         = "AILeadGenBot/1.0 (+https://github.com/rakshityadav1868/ai-lead-generation)"
-	DefaultRespectRobotsTxt  = true
+	DefaultRequestTimeout   = 15 * time.Second
+	DefaultCrawlDelay       = 500 * time.Millisecond
+	DefaultMaxConcurrency   = 3
+	DefaultMaxBodySize      = 10 * 1024 * 1024 // 10 MB
+	DefaultUserAgent        = "AILeadGenBot/1.0 (+https://github.com/rakshityadav1868/ai-lead-generation)"
+	DefaultRespectRobotsTxt = true
 
 	// Retry settings
-	MaxRetryAttempts     = 3
-	RetryBaseDelay       = 500 * time.Millisecond
+	MaxRetryAttempts = 3
+	RetryBaseDelay   = 500 * time.Millisecond
 )
 
 // DefaultBlockedPathPrefixes contains URL path prefixes that are always skipped,

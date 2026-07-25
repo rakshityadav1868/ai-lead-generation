@@ -295,15 +295,15 @@ func buildUserPrompt(profile *business.BusinessProfile, cfg *campaign.CampaignCo
 	sb.WriteString("\n=== CURRENT PLAN (already decided - build queries for this) ===\n")
 	sb.WriteString(planSummary(plan))
 
-	sb.WriteString(fmt.Sprintf( "\nGenerate exactly %d search queries using ONLY these sources: %s.\n"+
+	sb.WriteString(fmt.Sprintf("\nGenerate exactly %d search queries using ONLY these sources: %s.\n"+
 
-        "Each query must represent a unique buying hypothesis.\n"+
+		"Each query must represent a unique buying hypothesis.\n"+
 
-        "Do not repeat search strategies.\n",
+		"Do not repeat search strategies.\n",
 
-    plannerQueryTarget(plan),
+		plannerQueryTarget(plan),
 
-    sourcesList(plan.SearchSources)))
+		sourcesList(plan.SearchSources)))
 	return sb.String()
 }
 

@@ -209,7 +209,7 @@ func askIdealCustomer(reader *bufio.Reader, profile *business.BusinessProfile) (
 	fmt.Printf("    [7] Custom Industry\n")
 	fmt.Printf("  Select industries [comma-separated numbers 1-7, or enter custom names directly]: ")
 	indInput := readLine(reader)
-	
+
 	if indInput != "" {
 		parts := strings.Split(indInput, ",")
 		for _, part := range parts {

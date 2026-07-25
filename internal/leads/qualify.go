@@ -1,4 +1,4 @@
-package clay
+package leads
 
 import (
 	"fmt"
@@ -44,30 +44,6 @@ type ICPCriteria struct {
 	TargetTitles     []string
 }
 
-// CriteriaFromExport maps a Clay ExportRequest (already built from campaign ICP)
-// into the qualification criteria used by the company-fit gate.
-func CriteriaFromExport(exp *ExportRequest) ICPCriteria {
-	if exp == nil {
-		return ICPCriteria{JobChangeMaxDays: 150}
-	}
-	days := exp.JobChangeMaxDays
-	if days <= 0 {
-		days = 150
-	}
-	return ICPCriteria{
-		Industries:       append([]string{}, exp.Industries...),
-		IndustryEntries:  append([]campaign.IndustryEntry{}, exp.IndustryEntries...),
-		CompanySizes:     append([]string{}, exp.CompanySizes...),
-		Regions:          append([]string{}, exp.Regions...),
-		Exclusions:       append([]string{}, exp.ExcludeCompanies...),
-		Competitors:      append([]string{}, exp.CompetitorURLs...), // URLs still useful as substring blocks
-		EndMarkets:       append([]string{}, exp.EndMarkets...),
-		NeedTriggers:     append([]string{}, exp.NeedTriggers...),
-		JobChangeMaxDays: days,
-		TargetTitles:     append([]string{}, exp.Titles...),
-	}
-}
-
 // QualifyDecision is the STEP 4 final gate output.
 type QualifyDecision struct {
 	// Qualified is true only when both company_fit and person_fit are TRUE.
@@ -77,13 +53,13 @@ type QualifyDecision struct {
 	// FailReasons lists each failing / skip reason (for Clay-style audit).
 	FailReasons []string
 
-	IndustryMatch   MatchResult
-	SizeMatch       MatchResult
-	RegionMatch     MatchResult
-	NotExcluded     MatchResult
+	IndustryMatch    MatchResult
+	SizeMatch        MatchResult
+	RegionMatch      MatchResult
+	NotExcluded      MatchResult
 	NeedTriggerMatch MatchResult
-	TitleMatch      MatchResult
-	SignalRecency   MatchResult
+	TitleMatch       MatchResult
+	SignalRecency    MatchResult
 
 	CompanyFit bool
 	PersonFit  bool
@@ -159,12 +135,6 @@ func FilterQualified(icp ICPCriteria, leads []PersonLead) (pass []PersonLead, sk
 		skipped = append(skipped, dec)
 	}
 	return pass, skipped
-}
-
-// FilterQualifiedAgainstExport is a convenience wrapper for discovery callers
-// that already hold an ExportRequest.
-func FilterQualifiedAgainstExport(exp *ExportRequest, leads []PersonLead) (pass []PersonLead, skipped []QualifyDecision) {
-	return FilterQualified(CriteriaFromExport(exp), leads)
 }
 
 // ─── STEP 3 match columns ───────────────────────────────────────────────────
@@ -291,10 +261,10 @@ func explicitRequiresSoftwareBuyer(icp ICPCriteria) bool {
 type icpShape int
 
 const (
-	icpShapeUnknown icpShape = iota
-	icpShapeSoftwareCos  // sell into SaaS / software product companies
-	icpShapeVerticalBuyers // sell into a vertical (banks, hospitals, …)
-	icpShapeMixed          // SaaS + verticals together
+	icpShapeUnknown        icpShape = iota
+	icpShapeSoftwareCos             // sell into SaaS / software product companies
+	icpShapeVerticalBuyers          // sell into a vertical (banks, hospitals, …)
+	icpShapeMixed                   // SaaS + verticals together
 )
 
 // classifyICPShape is the core of user-oriented fitting (no LLM):
@@ -355,8 +325,9 @@ func icpExpectsSoftwareBuyers(icp ICPCriteria) bool {
 
 // nonBuyerModelReason is ICP-relative. Same company can be good for one user and
 // bad for another:
-//   • User sells to SaaS → reject pure lenders / hardware OEMs
-//   • User sells to banks/lenders → allow finance cos; still reject staffing noise
+//   - User sells to SaaS → reject pure lenders / hardware OEMs
+//   - User sells to banks/lenders → allow finance cos; still reject staffing noise
+//
 // No LLM.
 func nonBuyerModelReason(icp ICPCriteria, blob string) string {
 	blob = strings.ToLower(blob)
@@ -1166,10 +1137,10 @@ func industryContainsAny(blob string, industries []string) bool {
 	}
 	// Clay enum ↔ free-text ICP aliases
 	aliases := map[string][]string{
-		"software development": {"saas", "software", "b2b", "developer"},
+		"software development":                 {"saas", "software", "b2b", "developer"},
 		"technology, information and internet": {"tech", "saas", "ai", "internet", "software"},
-		"financial services": {"fintech", "finance", "financial"},
-		"information technology and services": {"it services", "technology", "software"},
+		"financial services":                   {"fintech", "finance", "financial"},
+		"information technology and services":  {"it services", "technology", "software"},
 	}
 	for clayInd, keys := range aliases {
 		if !strings.Contains(blob, clayInd) && !containsAny(blob, strings.Fields(clayInd)) {
@@ -1188,7 +1159,7 @@ func industryContainsAny(blob string, industries []string) bool {
 	}
 	// Reverse: ICP industry maps to common Clay enums present in blob.
 	for _, ind := range industries {
-		for _, clayEnum := range mapIndustriesToClay([]string{ind}) {
+		for _, clayEnum := range mapIndustryLabels([]string{ind}) {
 			if strings.Contains(blob, strings.ToLower(clayEnum)) {
 				return true
 			}

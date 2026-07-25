@@ -117,19 +117,19 @@ const (
 	SignalRecentlyRaisedFunding BuyingSignal = "recent_funding"
 	SignalHiring                BuyingSignal = "hiring"
 	// SignalICPMatch is people who fit ICP without a job-change/hiring event.
-	SignalICPMatch BuyingSignal = "icp_match"
-	SignalProductLaunch         BuyingSignal = "product_launch"
-	SignalGrowingEngTeam        BuyingSignal = "growing_eng_team"
-	SignalGrowingSalesTeam      BuyingSignal = "growing_sales_team"
-	SignalHiringSDRs            BuyingSignal = "hiring_sdrs"
-	SignalHiringCS              BuyingSignal = "hiring_cs"
-	SignalAIAdoption            BuyingSignal = "ai_adoption"
-	SignalLookingForAutomation  BuyingSignal = "looking_for_automation"
-	SignalActiveOnLinkedIn      BuyingSignal = "active_on_linkedin"
-	SignalNewExecutiveHired     BuyingSignal = "new_executive"
-	SignalRecentExpansion       BuyingSignal = "recent_expansion"
-	SignalTechnologyMigration   BuyingSignal = "tech_migration"
-	SignalCompetitorEngagement  BuyingSignal = "competitor_engagement"
+	SignalICPMatch             BuyingSignal = "icp_match"
+	SignalProductLaunch        BuyingSignal = "product_launch"
+	SignalGrowingEngTeam       BuyingSignal = "growing_eng_team"
+	SignalGrowingSalesTeam     BuyingSignal = "growing_sales_team"
+	SignalHiringSDRs           BuyingSignal = "hiring_sdrs"
+	SignalHiringCS             BuyingSignal = "hiring_cs"
+	SignalAIAdoption           BuyingSignal = "ai_adoption"
+	SignalLookingForAutomation BuyingSignal = "looking_for_automation"
+	SignalActiveOnLinkedIn     BuyingSignal = "active_on_linkedin"
+	SignalNewExecutiveHired    BuyingSignal = "new_executive"
+	SignalRecentExpansion      BuyingSignal = "recent_expansion"
+	SignalTechnologyMigration  BuyingSignal = "tech_migration"
+	SignalCompetitorEngagement BuyingSignal = "competitor_engagement"
 )
 
 // BuyingSignalLabels maps BuyingSignal IDs to their display labels.
@@ -167,23 +167,23 @@ type Exclusions struct {
 type CommunicationStyle string
 
 const (
-	StyleProfessional     CommunicationStyle = "professional"
-	StyleFriendly         CommunicationStyle = "friendly"
-	StyleConsultative     CommunicationStyle = "consultative"
-	StylePersonalized     CommunicationStyle = "personalized"
-	StyleDirect           CommunicationStyle = "direct"
-	StyleAggressive       CommunicationStyle = "aggressive"
+	StyleProfessional      CommunicationStyle = "professional"
+	StyleFriendly          CommunicationStyle = "friendly"
+	StyleConsultative      CommunicationStyle = "consultative"
+	StylePersonalized      CommunicationStyle = "personalized"
+	StyleDirect            CommunicationStyle = "direct"
+	StyleAggressive        CommunicationStyle = "aggressive"
 	StyleRelationshipFirst CommunicationStyle = "relationship_first"
 )
 
 // CommunicationStyleLabels maps CommunicationStyle IDs to their display labels.
 var CommunicationStyleLabels = map[CommunicationStyle]string{
-	StyleProfessional:     "Professional",
-	StyleFriendly:         "Friendly",
-	StyleConsultative:     "Consultative",
-	StylePersonalized:     "Personalized",
-	StyleDirect:           "Direct",
-	StyleAggressive:       "Aggressive",
+	StyleProfessional:      "Professional",
+	StyleFriendly:          "Friendly",
+	StyleConsultative:      "Consultative",
+	StylePersonalized:      "Personalized",
+	StyleDirect:            "Direct",
+	StyleAggressive:        "Aggressive",
 	StyleRelationshipFirst: "Relationship First",
 }
 

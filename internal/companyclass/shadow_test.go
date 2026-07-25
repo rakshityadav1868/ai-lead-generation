@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 )
 
 type memRegistry struct {
@@ -134,7 +134,7 @@ func TestRunShadow_StaleReclassifies(t *testing.T) {
 }
 
 func TestInputFromPersonLead(t *testing.T) {
-	in := InputFromPersonLead(clay.PersonLead{
+	in := InputFromPersonLead(leads.PersonLead{
 		CompanyName:          "RelayHQ",
 		CompanyDomain:        "https://www.relayhq.com",
 		CompanyLinkedInURL:   "https://www.linkedin.com/company/222",

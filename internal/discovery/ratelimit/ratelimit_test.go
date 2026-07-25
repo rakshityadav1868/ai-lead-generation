@@ -241,12 +241,12 @@ func TestCollector_QueryStats(t *testing.T) {
 		StopReason:     ratelimit.Stop429,
 	})
 	c.AddQueryStats(ratelimit.QueryStats{
-		Query:      "ecommerce helpdesk tools",
-		SearchType: "company",
-		PagesTarget: 8,
-		PagesCrawled: 8,
+		Query:          "ecommerce helpdesk tools",
+		SearchType:     "company",
+		PagesTarget:    8,
+		PagesCrawled:   8,
 		CompaniesFound: 20,
-		StopReason:  ratelimit.StopCompleted,
+		StopReason:     ratelimit.StopCompleted,
 	})
 	// PrintReport should not panic
 	c.PrintReport(1, 1, 30*time.Second, 4)

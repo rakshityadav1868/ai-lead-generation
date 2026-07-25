@@ -19,7 +19,7 @@ func TestReasoning_Normalizer(t *testing.T) {
 	}
 
 	norm := NormalizeEntities(entities)
-	
+
 	// We expect 3 entities remaining: stripe Inc, payment orchestration AI platform, Exa, Tavily
 	// The model/deep research competitor noise must be filtered out.
 	var finalVals []string
@@ -36,7 +36,7 @@ func TestReasoning_Normalizer(t *testing.T) {
 	if norm[0].Value != "stripe Inc" {
 		t.Errorf("expected 'stripe Inc', got %q", norm[0].Value)
 	}
-	
+
 	// Verify Exa and Tavily are present
 	hasExa := false
 	hasTavily := false
@@ -59,8 +59,6 @@ func TestReasoning_Normalizer(t *testing.T) {
 		t.Errorf("expected OpenAI GPT-5 to be filtered out: %v", finalVals)
 	}
 }
-
-
 
 func TestReasoning_Calibrator(t *testing.T) {
 	entities := []extractor.Entity{
@@ -121,5 +119,3 @@ func TestReasoning_Resolver(t *testing.T) {
 		t.Errorf("expected casing resolution to 'Stripe Billing', got %q", resolved.Relationships[0].TargetValue)
 	}
 }
-
-

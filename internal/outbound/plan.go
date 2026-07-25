@@ -17,8 +17,9 @@ import (
 // Slot targets below are the post-gate ingest mix (not the raw Clay pull size).
 //
 // Runs rotate majority so a 30-day plan does not exhaust only job-change ≤150d:
-//   even runs → job_change majority
-//   odd runs  → hiring majority
+//
+//	even runs → job_change majority
+//	odd runs  → hiring majority
 const (
 	BatchTarget    = 40
 	BatchSoftFloor = 40

@@ -16,14 +16,14 @@ func TestExtractProfilePhotoURLFromVectorImage(t *testing.T) {
 								"rootUrl": "https://media.licdn.com/dms/image/v2/C4E03AQ/profile-displayphoto-shrink_",
 								"artifacts": []any{
 									map[string]any{
-										"width":                            float64(100),
-										"height":                           float64(100),
-										"fileIdentifyingUrlPathSegment":    "100_100/0/1?e=1",
+										"width":                         float64(100),
+										"height":                        float64(100),
+										"fileIdentifyingUrlPathSegment": "100_100/0/1?e=1",
 									},
 									map[string]any{
-										"width":                            float64(200),
-										"height":                           float64(200),
-										"fileIdentifyingUrlPathSegment":    "200_200/0/1?e=1",
+										"width":                         float64(200),
+										"height":                        float64(200),
+										"fileIdentifyingUrlPathSegment": "200_200/0/1?e=1",
 									},
 								},
 							},

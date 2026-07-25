@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 )
 
 // Registry is the persistence surface for company classification (implemented by store).
@@ -41,7 +41,7 @@ func ShadowEnabled() bool {
 }
 
 // InputsFromPersonLeads dedupes Clay leads into thin classification inputs.
-func InputsFromPersonLeads(leads []clay.PersonLead) []Input {
+func InputsFromPersonLeads(leads []leads.PersonLead) []Input {
 	seen := map[string]bool{}
 	var out []Input
 	for _, l := range leads {
@@ -56,7 +56,7 @@ func InputsFromPersonLeads(leads []clay.PersonLead) []Input {
 }
 
 // InputFromPersonLead maps one Clay person lead's company fields.
-func InputFromPersonLead(l clay.PersonLead) Input {
+func InputFromPersonLead(l leads.PersonLead) Input {
 	band := EmployeeBandFromCount(l.CompanyEmployeeCount)
 	if band == "" {
 		band = EmployeeBandFromLabel(l.CompanySizeLabel)

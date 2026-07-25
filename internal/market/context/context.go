@@ -67,17 +67,17 @@ func (ct *CostTracker) TotalEstimatedCost() float64 {
 type PipelineMetrics struct {
 	mu sync.Mutex
 
-	QueriesRun         int           `json:"queries_run"`
-	PagesFetched       int           `json:"pages_fetched"`
-	PagesSkipped       int           `json:"pages_skipped"`
-	EvidenceSnippets   int           `json:"evidence_snippets"`
-	NodesAdded         int           `json:"nodes_added"`
-	RelationshipsAdded int           `json:"relationships_added"`
-	BuyingTriggers     int           `json:"buying_triggers"`
-	PainTriggers       int           `json:"pain_triggers"`
-	NegativeTargets    int           `json:"negative_targets"`
-	SearchStrategies   int           `json:"search_strategies"`
-	ValidationErrors   int           `json:"validation_errors"`
+	QueriesRun         int `json:"queries_run"`
+	PagesFetched       int `json:"pages_fetched"`
+	PagesSkipped       int `json:"pages_skipped"`
+	EvidenceSnippets   int `json:"evidence_snippets"`
+	NodesAdded         int `json:"nodes_added"`
+	RelationshipsAdded int `json:"relationships_added"`
+	BuyingTriggers     int `json:"buying_triggers"`
+	PainTriggers       int `json:"pain_triggers"`
+	NegativeTargets    int `json:"negative_targets"`
+	SearchStrategies   int `json:"search_strategies"`
+	ValidationErrors   int `json:"validation_errors"`
 
 	// Redesigned Pipeline metrics
 	EvidenceExtracted int `json:"evidence_extracted"`

@@ -1,6 +1,6 @@
 package main
 
-// The 8h mixed discovery batch - Clay-only.
+// The 8h recurring discovery batch - Unipile people search.
 //
 // Product contract:
 //   Every ~8h: source ≥35 new unique leads (skip existing LinkedIn URLs).
@@ -30,7 +30,7 @@ func allowJobChangeOverfill() bool {
 	return strings.EqualFold(os.Getenv("OUTBOUND_ALLOW_JOBCHANGE_OVERFILL"), "true")
 }
 
-// handleDiscoveryRunMixed starts one Clay-only mixed batch on demand.
+// handleDiscoveryRunMixed starts one discovery batch on demand.
 // POST /v1/discovery/run-mixed {"user_id": "...", "campaign_id": "..."}
 func (s *server) handleDiscoveryRunMixed(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -49,7 +49,7 @@ func (s *server) handleDiscoveryRunMixed(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID})
 }
 
-// startMixedDiscoveryJob queues one mixed ≥35-lead Clay batch.
+// startMixedDiscoveryJob queues one ≥35-lead discovery batch.
 func (s *server) startMixedDiscoveryJob(userID, campaignID string) (string, error) {
 	stages := []store.JobStage{
 		{Key: "plan", Label: "Planning LinkedIn people search"},

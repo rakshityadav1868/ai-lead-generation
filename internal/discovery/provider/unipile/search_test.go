@@ -35,10 +35,10 @@ func TestNormalize_BuildsURLAndName(t *testing.T) {
 
 func TestNormalize_PrefersExplicitURLAndName(t *testing.T) {
 	rp := rawProfile{
-		Name:        "Grace Hopper",
-		ProfileURL:  "https://linkedin.com/in/grace",
-		Location:    "Arlington, VA",
-		ProviderID:  "ACoXYZ",
+		Name:       "Grace Hopper",
+		ProfileURL: "https://linkedin.com/in/grace",
+		Location:   "Arlington, VA",
+		ProviderID: "ACoXYZ",
 	}
 	got := rp.normalize()
 	if got.LinkedInURL != "https://linkedin.com/in/grace" {

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/llm"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 )
 
 func TestSanitize_ClosesFreeFormIndustry(t *testing.T) {
@@ -216,13 +216,13 @@ func TestClassifyBatch_ThinDescriptionCapsConfidence(t *testing.T) {
 
 func TestInputsFromPersonLeads_RealClayPath(t *testing.T) {
 	// Drive the real shipped helper used by shadow wire-up.
-	leads := []clay.PersonLead{
+	leads := []leads.PersonLead{
 		{
-			CompanyName:        "Acme IQ Inc.",
-			CompanyDomain:      "acme.com",
-			CompanyLinkedInURL: "https://www.linkedin.com/company/555",
-			CompanyDescription: "B2B SaaS for sales teams",
-			CompanyIndustry:    "Software Development",
+			CompanyName:          "Acme IQ Inc.",
+			CompanyDomain:        "acme.com",
+			CompanyLinkedInURL:   "https://www.linkedin.com/company/555",
+			CompanyDescription:   "B2B SaaS for sales teams",
+			CompanyIndustry:      "Software Development",
 			CompanyEmployeeCount: 40,
 		},
 		{

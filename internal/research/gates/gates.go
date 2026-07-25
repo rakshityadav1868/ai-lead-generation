@@ -224,8 +224,8 @@ var hardRequiredDimensions = map[research.Dimension]bool{
 	research.DimBusinessModel: true,
 	research.DimIndustry:      true,
 	research.DimScale:         true,
-	research.DimGeography:      true,
-	research.DimIdentity:       true,
+	research.DimGeography:     true,
+	research.DimIdentity:      true,
 }
 
 // RunCoverageGate finalizes the absence-of-evidence rule AFTER the reflection

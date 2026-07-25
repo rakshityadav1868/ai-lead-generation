@@ -32,7 +32,7 @@ func main() {
 
 	lines := strings.Split(bodyStr, "\n")
 	fmt.Printf("Total lines: %d\n", len(lines))
-	
+
 	count := 0
 	for _, line := range lines {
 		if strings.Contains(line, "linkedin.com") {

@@ -75,11 +75,11 @@ func computeImportanceScore(
 
 	// Content quality contribution - deterministic formula
 	contentRaw := 0
-	contentRaw += min(metrics.HeadingCount*3, 20)     // up to 20 pts from headings
-	contentRaw += min(metrics.ParagraphCount*1, 20)   // up to 20 pts from paragraphs
-	contentRaw += min(metrics.TableCount*8, 20)        // up to 20 pts from tables
-	contentRaw += min(metrics.CodeBlockCount*5, 15)   // up to 15 pts from code blocks
-	contentRaw += min(metrics.ListItemCount/2, 10)    // up to 10 pts from list items
+	contentRaw += min(metrics.HeadingCount*3, 20)   // up to 20 pts from headings
+	contentRaw += min(metrics.ParagraphCount*1, 20) // up to 20 pts from paragraphs
+	contentRaw += min(metrics.TableCount*8, 20)     // up to 20 pts from tables
+	contentRaw += min(metrics.CodeBlockCount*5, 15) // up to 15 pts from code blocks
+	contentRaw += min(metrics.ListItemCount/2, 10)  // up to 10 pts from list items
 	// Length contribution: 1 pt per 200 words, capped at 15
 	contentRaw += min(metrics.WordCount/200, 15)
 	contentScore := clamp(contentRaw, 0, 100)

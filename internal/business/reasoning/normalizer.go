@@ -153,7 +153,7 @@ func urlToBrandName(raw string) string {
 	// Split by dots and common TLDs.
 	knownTLDs := map[string]bool{
 		"com": true, "io": true, "co": true, "net": true, "org": true,
-		"ai": false, // "ai" kept - it's meaningful (Parallel AI, etc.)
+		"ai":     false, // "ai" kept - it's meaningful (Parallel AI, etc.)
 		"design": false, "app": false, "dev": false, "cloud": false,
 	}
 

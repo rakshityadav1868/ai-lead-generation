@@ -6,8 +6,8 @@ func DefaultConfig() CampaignConfig {
 	return CampaignConfig{
 		Goal: GoalFindNewCustomers,
 		IdealCustomer: IdealCustomer{
-			Industries:   []string{"SaaS", "Developer Tools", "Ai Infrastructure"},
-			Countries:    []string{"United States", "United Kingdom", "Canada"},
+			Industries: []string{"SaaS", "Developer Tools", "Ai Infrastructure"},
+			Countries:  []string{"United States", "United Kingdom", "Canada"},
 			// Size = market labels only (SMB / Mid / Enterprise) — no employee_min/max.
 			CompanySizes: []CompanySize{CompanySizeSMB, CompanySizeMidMarket},
 		},

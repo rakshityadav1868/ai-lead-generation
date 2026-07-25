@@ -188,18 +188,18 @@ func minFloat(a, b float64) float64 {
 // NotClassifiedPlaceholder is stored when we refuse LLM without About text.
 func NotClassifiedPlaceholder(in Input) Classification {
 	return Classification{
-		CompanyID:       in.CompanyID,
-		SellsToType:     SellsToMixed,
-		SellsToIndustry: []string{"other"},
+		CompanyID:            in.CompanyID,
+		SellsToType:          SellsToMixed,
+		SellsToIndustry:      []string{"other"},
 		SellsToIndustryOther: "unclassified",
-		BuyerMarketSize: MarketOver100k, // permissive — never hide for missing about
-		BuyerOrgSize:    OrgMixed,
-		SalesMotion:     MotionUnknown,
-		IsSoftware:      false,
-		Confidence:      0,
-		Reason:          "missing company about text",
-		ModelVersion:    ModelVersion,
-		ClassifiedAt:    time.Now().UTC(),
+		BuyerMarketSize:      MarketOver100k, // permissive — never hide for missing about
+		BuyerOrgSize:         OrgMixed,
+		SalesMotion:          MotionUnknown,
+		IsSoftware:           false,
+		Confidence:           0,
+		Reason:               "missing company about text",
+		ModelVersion:         ModelVersion,
+		ClassifiedAt:         time.Now().UTC(),
 	}
 }
 

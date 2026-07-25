@@ -364,4 +364,3 @@ func extractALTTexts(doc *goquery.Document) []string {
 	})
 	return alts
 }
-

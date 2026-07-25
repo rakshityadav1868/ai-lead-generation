@@ -165,9 +165,9 @@ const (
 // Signal is one deterministic signal attributed to a person (surfaced as a
 // HAS_SIGNAL graph node).
 type Signal struct {
-	Kind  SignalKind `json:"kind"`
-	Label string     `json:"label"`
-	Source string    `json:"source,omitempty"`
+	Kind   SignalKind `json:"kind"`
+	Label  string     `json:"label"`
+	Source string     `json:"source,omitempty"`
 }
 
 // ConfidenceBreakdown is the deterministic explanation of a PersonConfidence

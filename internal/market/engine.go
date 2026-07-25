@@ -219,12 +219,12 @@ func (e *Engine) Run(ctx context.Context, inputGraph *graph.KnowledgeGraph) (*Re
 	mc.Logger.Info("stage_build_started")
 	buildStart := time.Now()
 	nodesAdded, relsAdded := e.builder.Apply(inputGraph, inferences, validatedFacts)
-	
+
 	// Convert any new competitors, enrich with deep paths, and deduplicate
 	inputGraph.ConvertCompetitorsToCompanies()
 	inputGraph.EnrichGraph()
 	inputGraph.Deduplicate()
-	
+
 	mc.Metrics.BuilderDuration = time.Since(buildStart)
 	// Recalculate added counts based on nodes/relationships now present
 	mc.Metrics.IncrementNodes(nodesAdded)

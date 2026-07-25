@@ -137,7 +137,7 @@ var nonNameWords = map[string]bool{
 	"jobs": true, "hiring": true, "job-board": true, "legal": true, "security": true,
 	"status": true, "news": true, "press": true, "events": true, "partners": true,
 	"customers": true, "enterprise": true, "sales": true,
-	
+
 	// Add generic non-human / corporate / tech tokens
 	"engineering": true, "payments": true, "technologies": true, "software": true,
 	"systems": true, "inc": true, "corp": true, "ltd": true,
@@ -146,7 +146,7 @@ var nonNameWords = map[string]bool{
 	"creative": true, "branding": true, "marketing": true, "cloud": true,
 	"network": true, "database": true, "mobile": true, "web": true,
 	"development": true, "design": true, "product": true, "integration": true,
-	
+
 	// Add well-known company/tech/product names
 	"stripe": true, "github": true, "heroku": true, "meta": true, "google": true,
 	"microsoft": true, "apple": true, "amazon": true, "netflix": true, "linkedin": true,
@@ -162,14 +162,14 @@ func isCompanyAccidentallyExtracted(name, companyName string) bool {
 	}
 	n := strings.ToLower(strings.TrimSpace(name))
 	c := strings.ToLower(strings.TrimSpace(companyName))
-	
+
 	if n == c {
 		return true
 	}
 	if strings.Contains(n, c) || strings.Contains(c, n) {
 		return true
 	}
-	
+
 	suffixes := []string{" corp", " corporation", " inc", " incorporated", " co", " company", " ltd", " limited", " saas", " software", " technologies", " tech"}
 	for _, suffix := range suffixes {
 		cClean := strings.TrimSuffix(c, suffix)
@@ -245,7 +245,7 @@ func cleanTitle(t string) string {
 func normalizeTitle(t string) string {
 	t = cleanTitle(t)
 	lower := strings.ToLower(t)
-	
+
 	if strings.Contains(lower, "chief executive officer") || lower == "ceo" {
 		return "CEO"
 	}
@@ -348,9 +348,9 @@ func isNavOrFooterLine(l string) bool {
 		return true
 	}
 	keywords := []string{
-		"privacy policy", "terms of service", "terms of use", "cookie policy", 
-		"cookie preferences", "sign in", "sign up", "log in", "log out", 
-		"login", "signup", "contact us", "help center", "status page", 
+		"privacy policy", "terms of service", "terms of use", "cookie policy",
+		"cookie preferences", "sign in", "sign up", "log in", "log out",
+		"login", "signup", "contact us", "help center", "status page",
 		"careers", "about us", "press", "legal", "terms & conditions",
 		"faq", "support", "security",
 	}

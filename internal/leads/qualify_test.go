@@ -1,4 +1,4 @@
-package clay_test
+package leads_test
 
 import (
 	"strings"
@@ -6,18 +6,18 @@ import (
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 )
 
 // saasICP is the seed ICP used for the 10-row validation set (Table 1).
-func saasICP() clay.ICPCriteria {
-	return clay.ICPCriteria{
-		Industries:       []string{"SaaS", "Software", "AI Infrastructure", "Developer Tools"},
-		CompanySizes:     []string{"SMB", "Mid Market"}, // labels only — no employee_min/max
-		Regions:          []string{"United States", "United Kingdom", "Canada"},
-		Exclusions:       []string{"intern", "student"},
-		Competitors:      []string{"CompetitorCorp", "https://www.linkedin.com/company/rival-saas"},
+func saasICP() leads.ICPCriteria {
+	return leads.ICPCriteria{
+		Industries:   []string{"SaaS", "Software", "AI Infrastructure", "Developer Tools"},
+		CompanySizes: []string{"SMB", "Mid Market"}, // labels only — no employee_min/max
+		Regions:      []string{"United States", "United Kingdom", "Canada"},
+		Exclusions:   []string{"intern", "student"},
+		Competitors:  []string{"CompetitorCorp", "https://www.linkedin.com/company/rival-saas"},
 		// Fail-closed need gate: broad product words covering seed company abouts.
 		NeedTriggers: []string{
 			"saas", "software", "platform", "developer", "analytics", "workflow",
@@ -46,7 +46,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 
 	type row struct {
 		name string
-		lead clay.PersonLead
+		lead leads.PersonLead
 		want bool // true = QUALIFIED
 		// failSub is required in Label when want=false
 		failSub string
@@ -56,7 +56,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		// ── 5 that SHOULD pass ──────────────────────────────────────────
 		{
 			name: "pass_us_saas_vp_sales_job_change",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindJobChange,
 				Name:                 "Ada Okonkwo",
 				Title:                "VP Sales",
@@ -71,7 +71,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		},
 		{
 			name: "pass_uk_devtools_director_sales",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindJobChange,
 				Name:                 "Ben Carter",
 				Title:                "Director of Sales",
@@ -86,7 +86,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		},
 		{
 			name: "pass_canada_ai_founder_icp_match",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindICPMatch,
 				Name:                 "Camille Dupont",
 				Title:                "Founder",
@@ -100,7 +100,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		},
 		{
 			name: "pass_us_midmarket_head_sales_hiring_signal",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindHiring,
 				Name:                 "Dana Rivera",
 				Title:                "Head of Sales",
@@ -115,7 +115,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		},
 		{
 			name: "pass_us_cro_with_size_band_only",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindJobChange,
 				Name:                 "Eli Zhang",
 				Title:                "CRO",
@@ -133,7 +133,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		{
 			// THE motivating case: person title + recent job change, wrong company.
 			name: "fail_uk_shipping_container_company",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindJobChange,
 				Name:                 "Frank Hale",
 				Title:                "VP Sales",
@@ -149,7 +149,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		},
 		{
 			name: "fail_wrong_region_india_when_icp_is_na_uk",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindJobChange,
 				Name:                 "Gita Patel",
 				Title:                "VP Sales",
@@ -165,7 +165,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		},
 		{
 			name: "fail_size_too_large_enterprise",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindJobChange,
 				Name:                 "Hank Miller",
 				Title:                "VP Sales",
@@ -180,7 +180,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		},
 		{
 			name: "fail_competitor_company",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindJobChange,
 				Name:                 "Ivy Chen",
 				Title:                "VP Sales",
@@ -195,7 +195,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 		},
 		{
 			name: "fail_job_change_too_old",
-			lead: clay.PersonLead{
+			lead: leads.PersonLead{
 				SignalKind:           signalstore.KindJobChange,
 				Name:                 "Jake Owens",
 				Title:                "VP Sales",
@@ -217,7 +217,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 	var passN, failN int
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
-			dec := clay.QualifyLead(icp, r.lead)
+			dec := leads.QualifyLead(icp, r.lead)
 			if dec.Qualified != r.want {
 				t.Fatalf("qualified=%v want %v\nlabel=%s\ncompany_fit=%v person_fit=%v\nindustry=%+v size=%+v region=%+v excl=%+v title=%+v recency=%+v",
 					dec.Qualified, r.want, dec.Label,
@@ -238,18 +238,18 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 					t.Fatalf("label=%q want SKIPPED: …", dec.Label)
 				}
 				if r.failSub != "" {
-				low := strings.ToLower(dec.Label)
-				// Container co may fail as industry or pure-operator — both OK.
-				if r.failSub == "industry" {
-					if !strings.Contains(low, "industry") &&
-						!strings.Contains(low, "operator") &&
-						!strings.Contains(low, "software buyer") {
-						t.Fatalf("label=%q should mention industry/operator", dec.Label)
+					low := strings.ToLower(dec.Label)
+					// Container co may fail as industry or pure-operator — both OK.
+					if r.failSub == "industry" {
+						if !strings.Contains(low, "industry") &&
+							!strings.Contains(low, "operator") &&
+							!strings.Contains(low, "software buyer") {
+							t.Fatalf("label=%q should mention industry/operator", dec.Label)
+						}
+					} else if !strings.Contains(low, strings.ToLower(r.failSub)) {
+						t.Fatalf("label=%q should mention %q", dec.Label, r.failSub)
 					}
-				} else if !strings.Contains(low, strings.ToLower(r.failSub)) {
-					t.Fatalf("label=%q should mention %q", dec.Label, r.failSub)
 				}
-			}
 				failN++
 			}
 		})
@@ -258,7 +258,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 	// Top-level tally (runs after subtests count via re-eval for clarity).
 	passN, failN = 0, 0
 	for _, r := range rows {
-		dec := clay.QualifyLead(icp, r.lead)
+		dec := leads.QualifyLead(icp, r.lead)
 		if dec.Qualified {
 			passN++
 		} else {
@@ -273,7 +273,7 @@ func TestCompanyFitGate_Seed10(t *testing.T) {
 func TestFilterQualified_DropsContainerKeepsSaaS(t *testing.T) {
 	icp := saasICP()
 	start := recentStart()
-	leads := []clay.PersonLead{
+	batch := []leads.PersonLead{
 		{
 			SignalKind: signalstore.KindJobChange, Name: "Good", Title: "VP Sales",
 			CompanyName: "Acme SaaS", JobChangeDate: start,
@@ -287,7 +287,7 @@ func TestFilterQualified_DropsContainerKeepsSaaS(t *testing.T) {
 			CompanyDescription: "Shipping container logistics",
 		},
 	}
-	pass, skipped := clay.FilterQualified(icp, leads)
+	pass, skipped := leads.FilterQualified(icp, batch)
 	if len(pass) != 1 || pass[0].Name != "Good" {
 		t.Fatalf("pass=%+v", pass)
 	}
@@ -297,27 +297,6 @@ func TestFilterQualified_DropsContainerKeepsSaaS(t *testing.T) {
 	low := strings.ToLower(skipped[0].Label)
 	if !strings.Contains(low, "industry") && !strings.Contains(low, "operator") && !strings.Contains(low, "software buyer") {
 		t.Fatalf("skip reason=%q", skipped[0].Label)
-	}
-}
-
-func TestCriteriaFromExport_MapsICP(t *testing.T) {
-	exp := &clay.ExportRequest{
-		Titles:           []string{"CTO", "VP Sales"},
-		Industries:       []string{"SaaS"},
-		Regions:          []string{"United States"},
-		CompanySizes:     []string{"SMB", "Mid Market"},
-		ExcludeCompanies: []string{"BadCo"},
-		JobChangeMaxDays: 150,
-	}
-	c := clay.CriteriaFromExport(exp)
-	if len(c.TargetTitles) != 2 || c.JobChangeMaxDays != 150 {
-		t.Fatalf("%+v", c)
-	}
-	if len(c.CompanySizes) != 2 {
-		t.Fatalf("sizes %v", c.CompanySizes)
-	}
-	if c.Exclusions[0] != "BadCo" {
-		t.Fatalf("exclusions %v", c.Exclusions)
 	}
 }
 
@@ -353,7 +332,7 @@ With decades of industry expertise and a relentless focus on compliance and secu
 
 For more information visit: www.concordfinance.com`
 
-	dec := clay.QualifyLead(icp, clay.PersonLead{
+	dec := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
 		Name:                 "Alex Operator",
 		Title:                "VP Sales",
@@ -377,7 +356,7 @@ For more information visit: www.concordfinance.com`
 	}
 
 	// True fit: software vendor selling into financial services.
-	dec2 := clay.QualifyLead(icp, clay.PersonLead{
+	dec2 := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
 		Name:                 "Blair Vendor",
 		Title:                "VP Sales",
@@ -399,7 +378,7 @@ func TestIndustryMatch_LegacyFlatIndustries_RejectsOperator(t *testing.T) {
 	// Mixed shape (SaaS + vertical) — pure operators are not SaaS product cos.
 	icp.Industries = []string{"B2B SaaS", "Financial Services"}
 
-	dec := clay.QualifyLead(icp, clay.PersonLead{
+	dec := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
 		Name:                 "Casey",
 		Title:                "VP Sales",
@@ -430,25 +409,25 @@ func TestIndustryMatch_ICPRelative_SoftwareVsFinanceUser(t *testing.T) {
 	userB.Competitors = nil
 	userB.NeedTriggers = []string{"financing", "capital", "lending", "credit", "equipment", "financial"}
 
-	lender := clay.PersonLead{
+	lender := leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Luisa", Title: "Direct Sales Manager",
 		CompanyName: "Ascentium Capital", JobChangeDate: recentStart(),
 		CompanyIndustry: "Financial Services", CompanyEmployeeCount: 200, CompanyHQCountry: "United States",
 		CompanyDescription: "Equipment financing and capital solutions for businesses",
 	}
-	saasCo := clay.PersonLead{
+	saasCo := leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Gab", Title: "Head of Sales",
 		CompanyName: "Mixmax AI", JobChangeDate: recentStart(),
 		CompanyIndustry: "Software Development", CompanyEmployeeCount: 120, CompanyHQCountry: "United States",
 		CompanyDescription: "B2B SaaS sales engagement software platform",
 	}
-	hardware := clay.PersonLead{
+	hardware := leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Drew", Title: "VP of Sales",
 		CompanyName: "Zonar Systems", JobChangeDate: recentStart(),
 		CompanyIndustry: "Transportation", CompanyEmployeeCount: 300, CompanyHQCountry: "United States",
 		CompanyDescription: "Fleet hardware and vehicle tracking hardware for trucking",
 	}
-	competitor := clay.PersonLead{
+	competitor := leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Sam", Title: "VP Sales",
 		CompanyName: "Outreach", JobChangeDate: recentStart(),
 		CompanyIndustry: "Software Development", CompanyEmployeeCount: 500, CompanyHQCountry: "United States",
@@ -456,25 +435,25 @@ func TestIndustryMatch_ICPRelative_SoftwareVsFinanceUser(t *testing.T) {
 	}
 
 	// SaaS-user: lender + hardware out; SaaS in; competitor out.
-	if clay.QualifyLead(userA, lender).Qualified {
+	if leads.QualifyLead(userA, lender).Qualified {
 		t.Fatal("SaaS-user ICP must reject pure capital lender")
 	}
-	if clay.QualifyLead(userA, hardware).Qualified {
+	if leads.QualifyLead(userA, hardware).Qualified {
 		t.Fatal("SaaS-user ICP must reject hardware OEM")
 	}
-	if !clay.QualifyLead(userA, saasCo).Qualified {
+	if !leads.QualifyLead(userA, saasCo).Qualified {
 		t.Fatal("SaaS-user ICP must accept SaaS product co")
 	}
-	if clay.QualifyLead(userA, competitor).Qualified {
+	if leads.QualifyLead(userA, competitor).Qualified {
 		t.Fatal("competitor must be rejected")
 	}
 
 	// Finance-user: same lender is a FIT (they sell into financial companies).
-	if !clay.QualifyLead(userB, lender).Qualified {
-		t.Fatalf("finance-user ICP must accept lender customer: %s", clay.QualifyLead(userB, lender).Label)
+	if !leads.QualifyLead(userB, lender).Qualified {
+		t.Fatalf("finance-user ICP must accept lender customer: %s", leads.QualifyLead(userB, lender).Label)
 	}
 	// Hardware still out unless ICP lists manufacturing/hardware.
-	if clay.QualifyLead(userB, hardware).Qualified {
+	if leads.QualifyLead(userB, hardware).Qualified {
 		t.Fatal("finance-user ICP should not accept hardware without hardware in ICP")
 	}
 }
@@ -486,7 +465,7 @@ func TestIndustryMatch_NameOnly_RejectsNonSoftwareLookingNames(t *testing.T) {
 	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
 
 	// No description — name-level capital block for software ICP.
-	dec := clay.QualifyLead(icp, clay.PersonLead{
+	dec := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Ray", Title: "VP Sales",
 		CompanyName: "TrustBridge Capital", JobChangeDate: recentStart(),
 		CompanyHQCountry: "United States",
@@ -496,10 +475,10 @@ func TestIndustryMatch_NameOnly_RejectsNonSoftwareLookingNames(t *testing.T) {
 	}
 
 	// Sales partner / training title noise.
-	dec2 := clay.QualifyLead(icp, clay.PersonLead{
+	dec2 := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindICPMatch, Name: "Mandy",
-		Title: "Founder | LinkedIn & Sales Navigator Training",
-		CompanyName: "Luminetics",
+		Title:           "Founder | LinkedIn & Sales Navigator Training",
+		CompanyName:     "Luminetics",
 		CompanyIndustry: "Professional Services", CompanyEmployeeCount: 20, CompanyHQCountry: "United States",
 		CompanyDescription: "LinkedIn training and sales navigator coaching for teams",
 	})
@@ -512,7 +491,7 @@ func TestIndustryMatch_NameOnly_RejectsNonSoftwareLookingNames(t *testing.T) {
 	fin.Industries = []string{"Financial Services", "Banking"}
 	fin.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
 	fin.NeedTriggers = []string{"financing", "capital", "lending", "credit", "equipment", "financial"}
-	dec3 := clay.QualifyLead(fin, clay.PersonLead{
+	dec3 := leads.QualifyLead(fin, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Luisa", Title: "Direct Sales Manager",
 		CompanyName: "Ascentium Capital", JobChangeDate: recentStart(),
 		CompanyIndustry: "Financial Services", CompanyEmployeeCount: 200, CompanyHQCountry: "United States",
@@ -529,22 +508,22 @@ func TestIndustryMatch_MixedICP_FintechYesCapitalNo(t *testing.T) {
 	icp.Industries = []string{"B2B SaaS", "Financial Services", "Technology"}
 	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
 
-	fintech := clay.PersonLead{
+	fintech := leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Ada", Title: "Head of Sales",
 		CompanyName: "Onyx IQ", JobChangeDate: recentStart(),
 		CompanyIndustry: "Software Development", CompanyEmployeeCount: 80, CompanyHQCountry: "United States",
 		CompanyDescription: "Fintech SaaS platform for alternative lending teams",
 	}
-	capital := clay.PersonLead{
+	capital := leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "Ray", Title: "VP BD",
 		CompanyName: "TrustBridge Capital", JobChangeDate: recentStart(),
 		CompanyIndustry: "Financial Services", CompanyEmployeeCount: 80, CompanyHQCountry: "United States",
 		CompanyDescription: "Private credit fund and capital markets",
 	}
-	if !clay.QualifyLead(icp, fintech).Qualified {
-		t.Fatalf("mixed ICP should accept fintech SaaS: %s", clay.QualifyLead(icp, fintech).Label)
+	if !leads.QualifyLead(icp, fintech).Qualified {
+		t.Fatalf("mixed ICP should accept fintech SaaS: %s", leads.QualifyLead(icp, fintech).Label)
 	}
-	if clay.QualifyLead(icp, capital).Qualified {
+	if leads.QualifyLead(icp, capital).Qualified {
 		t.Fatal("mixed ICP should reject pure capital operator")
 	}
 }
@@ -557,7 +536,7 @@ func TestIndustryMatch_SectorKeywordsAloneNotEnough(t *testing.T) {
 	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
 
 	// Same industry tags as ICP, but not someone you sell software TO.
-	dec := clay.QualifyLead(icp, clay.PersonLead{
+	dec := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
 		Name:                 "Andrew",
 		Title:                "VP Sales",
@@ -573,7 +552,7 @@ func TestIndustryMatch_SectorKeywordsAloneNotEnough(t *testing.T) {
 	}
 
 	// Real buyer / product co in same sector.
-	dec2 := clay.QualifyLead(icp, clay.PersonLead{
+	dec2 := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
 		Name:                 "Blair",
 		Title:                "VP Sales",
@@ -589,7 +568,7 @@ func TestIndustryMatch_SectorKeywordsAloneNotEnough(t *testing.T) {
 	}
 
 	// Staffing tagged as tech — keyword fit, wrong GTM.
-	dec3 := clay.QualifyLead(icp, clay.PersonLead{
+	dec3 := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
 		Name:                 "Vikas",
 		Title:                "VP Sales",
@@ -612,7 +591,7 @@ func TestIndustryMatch_NoEnrichment_RejectsConcordNameOnly(t *testing.T) {
 	icp.Industries = []string{"B2B SaaS", "Financial Services", "Technology"}
 	icp.CompanySizes = []string{"SMB", "Mid Market", "Enterprise"}
 
-	dec := clay.QualifyLead(icp, clay.PersonLead{
+	dec := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:    signalstore.KindJobChange,
 		Name:          "Andrew Coffey",
 		Title:         "Senior Vice President of Enterprise Sales | Partnerships",
@@ -628,8 +607,8 @@ func TestIndustryMatch_NoEnrichment_RejectsConcordNameOnly(t *testing.T) {
 
 func TestProductSizeBounds_Ladder(t *testing.T) {
 	// SMB + Mid → 1–500
-	icp := clay.ICPCriteria{CompanySizes: []string{"SMB", "Mid Market"}}
-	dec := clay.QualifyLead(icp, clay.PersonLead{
+	icp := leads.ICPCriteria{CompanySizes: []string{"SMB", "Mid Market"}}
+	dec := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
@@ -639,7 +618,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 	icp = saasICP()
 	icp.CompanySizes = []string{"SMB", "Mid Market"}
 	saasAbout := "B2B SaaS platform for software teams"
-	dec = clay.QualifyLead(icp, clay.PersonLead{
+	dec = leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
@@ -648,7 +627,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 	if !dec.Qualified {
 		t.Fatalf("400 should pass SMB+Mid 1-500: %s", dec.Label)
 	}
-	dec = clay.QualifyLead(icp, clay.PersonLead{
+	dec = leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
@@ -660,7 +639,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 
 	// Mid only → 250–500
 	icp.CompanySizes = []string{"Mid Market"}
-	dec = clay.QualifyLead(icp, clay.PersonLead{
+	dec = leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
@@ -669,7 +648,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 	if dec.Qualified {
 		t.Fatalf("100 must fail Mid-only min 250: %s", dec.Label)
 	}
-	dec = clay.QualifyLead(icp, clay.PersonLead{
+	dec = leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Acme SaaS", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
@@ -681,7 +660,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 
 	// Enterprise only → 500+, no upper
 	icp.CompanySizes = []string{"Enterprise"}
-	dec = clay.QualifyLead(icp, clay.PersonLead{
+	dec = leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Mega Corp", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
@@ -690,7 +669,7 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 	if !dec.Qualified {
 		t.Fatalf("12k should pass Enterprise 500+: %s", dec.Label)
 	}
-	dec = clay.QualifyLead(icp, clay.PersonLead{
+	dec = leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind: signalstore.KindJobChange, Name: "A", Title: "VP Sales",
 		CompanyName: "Tiny Co", JobChangeDate: recentStart(),
 		CompanyIndustry: "SaaS", CompanyHQCountry: "United States",
@@ -704,12 +683,12 @@ func TestProductSizeBounds_Ladder(t *testing.T) {
 func TestSizeMatch_BlocksWellKnownEnterpriseWithoutHeadcount(t *testing.T) {
 	icp := saasICP() // SMB + Mid Market
 	// No CompanyEmployeeCount — free Clay path.
-	dec := clay.QualifyLead(icp, clay.PersonLead{
-		SignalKind:    signalstore.KindJobChange,
-		Name:          "Josh",
-		Title:         "Director, Enterprise Sales",
-		CompanyName:   "New Relic",
-		JobChangeDate: recentStart(),
+	dec := leads.QualifyLead(icp, leads.PersonLead{
+		SignalKind:       signalstore.KindJobChange,
+		Name:             "Josh",
+		Title:            "Director, Enterprise Sales",
+		CompanyName:      "New Relic",
+		JobChangeDate:    recentStart(),
 		CompanyIndustry:  "Software Development",
 		CompanyHQCountry: "United States",
 	})
@@ -728,7 +707,7 @@ func TestSizeMatch_BlocksWellKnownEnterpriseWithoutHeadcount(t *testing.T) {
 	}
 
 	// True mid-market unknown brand still soft-passes without headcount.
-	dec2 := clay.QualifyLead(icp, clay.PersonLead{
+	dec2 := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:         signalstore.KindJobChange,
 		Name:               "Ada",
 		Title:              "VP Sales",
@@ -745,7 +724,7 @@ func TestSizeMatch_BlocksWellKnownEnterpriseWithoutHeadcount(t *testing.T) {
 
 func TestSizeMatch_HardFailWhenCountOutsideBand(t *testing.T) {
 	icp := saasICP()
-	dec := clay.QualifyLead(icp, clay.PersonLead{
+	dec := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:           signalstore.KindJobChange,
 		Name:                 "Hank",
 		Title:                "VP Sales",
@@ -763,7 +742,7 @@ func TestSizeMatch_HardFailWhenCountOutsideBand(t *testing.T) {
 func TestIndustryMatch_NameFallbackRejectsRealty(t *testing.T) {
 	// No enrichment industry — name/title blob must still block clear non-ICP.
 	icp := saasICP()
-	dec := clay.QualifyLead(icp, clay.PersonLead{
+	dec := leads.QualifyLead(icp, leads.PersonLead{
 		SignalKind:    signalstore.KindJobChange,
 		Name:          "Aditya",
 		Title:         "VP Sales",
@@ -779,20 +758,20 @@ func TestIndustryMatch_NameFallbackRejectsRealty(t *testing.T) {
 // Title match alone must not qualify when need_triggers reject the company about
 // (IN2PETA-style: "AI founder" at a slide tool is not a GPU buyer).
 func TestNeedTrigger_RejectsTitleOnlyWrongBusiness(t *testing.T) {
-	icp := clay.ICPCriteria{
-		Industries:   []string{"SaaS", "Artificial Intelligence", "Software"},
-		CompanySizes: []string{"SMB", "Mid Market", "Startup"},
-		Regions:      []string{"United States", "United Kingdom", "India"},
-		Competitors:  []string{"PrimaLabs", "Chaitanya"},
-		NeedTriggers: []string{"trains or fine-tunes models in-house", "runs self-hosted GPU inference"},
-		EndMarkets:   []string{"AI companies that train or host their own models"},
-		TargetTitles: []string{"Founder", "CEO", "CTO"},
+	icp := leads.ICPCriteria{
+		Industries:       []string{"SaaS", "Artificial Intelligence", "Software"},
+		CompanySizes:     []string{"SMB", "Mid Market", "Startup"},
+		Regions:          []string{"United States", "United Kingdom", "India"},
+		Competitors:      []string{"PrimaLabs", "Chaitanya"},
+		NeedTriggers:     []string{"trains or fine-tunes models in-house", "runs self-hosted GPU inference"},
+		EndMarkets:       []string{"AI companies that train or host their own models"},
+		TargetTitles:     []string{"Founder", "CEO", "CTO"},
 		JobChangeMaxDays: 150,
 	}
 	start := recentStart()
 
 	// Folio-like: AI founder title, but slide tool — no GPU need.
-	folio := clay.PersonLead{
+	folio := leads.PersonLead{
 		SignalKind:         signalstore.KindJobChange,
 		Name:               "Alex Founder",
 		Title:              "Founder & CEO",
@@ -802,12 +781,12 @@ func TestNeedTrigger_RejectsTitleOnlyWrongBusiness(t *testing.T) {
 		CompanyHQCountry:   "United States",
 		CompanyDescription: "AI-powered slide deck and presentation tool for founders and teams",
 	}
-	if d := clay.QualifyLead(icp, folio); d.Qualified {
+	if d := leads.QualifyLead(icp, folio); d.Qualified {
 		t.Fatalf("slide tool must not qualify as GPU buyer: %s", d.Label)
 	}
 
 	// Shunya-like: trains models — should pass.
-	shunya := clay.PersonLead{
+	shunya := leads.PersonLead{
 		SignalKind:         signalstore.KindJobChange,
 		Name:               "Sam Train",
 		Title:              "Founder",
@@ -817,12 +796,12 @@ func TestNeedTrigger_RejectsTitleOnlyWrongBusiness(t *testing.T) {
 		CompanyHQCountry:   "United States",
 		CompanyDescription: "We train and fine-tune foundation models and host GPU inference for enterprises",
 	}
-	if d := clay.QualifyLead(icp, shunya); !d.Qualified {
+	if d := leads.QualifyLead(icp, shunya); !d.Qualified {
 		t.Fatalf("model-training co should qualify: %s", d.Label)
 	}
 
 	// Competitor brand — never a lead.
-	comp := clay.PersonLead{
+	comp := leads.PersonLead{
 		SignalKind:         signalstore.KindJobChange,
 		Name:               "Rival Founder",
 		Title:              "Founder",
@@ -832,14 +811,14 @@ func TestNeedTrigger_RejectsTitleOnlyWrongBusiness(t *testing.T) {
 		CompanyHQCountry:   "United States",
 		CompanyDescription: "Lower inference cost for teams that train models on GPUs",
 	}
-	if d := clay.QualifyLead(icp, comp); d.Qualified {
+	if d := leads.QualifyLead(icp, comp); d.Qualified {
 		t.Fatalf("competitor must not qualify: %s", d.Label)
 	}
 }
 
 // Fail-closed: empty About must NOT soft-pass when need_triggers are configured.
 func TestNeedTrigger_EmptyAbout_FailClosed(t *testing.T) {
-	icp := clay.ICPCriteria{
+	icp := leads.ICPCriteria{
 		Industries:       []string{"SaaS"},
 		CompanySizes:     []string{"SMB", "Mid Market"},
 		Regions:          []string{"United States"},
@@ -847,7 +826,7 @@ func TestNeedTrigger_EmptyAbout_FailClosed(t *testing.T) {
 		TargetTitles:     []string{"CFO", "VP Finance"},
 		JobChangeMaxDays: 150,
 	}
-	lead := clay.PersonLead{
+	lead := leads.PersonLead{
 		SignalKind:       signalstore.KindJobChange,
 		Name:             "Bill CFO",
 		Title:            "Chief Financial Officer",
@@ -857,7 +836,7 @@ func TestNeedTrigger_EmptyAbout_FailClosed(t *testing.T) {
 		CompanyHQCountry: "United States",
 		// no CompanyDescription
 	}
-	d := clay.QualifyLead(icp, lead)
+	d := leads.QualifyLead(icp, lead)
 	if d.Qualified {
 		t.Fatalf("empty About must not auto-qualify with need_triggers set: %s", d.Label)
 	}
@@ -868,14 +847,14 @@ func TestNeedTrigger_EmptyAbout_FailClosed(t *testing.T) {
 
 // Fail-closed: empty need_triggers on ICP must not silently pass.
 func TestNeedTrigger_EmptyConfig_FailClosed(t *testing.T) {
-	icp := clay.ICPCriteria{
+	icp := leads.ICPCriteria{
 		Industries:       []string{"SaaS"},
 		Regions:          []string{"United States"},
 		TargetTitles:     []string{"CFO"},
 		JobChangeMaxDays: 150,
 		// NeedTriggers empty
 	}
-	lead := clay.PersonLead{
+	lead := leads.PersonLead{
 		SignalKind:         signalstore.KindJobChange,
 		Name:               "A",
 		Title:              "CFO",
@@ -885,14 +864,14 @@ func TestNeedTrigger_EmptyConfig_FailClosed(t *testing.T) {
 		CompanyHQCountry:   "United States",
 		CompanyDescription: "B2B SaaS for teams",
 	}
-	d := clay.QualifyLead(icp, lead)
+	d := leads.QualifyLead(icp, lead)
 	if d.Qualified {
 		t.Fatalf("empty need_triggers must not auto-qualify: %s", d.Label)
 	}
 }
 
 func TestNeedTrigger_BillingRejectsDevOps(t *testing.T) {
-	icp := clay.ICPCriteria{
+	icp := leads.ICPCriteria{
 		Industries:       []string{"SaaS", "Software"},
 		CompanySizes:     []string{"SMB", "Mid Market", "Enterprise"},
 		Regions:          []string{"United States"},
@@ -900,7 +879,7 @@ func TestNeedTrigger_BillingRejectsDevOps(t *testing.T) {
 		TargetTitles:     []string{"CFO", "VP Finance"},
 		JobChangeMaxDays: 150,
 	}
-	harness := clay.PersonLead{
+	harness := leads.PersonLead{
 		SignalKind:         signalstore.KindJobChange,
 		Name:               "Bill Koefoed",
 		Title:              "Chief Financial Officer",
@@ -910,10 +889,10 @@ func TestNeedTrigger_BillingRejectsDevOps(t *testing.T) {
 		CompanyHQCountry:   "United States",
 		CompanyDescription: "CI/CD and GitOps platform to fully automate multi-cloud delivery pipelines for software teams",
 	}
-	if d := clay.QualifyLead(icp, harness); d.Qualified {
+	if d := leads.QualifyLead(icp, harness); d.Qualified {
 		t.Fatalf("DevOps platform CFO must fail need_trigger: %s", d.Label)
 	}
-	billing := clay.PersonLead{
+	billing := leads.PersonLead{
 		SignalKind:         signalstore.KindJobChange,
 		Name:               "Alex Billing",
 		Title:              "VP of Finance",
@@ -923,7 +902,7 @@ func TestNeedTrigger_BillingRejectsDevOps(t *testing.T) {
 		CompanyHQCountry:   "United States",
 		CompanyDescription: "Usage-based pricing and consumption billing infrastructure for SaaS with quote-to-cash automation",
 	}
-	if d := clay.QualifyLead(icp, billing); !d.Qualified {
+	if d := leads.QualifyLead(icp, billing); !d.Qualified {
 		t.Fatalf("usage-based billing SaaS should pass: %s", d.Label)
 	}
 }

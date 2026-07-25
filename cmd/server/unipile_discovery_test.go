@@ -6,10 +6,10 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/unipile"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/unipileengine"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 )
 
 func testCampaignConfig() *campaign.CampaignConfig {
@@ -155,7 +155,7 @@ func TestCriteriaFromCampaignCarriesGates(t *testing.T) {
 	cfg.Exclusions.Competitors = []string{"RivalCorp"}
 	cfg.Exclusions.Keywords = []string{"intern"}
 
-	c := clay.CriteriaFromCampaign(cfg)
+	c := leads.CriteriaFromCampaign(cfg)
 
 	if len(c.NeedTriggers) != 1 || c.NeedTriggers[0] != "trains models in-house" {
 		t.Errorf("need triggers = %v", c.NeedTriggers)
@@ -178,12 +178,12 @@ func TestCriteriaFromCampaignCarriesGates(t *testing.T) {
 }
 
 func TestCriteriaFromCampaignNilIsSafe(t *testing.T) {
-	if c := clay.CriteriaFromCampaign(nil); c.JobChangeMaxDays != 150 {
+	if c := leads.CriteriaFromCampaign(nil); c.JobChangeMaxDays != 150 {
 		t.Errorf("nil config gave JobChangeMaxDays = %d, want the 150 default", c.JobChangeMaxDays)
 	}
 }
 
-// The gate reads clay.PersonLead; the adapter must not drop the fields the
+// The gate reads leads.PersonLead; the adapter must not drop the fields the
 // company checks depend on.
 func TestPersonLeadForGateKeepsCompanyFields(t *testing.T) {
 	got := personLeadForGate(signalstore.Signal{

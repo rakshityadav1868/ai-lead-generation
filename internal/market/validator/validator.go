@@ -37,7 +37,7 @@ func Validate(g *graph.KnowledgeGraph) []ValidationIssue {
 
 	// 3. Structural checks for target architecture:
 	// Company -> Product -> Capability -> Evidence -> Inference -> Market Insight.
-	
+
 	// Map relationships by source and target.
 	fromMap := make(map[string][]*graph.Relationship)
 	toMap := make(map[string][]*graph.Relationship)

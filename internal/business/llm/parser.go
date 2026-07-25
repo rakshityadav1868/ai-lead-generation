@@ -11,11 +11,11 @@ import (
 // ParsedEntity is the intermediate representation of an entity parsed from
 // LLM JSON output, before conversion to graph types.
 type ParsedEntity struct {
-	Type       string            `json:"type"`
-	Value      string            `json:"value"`
-	Properties map[string]any    `json:"properties,omitempty"`
-	Confidence int               `json:"confidence"`
-	Evidence   []ParsedEvidence  `json:"evidence"`
+	Type       string           `json:"type"`
+	Value      string           `json:"value"`
+	Properties map[string]any   `json:"properties,omitempty"`
+	Confidence int              `json:"confidence"`
+	Evidence   []ParsedEvidence `json:"evidence"`
 }
 
 // ParsedRelationship is the intermediate representation of a relationship.

@@ -15,7 +15,7 @@ type Metrics struct {
 	ChallengeCount       int           `json:"challenge_count"`
 	RetryCount           int           `json:"retry_count"`
 	PagesVisited         int           `json:"pages_visited"`
-	CompaniesDiscovered int           `json:"companies_discovered"`
+	CompaniesDiscovered  int           `json:"companies_discovered"`
 	AccountHealthScore   int           `json:"account_health_score"`
 	SessionDuration      time.Duration `json:"session_duration_ns"`
 	SessionDurationHuman string        `json:"session_duration"`

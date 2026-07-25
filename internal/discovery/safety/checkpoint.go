@@ -18,12 +18,12 @@ type RetryItemState struct {
 
 type CheckpointState struct {
 	// Search progress
-	CurrentQueryIndex   int       `json:"current_query_index"`
-	CurrentQueryText    string    `json:"current_query_text"`
-	CurrentPage         int       `json:"current_page"`
-	CursorOffset        int       `json:"cursor_offset"`
-	TotalQueries        int       `json:"total_queries"`
-	TotalPages          int       `json:"total_pages"`
+	CurrentQueryIndex int    `json:"current_query_index"`
+	CurrentQueryText  string `json:"current_query_text"`
+	CurrentPage       int    `json:"current_page"`
+	CursorOffset      int    `json:"cursor_offset"`
+	TotalQueries      int    `json:"total_queries"`
+	TotalPages        int    `json:"total_pages"`
 
 	// Company progress (lightweight IDs/URLs)
 	DiscoveredCompanies []string                  `json:"discovered_companies"`

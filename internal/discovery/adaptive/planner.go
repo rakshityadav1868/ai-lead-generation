@@ -141,12 +141,12 @@ func (ap *AdaptivePlanner) Plan(
 	}
 
 	memorySummary := struct {
-		SearchedQueries     []string                                 `json:"searched_queries"`
-		FailedQueries       []string                                 `json:"failed_queries"`
-		QueryMetrics        map[string]types.PipelineMetrics         `json:"query_metrics,omitempty"` // For compatibility
-		QueryEffectiveness  map[string]QueryEffectiveness            `json:"query_effectiveness"`
-		DiscoveredCompanies []string                                 `json:"discovered_companies"`
-		CompletedIterations int                                      `json:"completed_iterations"`
+		SearchedQueries     []string                         `json:"searched_queries"`
+		FailedQueries       []string                         `json:"failed_queries"`
+		QueryMetrics        map[string]types.PipelineMetrics `json:"query_metrics,omitempty"` // For compatibility
+		QueryEffectiveness  map[string]QueryEffectiveness    `json:"query_effectiveness"`
+		DiscoveredCompanies []string                         `json:"discovered_companies"`
+		CompletedIterations int                              `json:"completed_iterations"`
 	}{
 		SearchedQueries:     memory.SearchedQueries,
 		FailedQueries:       memory.FailedQueries,

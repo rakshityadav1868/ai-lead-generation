@@ -166,8 +166,8 @@ func CheckContract(
 		research.DimBusinessModel: true,
 		research.DimIndustry:      true,
 		research.DimScale:         true,
-		research.DimGeography:      true,
-		research.DimIdentity:       true,
+		research.DimGeography:     true,
+		research.DimIdentity:      true,
 	}
 
 	if len(coverage) > 0 {

@@ -13,7 +13,7 @@ import (
 
 // sitemapURLSet represents the standard <urlset> element in a sitemap.xml file.
 type sitemapURLSet struct {
-	XMLName xml.Name    `xml:"urlset"`
+	XMLName xml.Name     `xml:"urlset"`
 	URLs    []sitemapLoc `xml:"url"`
 }
 

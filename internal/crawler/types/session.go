@@ -48,23 +48,23 @@ type CrawlManifest struct {
 
 	// Key page presence flags - factual, not inferred.
 	// true means a page of that type appears in the crawl results.
-	HasHomepage       bool `json:"has_homepage"`
-	HasPricingPage    bool `json:"has_pricing_page"`
-	HasAboutPage      bool `json:"has_about_page"`
-	HasFeaturesPage   bool `json:"has_features_page"`
-	HasCustomersPage  bool `json:"has_customers_page"`
-	HasCaseStudies    bool `json:"has_case_studies"`
-	HasIntegrations   bool `json:"has_integrations"`
-	HasDocumentation  bool `json:"has_documentation"`
-	HasAPIDocsPage    bool `json:"has_api_docs_page"`
-	HasBlogPage       bool `json:"has_blog_page"`
-	HasChangelogPage  bool `json:"has_changelog_page"`
-	HasCareersPage    bool `json:"has_careers_page"`
-	HasSecurityPage   bool `json:"has_security_page"`
-	HasFAQPage        bool `json:"has_faq_page"`
-	HasContactPage    bool `json:"has_contact_page"`
-	HasPrivacyPage    bool `json:"has_privacy_page"`
-	HasTermsPage      bool `json:"has_terms_page"`
+	HasHomepage      bool `json:"has_homepage"`
+	HasPricingPage   bool `json:"has_pricing_page"`
+	HasAboutPage     bool `json:"has_about_page"`
+	HasFeaturesPage  bool `json:"has_features_page"`
+	HasCustomersPage bool `json:"has_customers_page"`
+	HasCaseStudies   bool `json:"has_case_studies"`
+	HasIntegrations  bool `json:"has_integrations"`
+	HasDocumentation bool `json:"has_documentation"`
+	HasAPIDocsPage   bool `json:"has_api_docs_page"`
+	HasBlogPage      bool `json:"has_blog_page"`
+	HasChangelogPage bool `json:"has_changelog_page"`
+	HasCareersPage   bool `json:"has_careers_page"`
+	HasSecurityPage  bool `json:"has_security_page"`
+	HasFAQPage       bool `json:"has_faq_page"`
+	HasContactPage   bool `json:"has_contact_page"`
+	HasPrivacyPage   bool `json:"has_privacy_page"`
+	HasTermsPage     bool `json:"has_terms_page"`
 
 	// SchemaOrgTypesFound lists all distinct @type values encountered across
 	// all Schema.org JSON-LD blocks in the crawl.

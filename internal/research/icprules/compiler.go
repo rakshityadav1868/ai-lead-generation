@@ -155,8 +155,8 @@ func cleanGeographies(allow []string) []string {
 	isUnrestricted := false
 	for _, rawKw := range allow {
 		kw := strings.ToLower(strings.TrimSpace(rawKw))
-		if kw == "global" || kw == "worldwide" || kw == "international" || 
-			kw == "any geography" || kw == "no geographic restriction" || 
+		if kw == "global" || kw == "worldwide" || kw == "international" ||
+			kw == "any geography" || kw == "no geographic restriction" ||
 			kw == "any" || kw == "unrestricted" || kw == "english-speaking" {
 			isUnrestricted = true
 			continue

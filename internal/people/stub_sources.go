@@ -561,14 +561,14 @@ func parseLinkedInProfile(r search.Result, companyName string) (name, title stri
 	if !strings.Contains(r.URL, "linkedin.com/in/") {
 		return "", "", false
 	}
-	
+
 	t := r.Title
 	for _, suffix := range []string{" | LinkedIn", " - LinkedIn", " | linkedin", " - linkedin"} {
 		if idx := strings.Index(strings.ToLower(t), suffix); idx >= 0 {
 			t = t[:idx]
 		}
 	}
-	
+
 	parts := strings.FieldsFunc(t, func(rn rune) bool {
 		// LinkedIn titles separate name from role with a hyphen, an en dash, or a
 		// pipe ("Jane Doe – VP Sales", "Jane Doe | Acme").
@@ -577,22 +577,22 @@ func parseLinkedInProfile(r search.Result, companyName string) (name, title stri
 	if len(parts) == 0 {
 		return "", "", false
 	}
-	
+
 	name = strings.TrimSpace(parts[0])
 	if len(parts) > 1 {
 		title = strings.TrimSpace(parts[1])
 	}
-	
+
 	if title == "" {
 		if idx := strings.Index(t, ","); idx > 0 {
 			name = strings.TrimSpace(t[:idx])
 			title = strings.TrimSpace(t[idx+1:])
 		}
 	}
-	
+
 	name = strings.TrimSpace(name)
 	title = normalizeTitle(title)
-	
+
 	if name == "" || !looksLikeName(name, companyName) {
 		return "", "", false
 	}

@@ -109,8 +109,8 @@ type RawPage struct {
 	RawHTML    []byte
 	// Headers preserves response headers needed for metadata extraction
 	// (e.g., Last-Modified, Content-Language).
-	Headers    map[string]string
-	Depth      int
+	Headers map[string]string
+	Depth   int
 }
 
 // ParsedPage is the intermediate representation produced by the parser,

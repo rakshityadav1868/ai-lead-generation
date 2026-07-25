@@ -19,12 +19,12 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/companyclass"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/unipile"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/unipileengine"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/unipileengine/parity"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/leads"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
 
@@ -47,9 +47,9 @@ func (c unipileCursor) Save(ctx context.Context, cursor int) error {
 
 // ── sink ────────────────────────────────────────────────────────────────────
 
-// unipileSink persists qualified leads through the same warm-lead path Clay
-// ingestion uses, so people/companies/contacts/visibility all behave identically
-// — only the source of the lead changed.
+// unipileSink persists qualified leads through the shared warm-lead path, so
+// people/companies/contacts/visibility all behave exactly as before — only the
+// source of the lead changed.
 type unipileSink struct {
 	store      *store.Store
 	campaignID string
@@ -57,7 +57,7 @@ type unipileSink struct {
 	// PERSON is a buyer; this decides whether their COMPANY is one. Omentir has
 	// no equivalent — it leans entirely on the 65 score gate — and that is
 	// exactly the precision this pipeline keeps on top.
-	criteria clay.ICPCriteria
+	criteria leads.ICPCriteria
 	gateOn   bool
 
 	ingested    int
@@ -67,7 +67,7 @@ type unipileSink struct {
 	// saved is every lead written this run, kept so the caller can run company
 	// classification over them. That is what flags competitors and partners in
 	// the Contacts UI; without it they are silently untagged.
-	saved []clay.PersonLead
+	saved []leads.PersonLead
 }
 
 // Save writes one qualified lead. UpsertWarmLeadFromSignal refuses leads with no
@@ -88,7 +88,7 @@ func (s *unipileSink) Save(ctx context.Context, lead unipileengine.QualifiedLead
 	if s.gateOn {
 		person := personLeadForGate(sig)
 		s.enrichCompanyAbout(ctx, &person)
-		if dec := clay.QualifyLead(s.criteria, person); !dec.CompanyFit {
+		if dec := leads.QualifyLead(s.criteria, person); !dec.CompanyFit {
 			s.gateDropped++
 			if len(s.gateReasons) < 10 && dec.Label != "" {
 				s.gateReasons = append(s.gateReasons, dec.Label)
@@ -102,7 +102,7 @@ func (s *unipileSink) Save(ctx context.Context, lead unipileengine.QualifiedLead
 		sig.CompanyIndustry = person.CompanyIndustry
 	}
 
-	// Best-effort agent feed row, same as the Clay path.
+	// Best-effort agent feed row for the activity stream.
 	if _, err := s.store.InsertLinkedInSignal(ctx, sig); err != nil {
 		_ = err
 	}
@@ -155,10 +155,9 @@ func signalFromQualifiedLead(campaignID string, lead unipileengine.QualifiedLead
 }
 
 // personLeadForGate adapts a signal to the shape the company-fit gate reads.
-// The gate predates Unipile and speaks clay.PersonLead; nothing Clay-specific
-// is implied by reusing it.
-func personLeadForGate(sig signalstore.Signal) clay.PersonLead {
-	return clay.PersonLead{
+// The gate speaks leads.PersonLead, which is the shared lead shape.
+func personLeadForGate(sig signalstore.Signal) leads.PersonLead {
+	return leads.PersonLead{
 		SignalKind:         sig.SignalKind,
 		Name:               sig.PersonName,
 		Title:              sig.PersonTitle,
@@ -176,8 +175,8 @@ func personLeadForGate(sig signalstore.Signal) clay.PersonLead {
 // checks read. Those checks are fail-closed: with no About every lead would be
 // dropped, so this must run before the gate, not after. Resolution order is the
 // permanent registry cache, then homepage / LinkedIn / search — the same path
-// the Clay flow uses, so a company already resolved there is never re-scraped.
-func (s *unipileSink) enrichCompanyAbout(ctx context.Context, lead *clay.PersonLead) {
+// discovery has always used, so an already-resolved company is never re-scraped.
+func (s *unipileSink) enrichCompanyAbout(ctx context.Context, lead *leads.PersonLead) {
 	if companyclass.HasUsableAbout(lead.CompanyDescription) {
 		return
 	}
@@ -380,10 +379,10 @@ type unipileDiscoveryResult struct {
 
 	// saved carries the written leads to the caller for company classification.
 	// Not serialised — it is plumbing, not a metric.
-	saved       []clay.PersonLead `json:"-"`
-	DroppedLoc  int               `json:"dropped_out_of_region"`
-	DroppedAnon int               `json:"dropped_anonymous"`
-	Rejected    int               `json:"rejected_low_score"`
+	saved       []leads.PersonLead `json:"-"`
+	DroppedLoc  int                `json:"dropped_out_of_region"`
+	DroppedAnon int                `json:"dropped_anonymous"`
+	Rejected    int                `json:"rejected_low_score"`
 }
 
 // runUnipileDiscovery executes one Omentir-parity discovery pass for a campaign.
@@ -439,7 +438,7 @@ func (s *server) runUnipileDiscovery(
 	// triggers and no end markets it would be a fail-closed filter with nothing
 	// to check against, so leave it off rather than silently drop every lead.
 	if cfg != nil && (len(cfg.IdealCustomer.NeedTriggers) > 0 || len(cfg.IdealCustomer.EndMarkets) > 0) {
-		sink.criteria = clay.CriteriaFromCampaign(cfg)
+		sink.criteria = leads.CriteriaFromCampaign(cfg)
 		sink.gateOn = true
 	}
 	engine := unipileengine.New(client, accountID,

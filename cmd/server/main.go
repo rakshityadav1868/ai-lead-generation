@@ -136,7 +136,7 @@ func main() {
 	// Profile photos: free unavatar.io from LinkedIn slug (+ optional webhook push).
 	mux.HandleFunc("GET /v1/avatar", srv.handleAvatarResolve)
 	mux.HandleFunc("POST /v1/avatar/backfill", srv.handleAvatarBackfill)
-	mux.HandleFunc("POST /v1/clay/photos", srv.handleClayPhotosIngest)
+	mux.HandleFunc("POST /v1/photos/ingest", srv.handlePhotosIngest)
 	mux.HandleFunc("POST /v1/business/analyze", srv.handleBusinessAnalyze)
 	mux.HandleFunc("POST /v1/campaign/suggest", srv.handleCampaignSuggest)
 	mux.HandleFunc("POST /v1/campaign/strategy", srv.handleCampaignStrategy)

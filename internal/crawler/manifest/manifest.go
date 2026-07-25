@@ -19,16 +19,16 @@ func Generate(
 	discoveredURLCount int,
 ) types.CrawlManifest {
 	m := types.CrawlManifest{
-		SessionID:          sessionID,
-		RootURL:            rootURL,
-		Profile:            profile,
-		GeneratedAt:        time.Now().UTC(),
-		TotalPagesCrawled:  stats.PagesVisited,
-		TotalPagesFailed:   stats.PagesFailed,
-		TotalPagesSkipped:  stats.PagesSkipped,
-		DiscoveredURLCount: discoveredURLCount,
+		SessionID:            sessionID,
+		RootURL:              rootURL,
+		Profile:              profile,
+		GeneratedAt:          time.Now().UTC(),
+		TotalPagesCrawled:    stats.PagesVisited,
+		TotalPagesFailed:     stats.PagesFailed,
+		TotalPagesSkipped:    stats.PagesSkipped,
+		DiscoveredURLCount:   discoveredURLCount,
 		CrawlDurationSeconds: stats.Duration.Seconds(),
-		PageTypeInventory:  make(map[types.PageType]types.PageTypeStats),
+		PageTypeInventory:    make(map[types.PageType]types.PageTypeStats),
 	}
 
 	// Coverage percentage

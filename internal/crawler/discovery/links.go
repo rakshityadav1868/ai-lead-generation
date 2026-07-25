@@ -152,7 +152,11 @@ func isSameDomain(target *url.URL, base *url.URL) bool {
 
 // extractLinks returns all href values from anchor tags in the given HTML.
 // It does not filter or normalize - that is the Discoverer's responsibility.
-func extractLinks(doc interface{ Find(string) interface{ Each(func(int, interface{ AttrOr(string, string) string }) ) } }) []string {
+func extractLinks(doc interface {
+	Find(string) interface {
+		Each(func(int, interface{ AttrOr(string, string) string }))
+	}
+}) []string {
 	// This signature is illustrative; the actual implementation uses goquery.
 	// The real implementation is in discoverer.go using *goquery.Document.
 	return nil

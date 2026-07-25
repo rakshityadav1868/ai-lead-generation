@@ -14,8 +14,8 @@ type fakeProvider struct {
 	res  FetchResult
 }
 
-func (f *fakeProvider) Name() string                 { return f.name }
-func (f *fakeProvider) Capabilities() []Capability   { return f.caps }
+func (f *fakeProvider) Name() string               { return f.name }
+func (f *fakeProvider) Capabilities() []Capability { return f.caps }
 func (f *fakeProvider) Fetch(_ context.Context, req FetchRequest) (FetchResult, error) {
 	for _, c := range f.caps {
 		if c == req.Capability {
@@ -104,7 +104,7 @@ func TestOrchestrator_MergesCompanyOnLinkedInAcrossProviders(t *testing.T) {
 		caps: []Capability{SearchPeople},
 		res: FetchResult{People: []Person{{
 			FullName: "Grace", LinkedInURL: "linkedin.com/in/grace",
-			CompanyName: "Acme", // no domain from HarvestAPI, only LinkedIn
+			CompanyName:     "Acme", // no domain from HarvestAPI, only LinkedIn
 			CompanyLinkedIn: "http://linkedin.com/company/acme",
 		}}},
 	}
