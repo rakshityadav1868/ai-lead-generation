@@ -231,6 +231,17 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 	sigJSON, _ := json.Marshal(sigPayload)
 
 	sources := warmLeadSources(sig)
+	// A real scored verdict (the Unipile engine's LLM fit score) always beats
+	// the keyword heuristic; ScoreWarmLead is only the fallback when no
+	// external score was supplied.
+	score := ScoreWarmLead(sig.SignalKind, sig.PersonTitle, sig.CompanyName, snip, proofURL)
+	reasons := []string{why}
+	if sig.FitScore > 0 {
+		score = sig.FitScore
+		if len(sig.ScoreReasons) > 0 {
+			reasons = sig.ScoreReasons
+		}
+	}
 	err = s.pool.QueryRow(ctx, `
 		insert into people (
 			campaign_id, company_id, person_key, name, title, headline,
@@ -251,6 +262,9 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 				else people.photo_url
 			end,
 			confidence        = excluded.confidence,
+			-- Refreshed alongside confidence: stale reasons next to a new score
+			-- read as a contradiction in the Contacts UI.
+			confidence_reasons = excluded.confidence_reasons,
 			reason_discovered = excluded.reason_discovered,
 			is_best_contact   = true,
 			status            = 'qualified',
@@ -258,7 +272,7 @@ func (s *Store) UpsertWarmLeadFromSignal(ctx context.Context, sig signalstore.Si
 			signals           = excluded.signals
 		returning id`,
 		sig.CampaignID, companyID, personKey, name, sig.PersonTitle, sig.PersonTitle,
-		li, photo, ScoreWarmLead(sig.SignalKind, sig.PersonTitle, sig.CompanyName, snip, proofURL), []string{why}, reason,
+		li, photo, score, reasons, reason,
 		sources, string(sigJSON),
 	).Scan(&personID)
 	if err != nil {

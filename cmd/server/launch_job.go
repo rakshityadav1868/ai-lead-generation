@@ -60,10 +60,44 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 			clayNote := ""
 			var clayExport *clay.ExportRequest
 			var funnel discoveryFunnelStats
+			var unipileResult *unipileDiscoveryResult
 
-			s.stage(jobID, "clay_export", "Building optimized ICP query…", 18)
+			// Omentir-parity path: person-first LinkedIn discovery through the
+			// user's own connected account, scored by the LLM against the ICP.
+			// Opt-in until it has run against real campaigns; DISCOVERY_ENGINE
+			// unset keeps the Clay path below.
+			if useUnipileDiscovery() {
+				s.stage(jobID, "clay_export", "Planning LinkedIn people search…", 18)
+				s.stage(jobID, "clay_leads", "Finding people whose job needs your product…", 30)
+				res, derr := s.runUnipileDiscovery(ctx, req.UserID, req.CampaignID, true)
+				if derr != nil {
+					// Surface the reason instead of reporting an empty run:
+					// "not configured" and "found nobody" look identical in the
+					// UI otherwise.
+					clayNote = "LinkedIn discovery failed: " + derr.Error()
+					s.logger.Warn("unipile discovery failed", "error", derr)
+				} else {
+					unipileResult = &res
+					clayIngested = res.Ingested
+					clayNote = fmt.Sprintf(
+						"collected=%d enriched=%d qualified=%d saved=%d out_of_region=%d low_score=%d",
+						res.Collected, res.Enriched, res.Qualified, res.Ingested,
+						res.DroppedLoc, res.Rejected)
+					s.stageLabel(jobID,
+						fmt.Sprintf("%d new contacts (existing kept)", clayIngested), 42)
+				}
+				_ = s.store.RefreshAgentStats(ctx, req.CampaignID, req.AgentName)
+			}
+
+			if unipileResult == nil {
+				s.stage(jobID, "clay_export", "Building optimized ICP query…", 18)
+			}
 			cfg, profileID, cfgErr := s.store.GetCampaignConfig(ctx, req.CampaignID)
-			if cfgErr != nil {
+			// Unipile already discovered for this run — the Clay path is the
+			// alternative, not an additional source.
+			if unipileResult != nil {
+				cfgErr = nil
+			} else if cfgErr != nil {
 				clayNote = "campaign ICP load failed: " + cfgErr.Error()
 				s.logger.Warn("clay export skip", "error", cfgErr)
 			} else {
@@ -242,6 +276,10 @@ Return JSON: {"subject": "...", "body": "..."}`,
 				"priority": []string{
 					"job_change", "hiring", // hiring = Matches your ICP
 				},
+			}
+			if unipileResult != nil {
+				result["discovery"] = "unipile"
+				result["unipile"] = unipileResult
 			}
 			if clayExport != nil {
 				result["clay_max_leads"] = clayExport.MaxLeads

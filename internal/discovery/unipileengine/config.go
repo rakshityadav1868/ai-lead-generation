@@ -66,7 +66,13 @@ func DefaultLimits() Limits {
 		DeepPageMaxResults: 250,
 		DeepPageMaxPages:   5,
 
-		EnrichmentsPerRun:  75,
+		// 50, not the 75 daily cap: every enrichment is a live profile view
+		// drawn from the same per-account daily budget that outbound and inbox
+		// loads spend. Capping the engine below the full budget stops a
+		// high-candidate run from starving those. Unenriched candidates are
+		// still scored on their search data, so this bounds enrichment quality,
+		// not lead discovery. Matches Omentir's DEFAULT_MAX_ENRICHMENTS_PER_RUN.
+		EnrichmentsPerRun:  50,
 		DailyQualifiedCap:  75,
 		QualifiedThreshold: 65,
 

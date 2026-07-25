@@ -66,6 +66,15 @@ type Signal struct {
 	Email string
 	// SourceTags are extra people.sources labels (e.g. "clay").
 	SourceTags []string
+
+	// FitScore is an externally computed 0-100 fit judgement (the Unipile
+	// engine's LLM score). When > 0 it replaces the ScoreWarmLead heuristic on
+	// the warm-lead write, so a real scored verdict is never overwritten by a
+	// keyword guess. Zero means "no external score — use the heuristic".
+	FitScore int
+	// ScoreReasons are the concrete reasons behind FitScore, shown as the
+	// lead's confidence reasons. Ignored when FitScore is 0.
+	ScoreReasons []string
 }
 
 // WatcherJob is one poll target for the Watcher.

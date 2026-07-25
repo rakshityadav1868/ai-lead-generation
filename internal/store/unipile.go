@@ -214,3 +214,40 @@ func maskID(id string) string {
 	}
 	return id[:3] + "…" + id[len(id)-3:]
 }
+
+// UnipileSourceCursor returns the campaign's people-search rotation position.
+// A missing column (migration 018 not yet applied on this database) or any read
+// error yields 0, which just means "start at the top" — rotation is an
+// optimisation, never a correctness requirement.
+func (s *Store) UnipileSourceCursor(ctx context.Context, campaignID string) int {
+	if s == nil || s.pool == nil || strings.TrimSpace(campaignID) == "" {
+		return 0
+	}
+	var cursor int
+	err := s.pool.QueryRow(ctx, `
+		select coalesce(unipile_source_cursor, 0)
+		from campaigns where id = $1`, campaignID).Scan(&cursor)
+	if err != nil || cursor < 0 {
+		return 0
+	}
+	return cursor
+}
+
+// SaveUnipileSourceCursor advances the campaign's rotation position so the next
+// run leads with different queries. Best-effort: a failure costs freshness on
+// the next run, never correctness of this one.
+func (s *Store) SaveUnipileSourceCursor(ctx context.Context, campaignID string, cursor int) error {
+	if s == nil || s.pool == nil || strings.TrimSpace(campaignID) == "" {
+		return nil
+	}
+	if cursor < 0 {
+		cursor = 0
+	}
+	_, err := s.pool.Exec(ctx, `
+		update campaigns set unipile_source_cursor = $2 where id = $1`,
+		campaignID, cursor)
+	if err != nil {
+		return fmt.Errorf("store: save unipile cursor: %w", err)
+	}
+	return nil
+}
