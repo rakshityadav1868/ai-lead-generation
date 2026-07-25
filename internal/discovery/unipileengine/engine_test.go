@@ -143,6 +143,54 @@ func TestEngine_Run_QualifiesAndGates(t *testing.T) {
 	}
 }
 
+// End-to-end proof of the geo fix through the real pipeline. Before the fix,
+// the naive substring matcher dropped US metros that omit the country name
+// ("Greater Boston") as out-of-region, and KEPT foreign places whose spelling
+// contains "us" ("Toulouse"), wasting a profile view enriching+scoring them.
+// After the fix: the Boston buyer qualifies, and the Toulouse candidate is
+// dropped on the pre-enrichment location check without costing a view.
+func TestEngine_Run_GeoFix_MetroKeptForeignDropped(t *testing.T) {
+	people := `{"items":[
+		{"provider_id":"US1","name":"Bella Boston","headline":"VP Sales","location":"Greater Boston"},
+		{"provider_id":"FR1","name":"Fabien Foreign","headline":"VP Sales","location":"Toulouse, France"}
+	],"cursor":null}`
+	enrich := func(id string) string {
+		if id == "FR1" {
+			t.Errorf("Toulouse candidate must NOT be enriched (id=%s) — it should drop on location first", id)
+		}
+		return `{"provider_id":"US1","name":"Bella Boston","headline":"VP Sales","location":"Greater Boston"}`
+	}
+	srv := mockServer(t, people, enrich)
+	defer srv.Close()
+
+	sink := &stubSink{}
+	e := testEngine(t, srv,
+		WithScorer(stubScorer{deflt: 90}), // both would score high if they reached the scorer
+		WithSink(sink),
+	)
+
+	res, err := e.Run(context.Background(), Plan{
+		Titles:    []string{"VP Sales"},
+		Locations: []string{"United States"},
+		Product:   ProductProfile{Name: "Acme"},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Collected != 2 {
+		t.Fatalf("collected = %d, want 2", res.Collected)
+	}
+	if res.DroppedLoc != 1 {
+		t.Errorf("droppedLoc = %d, want 1 (Toulouse)", res.DroppedLoc)
+	}
+	if res.Enriched != 1 {
+		t.Errorf("enriched = %d, want 1 — the foreign lead must not cost a profile view", res.Enriched)
+	}
+	if res.Qualified != 1 || len(sink.leads) != 1 || sink.leads[0].Profile.Name != "Bella Boston" {
+		t.Fatalf("want only Bella Boston qualified, got qualified=%d leads=%+v", res.Qualified, sink.leads)
+	}
+}
+
 func TestEngine_Run_LocationPreCheckSkipsEnrichment(t *testing.T) {
 	// Candidate already carries an out-of-region location → dropped before any
 	// profile view is spent.
