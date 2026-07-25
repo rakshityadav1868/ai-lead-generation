@@ -80,6 +80,26 @@ type IdealCustomer struct {
 	// (SMB / Mid Market / Enterprise). Kept for JSON compat; always zeroed on export.
 	EmployeeMin int `json:"employee_min,omitempty"`
 	EmployeeMax int `json:"employee_max,omitempty"`
+
+	// ── People discovery ────────────────────────────────────────────────────
+	// Everything above gates which *companies* qualify. The fields below decide
+	// which *people* a LinkedIn search goes and finds, and are tuned for recall
+	// because the company gates are what remove wrong-fit. Written by ICP
+	// generation (see hardenBuyerDiscovery in cmd/server/strategy_job.go).
+
+	// TargetBuyers are persona summaries: economic buyer, day-to-day owner of
+	// the problem, and champion.
+	TargetBuyers []string `json:"target_buyers,omitempty"`
+	// BuyerTitles are real LinkedIn job titles for people whose job needs the
+	// product, including seniority variants. Deliberately wider than
+	// DecisionMakerRoles (the 4-8 budget holders used for company gating): a
+	// narrow title list is the main reason a people search returns nobody.
+	BuyerTitles []string `json:"buyer_titles,omitempty"`
+	// PainPoints are pains phrased the way a prospect posts them on LinkedIn,
+	// not the way we describe the product.
+	PainPoints []string `json:"pain_points,omitempty"`
+	// SearchKeywords are LinkedIn people-search phrases, 1-3 words each.
+	SearchKeywords []string `json:"search_keywords,omitempty"`
 }
 
 // SearchFilters represents search-specific parameters.

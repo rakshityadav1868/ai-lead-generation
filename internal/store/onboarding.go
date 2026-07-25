@@ -229,6 +229,10 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 		JobChangeMaxDays int                      `json:"job_change_max_days"`
 		Competitors      []string                 `json:"competitors"`
 		BuyingSignals    []string                 `json:"buying_signals"`
+		TargetBuyers     []string                 `json:"target_buyers"`
+		BuyerTitles      []string                 `json:"buyer_titles"`
+		PainPoints       []string                 `json:"pain_points"`
+		SearchKeywords   []string                 `json:"search_keywords"`
 	}
 	if err := json.Unmarshal(raw, &draft); err != nil {
 		return
@@ -274,6 +278,26 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 	}
 	if len(draft.EndMarkets) > 0 {
 		cfg.IdealCustomer.EndMarkets = draft.EndMarkets
+	}
+	// People-search fields live only in the ICP blob (no campaign columns), so
+	// the blob is always authoritative for them.
+	if len(draft.TargetBuyers) > 0 {
+		cfg.IdealCustomer.TargetBuyers = draft.TargetBuyers
+	}
+	if len(draft.BuyerTitles) > 0 {
+		cfg.IdealCustomer.BuyerTitles = draft.BuyerTitles
+	}
+	if len(draft.PainPoints) > 0 {
+		cfg.IdealCustomer.PainPoints = draft.PainPoints
+	}
+	if len(draft.SearchKeywords) > 0 {
+		cfg.IdealCustomer.SearchKeywords = draft.SearchKeywords
+	}
+	// Older campaigns were generated before these fields existed. Fall back to
+	// the budget-holder titles so discovery still has something to search,
+	// rather than silently planning from an empty list.
+	if len(cfg.IdealCustomer.BuyerTitles) == 0 {
+		cfg.IdealCustomer.BuyerTitles = cfg.DecisionMakerRoles
 	}
 	// Competitors also land in exclusions for name blocks.
 	if len(draft.Competitors) > 0 {
