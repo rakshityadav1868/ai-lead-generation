@@ -39,7 +39,7 @@ func TestPhase1ShadowWire_Structural(t *testing.T) {
 	if !strings.Contains(shadow, "ApplyClassificationVisibility") {
 		t.Fatal("must apply classification visibility after classify")
 	}
-	// Must not drop the Clay leads slice inside classify helper (hide is DB visibility).
+	// Must not drop the leads slice inside classify helper (hide is DB visibility).
 	if strings.Contains(shadow, "FilterQualified") {
 		t.Fatal("classify helper must not run company-fit FilterQualified")
 	}
@@ -49,15 +49,24 @@ func TestPhase1ShadowWire_Structural(t *testing.T) {
 		t.Fatal("agent launch must call shadowClassifyCompaniesForCampaign")
 	}
 	// Ingest first (writes class_company_id), then classify + visibility.
+	// Discovery ingests inside runUnipileDiscovery via its lead sink, so that
+	// call is what must precede classification.
 	idxShadow := strings.Index(launch, "shadowClassifyCompaniesForCampaign")
-	idxIngest := strings.Index(launch, "IngestClayLeads")
+	idxIngest := strings.Index(launch, "runUnipileDiscovery")
 	if idxShadow < 0 || idxIngest < 0 || idxIngest > idxShadow {
 		t.Fatal("launch must ingest then classify/visibility")
 	}
 
-	clayH := read("cmd/server/clay_handlers.go")
-	if strings.Count(clayH, "shadowClassifyCompaniesForCampaign") < 2 {
-		t.Fatal("clay ingest + clay run must both classify+visibility")
+	// The recurring 8h batch must classify too: when only launch did it, a
+	// failed lookup left competitors untagged on every later run.
+	batch := read("cmd/server/outbound_discovery_job.go")
+	if !strings.Contains(batch, "shadowClassifyCompaniesForCampaign") {
+		t.Fatal("recurring discovery batch must classify+visibility")
+	}
+	idxBatchShadow := strings.Index(batch, "shadowClassifyCompaniesForCampaign")
+	idxBatchIngest := strings.Index(batch, "runUnipileDiscovery")
+	if idxBatchIngest < 0 || idxBatchIngest > idxBatchShadow {
+		t.Fatal("recurring batch must ingest then classify/visibility")
 	}
 
 	mainRoutes := read("cmd/server/main.go")

@@ -24,7 +24,7 @@ func (s *server) handleClassificationSummary(w http.ResponseWriter, r *http.Requ
 	}
 	icp, enabled, _ := s.store.GetCampaignClassificationICP(r.Context(), campaignID)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"hidden":  sum,
+		"hidden":         sum,
 		"filter_enabled": enabled,
 		"icp_filter": companyclass.ICPFilterJSON{
 			TargetSellsToType:       icp.TargetSellsToType,

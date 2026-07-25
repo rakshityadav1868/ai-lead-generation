@@ -27,12 +27,13 @@ import (
 
 // handleLinkedInConnectLink creates a Unipile Hosted Auth URL for this user.
 // POST /v1/linkedin/connect/link
-// body: {
-//   "user_id", "success_url", "failure_url",
-//   "timezone": "America/New_York",   // IANA from browser
-//   "country": "US",                  // optional ISO-2
-//   "client_ip": "…"                  // optional; used to pin proxy geo
-// }
+//
+//	body: {
+//	  "user_id", "success_url", "failure_url",
+//	  "timezone": "America/New_York",   // IANA from browser
+//	  "country": "US",                  // optional ISO-2
+//	  "client_ip": "…"                  // optional; used to pin proxy geo
+//	}
 func (s *server) handleLinkedInConnectLink(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		UserID     string `json:"user_id"`

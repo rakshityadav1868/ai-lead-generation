@@ -160,10 +160,7 @@ func main() {
 	mux.HandleFunc("GET /v1/agent/outbound-flags", srv.handleOutboundFlags)
 	mux.HandleFunc("POST /v1/agent/outbound-flags", srv.handleOutboundFlags)
 	mux.HandleFunc("GET /v1/linkedin/meter", srv.handleOutboundMeter)
-	// Clay: people search + ingest + optional photo push from Clay tables.
-	mux.HandleFunc("POST /v1/clay/export", srv.handleClayExport)
-	mux.HandleFunc("POST /v1/clay/ingest", srv.handleClayIngest)
-	mux.HandleFunc("POST /v1/clay/run", srv.handleClayRun)
+	// Optional external photo push (webhook).
 
 	// Company classification layer (Phases 2–4): summary, hide/unhide, ICP filter.
 	mux.HandleFunc("GET /v1/classification/summary", srv.handleClassificationSummary)

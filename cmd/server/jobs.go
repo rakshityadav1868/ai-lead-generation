@@ -143,4 +143,3 @@ func (s *server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "not_running_or_already_finished"})
 }
-

@@ -173,7 +173,7 @@ func (s *server) sweepSourcing(ctx context.Context) {
 		}
 
 		// The scheduled 8h run is the MIXED batch: ~50 leads split across
-		// job_change (Clay) / hiring / competitor / pain - not the full
+		// Unipile people search - not the full
 		// company-discovery crawl, which stays available via the manual
 		// "Run discovery" endpoint.
 		jobID, err := s.startMixedDiscoveryJob(agent.UserID, agent.CampaignID)

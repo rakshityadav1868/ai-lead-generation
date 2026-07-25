@@ -14,7 +14,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -28,14 +27,6 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/unipileengine/parity"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
 )
-
-// useUnipileDiscovery reports whether discovery should run the Omentir-parity
-// Unipile engine instead of the Clay path. Opt-in via DISCOVERY_ENGINE=unipile
-// until it has proven itself against real campaigns; anything else (including
-// unset) keeps the existing Clay behaviour.
-func useUnipileDiscovery() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("DISCOVERY_ENGINE")), "unipile")
-}
 
 // ── cursor ──────────────────────────────────────────────────────────────────
 
@@ -73,6 +64,10 @@ type unipileSink struct {
 	skipped     int
 	gateDropped int
 	gateReasons []string
+	// saved is every lead written this run, kept so the caller can run company
+	// classification over them. That is what flags competitors and partners in
+	// the Contacts UI; without it they are silently untagged.
+	saved []clay.PersonLead
 }
 
 // Save writes one qualified lead. UpsertWarmLeadFromSignal refuses leads with no
@@ -121,6 +116,7 @@ func (s *unipileSink) Save(ctx context.Context, lead unipileengine.QualifiedLead
 		return nil
 	}
 	s.ingested++
+	s.saved = append(s.saved, personLeadForGate(sig))
 	return nil
 }
 
@@ -381,9 +377,13 @@ type unipileDiscoveryResult struct {
 	Ingested    int `json:"ingested"`
 	SkippedSave int `json:"skipped_save"`
 	GateDropped int `json:"dropped_company_fit"`
-	DroppedLoc  int `json:"dropped_out_of_region"`
-	DroppedAnon int `json:"dropped_anonymous"`
-	Rejected    int `json:"rejected_low_score"`
+
+	// saved carries the written leads to the caller for company classification.
+	// Not serialised — it is plumbing, not a metric.
+	saved       []clay.PersonLead `json:"-"`
+	DroppedLoc  int               `json:"dropped_out_of_region"`
+	DroppedAnon int               `json:"dropped_anonymous"`
+	Rejected    int               `json:"rejected_low_score"`
 }
 
 // runUnipileDiscovery executes one Omentir-parity discovery pass for a campaign.
@@ -458,6 +458,7 @@ func (s *server) runUnipileDiscovery(
 		Ingested:    sink.ingested,
 		SkippedSave: sink.skipped,
 		GateDropped: sink.gateDropped,
+		saved:       sink.saved,
 		DroppedLoc:  res.DroppedLoc,
 		DroppedAnon: res.DroppedAnon,
 		Rejected:    res.Rejected,

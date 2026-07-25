@@ -19,7 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/outbound"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/store"
@@ -53,8 +52,8 @@ func (s *server) handleDiscoveryRunMixed(w http.ResponseWriter, r *http.Request)
 // startMixedDiscoveryJob queues one mixed ≥35-lead Clay batch.
 func (s *server) startMixedDiscoveryJob(userID, campaignID string) (string, error) {
 	stages := []store.JobStage{
-		{Key: "plan", Label: "Planning signal mix (rotating)"},
-		{Key: "clay", Label: "Finding leads (job change + hiring + ICP)"},
+		{Key: "plan", Label: "Planning LinkedIn people search"},
+		{Key: "discovery", Label: "Finding people whose job needs your product"},
 		{Key: "ingest", Label: "Adding new contacts (keeping existing)"},
 		{Key: "nominate", Label: "Ranking top 10 & preparing drafts"},
 	}
@@ -65,120 +64,45 @@ func (s *server) startMixedDiscoveryJob(userID, campaignID string) (string, erro
 }
 
 func (s *server) runMixedDiscoveryBatch(ctx context.Context, jobID, userID, campaignID string) (any, error) {
-	// Rotate majority so job_change ≤150d does not dry out alone over 30 days.
 	runIndex, err := s.store.CountDiscoveryBatches(ctx, campaignID)
 	if err != nil {
-		s.logger.Warn("discovery: count batches failed, using job_change majority", "error", err)
+		s.logger.Warn("discovery: count batches failed", "error", err)
 		runIndex = 0
 	}
-	phase := outbound.PhaseForRunIndex(runIndex)
-	targets := outbound.SlotTargetsForPhase(phase)
-	phaseLabel := "job change majority"
-	if phase == outbound.PhaseHiringMajority {
-		phaseLabel = "hiring majority"
-	}
-	s.stage(jobID, "plan",
-		fmt.Sprintf("Planning mix (%s · target ≥%d new leads)…", phaseLabel, outbound.BatchTarget), 5)
 
-	batchID, err := s.store.CreateDiscoveryBatch(ctx, campaignID, targets)
+	// Unipile discovery produces ICP matches only — it searches for people
+	// whose job needs the product, not for job-change or hiring events. The
+	// old job_change/hiring slot rotation therefore no longer applies; the
+	// batch ledger keeps a single ICP-match slot so cadence bookkeeping,
+	// nomination, and the agent stats all continue to work unchanged.
+	s.stage(jobID, "plan", "Planning LinkedIn people search…", 5)
+	batchID, err := s.store.CreateDiscoveryBatch(ctx, campaignID,
+		map[string]int{signalstore.KindICPMatch: outbound.BatchTarget})
 	if err != nil {
 		return nil, err
 	}
 
 	var batchErrs []string
 
-	s.stage(jobID, "clay", "Searching job change + hiring + Matches your ICP…", 20)
-	clayLeads, clayNote := s.fetchMultiSignalClayLeads(ctx, campaignID, targets)
-	if clayNote != "" {
-		batchErrs = append(batchErrs, "discovery: "+clayNote)
+	s.stage(jobID, "discovery", "Finding people whose job needs your product…", 20)
+	res, derr := s.runUnipileDiscovery(ctx, userID, campaignID, true)
+	if derr != nil {
+		batchErrs = append(batchErrs, "discovery: "+derr.Error())
+		s.logger.Warn("unipile discovery failed", "campaign", campaignID, "error", derr)
 	}
-
-	// Never re-ingest people already in Contacts — this campaign OR any other
-	// campaign for the same user (cross-campaign dedupe: Adam Buerger × 3).
-	known, err := s.store.ListWarmLeadLinkedInURLsForUser(ctx, campaignID)
-	if err != nil {
-		// Fall back to campaign-only if user join fails (legacy rows without user_id).
-		known, err = s.store.ListWarmLeadLinkedInURLs(ctx, campaignID)
-		if err != nil {
-			return nil, err
-		}
+	total := res.Ingested
+	// Classify + visibility (competitor / partner flags) on every batch, not
+	// just launch: a failed lookup here otherwise leaves competitors untagged.
+	if len(res.saved) > 0 {
+		s.shadowClassifyCompaniesForCampaign(ctx, campaignID, res.saved)
 	}
-
-	pool := map[string][]clay.PersonLead{}
-	seen := map[string]struct{}{}
-	for _, l := range clayLeads {
-		u := strings.ToLower(strings.TrimSpace(l.LinkedInURL))
-		if u == "" {
-			continue
-		}
-		if _, dup := known[u]; dup {
-			continue
-		}
-		if _, dup := seen[u]; dup {
-			continue
-		}
-		seen[u] = struct{}{}
-		kind := clay.NormalizeSignalKind(l.SignalKind)
-		if kind == "" {
-			kind = signalstore.KindJobChange
-		}
-		// Legacy: people labeled "hiring" without proof URL are Matches ICP.
-		if kind == signalstore.KindHiring && !looksLikeHiringProof(l.SourceURL) {
-			kind = signalstore.KindICPMatch
-			l.SignalKind = kind
-		} else {
-			l.SignalKind = kind
-		}
-		pool[kind] = append(pool[kind], l)
-	}
-
-	available := map[string]int{}
-	for kind := range targets {
-		available[kind] = len(pool[kind])
-	}
-	take, planned := outbound.PlanSlotsForPhase(available, phase, allowJobChangeOverfill())
 
 	s.stage(jobID, "ingest", "Writing new contacts (existing leads kept)…", 50)
-	actuals := map[string]int{}
-	total := 0
-	var ingested []clay.PersonLead
-
-	order := []string{
-		signalstore.KindJobChange,
-		signalstore.KindHiring,
-		signalstore.KindICPMatch,
-	}
-	for _, kind := range order {
-		want := take[kind]
-		if want <= 0 {
-			continue
-		}
-		for _, lead := range pool[kind] {
-			if actuals[kind] >= want {
-				break
-			}
-			_, isNew, err := s.store.IngestClayLead(ctx, campaignID, lead)
-			if err != nil {
-				batchErrs = append(batchErrs, err.Error())
-				continue
-			}
-			if isNew {
-				actuals[kind]++
-				total++
-				ingested = append(ingested, lead)
-			}
-		}
-		s.stageLabel(jobID, fmt.Sprintf("%s: %d new leads", kind, actuals[kind]), 60)
-	}
-
-	// Classify + visibility (competitor/partner flags). Must not skip on mixed runs —
-	// previously only launch called this; a failed ICP lookup then left competitors untagged.
-	if len(ingested) > 0 {
-		s.shadowClassifyCompaniesForCampaign(ctx, campaignID, ingested)
-	}
+	actuals := map[string]int{signalstore.KindICPMatch: total}
 
 	status := outbound.BatchStatus(total)
-	if err := s.store.FinishDiscoveryBatch(ctx, batchID, status, actuals, total, strings.Join(firstN(batchErrs, 3), " ; ")); err != nil {
+	if err := s.store.FinishDiscoveryBatch(ctx, batchID, status, actuals, total,
+		strings.Join(firstN(batchErrs, 3), " ; ")); err != nil {
 		s.logger.Warn("mixed batch: finish ledger failed", "batch", batchID, "error", err)
 	}
 
@@ -189,108 +113,26 @@ func (s *server) runMixedDiscoveryBatch(ctx context.Context, jobID, userID, camp
 	}
 
 	summary := map[string]any{
-		"batch_id":       batchID,
-		"status":         status,
-		"source":         "clay",
-		"phase":          phaseLabel,
-		"run_index":      runIndex,
-		"slot_targets":   targets,
-		"slot_planned":   take,
-		"slot_actuals":   actuals,
-		"clay_available": available,
-		"leads_created":  total,
-		"planned_total":  planned,
-		"nominated":      nominated,
-		"drafts_ready":   drafted,
+		"batch_id":      batchID,
+		"status":        status,
+		"source":        "unipile",
+		"run_index":     runIndex,
+		"slot_actuals":  actuals,
+		"leads_created": total,
+		"nominated":     nominated,
+		"drafts_ready":  drafted,
+		// Funnel counters: a run that finds nobody must say where candidates died.
+		"unipile": res,
 	}
 	if len(batchErrs) > 0 {
 		summary["errors"] = firstN(batchErrs, 5)
 	}
 	s.stage(jobID, "nominate",
-		fmt.Sprintf("Done — %d new leads (%s, %s), top %d queued.", total, status, phaseLabel, nominated), 100)
+		fmt.Sprintf("Done — %d new leads (%s), top %d queued.", total, status, nominated), 100)
 	return summary, nil
 }
 
-func looksLikeHiringProof(u string) bool {
-	u = strings.ToLower(strings.TrimSpace(u))
-	if u == "" || !strings.HasPrefix(u, "http") {
-		return false
-	}
-	return strings.Contains(u, "/jobs/") ||
-		strings.Contains(u, "job") ||
-		strings.Contains(u, "/feed/update/") ||
-		strings.Contains(u, "activity:") ||
-		strings.Contains(u, "/posts/") ||
-		strings.Contains(u, "careers")
-}
-
-// fetchMultiSignalClayLeads pulls people for the full signal mix at the size
-// needed so ≥40 survive the strict gate after About enrich (wide top-of-funnel).
-func (s *server) fetchMultiSignalClayLeads(ctx context.Context, campaignID string, targets map[string]int) ([]clay.PersonLead, string) {
-	cfg, _, err := s.store.GetCampaignConfig(ctx, campaignID)
-	if err != nil {
-		return nil, "campaign ICP load failed: " + err.Error()
-	}
-	opt := clay.OptionsFromEnv()
-	opt.JobChangeOnly = false
-	// 500–1000 raw candidates → strict gate nets ~40+ qualified.
-	if opt.MaxLeads < 500 {
-		opt.MaxLeads = clay.DefaultMaxLeads
-	}
-	if opt.MaxLeads > 1000 {
-		opt.MaxLeads = 1000
-	}
-	if opt.MaxRegions < 3 {
-		opt.MaxRegions = 4
-	}
-	if opt.MaxTitles < 12 {
-		opt.MaxTitles = clay.DefaultMaxTitles
-	}
-	if opt.MaxIndustries < 4 {
-		opt.MaxIndustries = clay.DefaultMaxIndustries
-	}
-	exp, err := clay.ExportOptimized(cfg, opt)
-	if err != nil {
-		return nil, "ICP not ready for discovery: " + err.Error()
-	}
-	// Bias query order toward this run's targets (still all three kinds).
-	_ = targets
-	leads, note, stats := s.fetchClayLeads(ctx, exp)
-	s.logger.Info("mixed discovery funnel",
-		"campaign", campaignID,
-		"candidates_pulled", stats.CandidatesPulled,
-		"about_success_pct", stats.AboutSuccessPct,
-		"kept_after_gate", stats.KeptAfterGate,
-		"competitors_rejected", stats.CompetitorsRejected,
-	)
-	if note == "" {
-		note = fmt.Sprintf("pulled=%d about=%.0f%% kept=%d competitors=%d",
-			stats.CandidatesPulled, stats.AboutSuccessPct, stats.KeptAfterGate, stats.CompetitorsRejected)
-	}
-	return leads, note
-}
-
 // fetchJobChangeLeads kept for any legacy callers that only want the job_change slot.
-func (s *server) fetchJobChangeLeads(ctx context.Context, campaignID string) ([]clay.PersonLead, string) {
-	cfg, _, err := s.store.GetCampaignConfig(ctx, campaignID)
-	if err != nil {
-		return nil, "campaign ICP load failed: " + err.Error()
-	}
-	opt := clay.OptionsFromEnv()
-	opt.JobChangeOnly = true
-	if opt.MaxLeads < 500 {
-		opt.MaxLeads = clay.DefaultMaxLeads
-	}
-	if opt.MaxLeads > 1000 {
-		opt.MaxLeads = 1000
-	}
-	exp, err := clay.ExportOptimized(cfg, opt)
-	if err != nil {
-		return nil, "ICP not ready for discovery: " + err.Error()
-	}
-	leads, note, _ := s.fetchClayLeads(ctx, exp)
-	return leads, note
-}
 
 // nominateAndDraft re-ranks every eligible uninvited lead, queues the top 10,
 // and generates pending-approval LinkedIn drafts (send is separate).

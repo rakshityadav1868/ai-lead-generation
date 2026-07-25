@@ -38,8 +38,8 @@ type discoveryRequest struct {
 	MaxQueries int  `json:"max_queries"`
 }
 
-// handleDiscoveryRun used to run the full crawl/Voyager pipeline. Product
-// discovery is Clay-only now - redirect to the mixed Clay batch so callers of
+// handleDiscoveryRun used to run the full crawl/Voyager pipeline. Discovery is
+// Unipile people search now - forward to the standard batch so callers of
 // POST /v1/discovery/run never spin crawlers or Watcher reads.
 func (s *server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 	ForceLoadDotEnv(".env")
@@ -48,13 +48,12 @@ func (s *server) handleDiscoveryRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "campaign_id is required")
 		return
 	}
-	// Preview still allowed as a light Clay pull via mixed batch.
 	jobID, err := s.startMixedDiscoveryJob(req.UserID, req.CampaignID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start job: %v", err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID, "mode": "clay_only"})
+	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID, "mode": "unipile"})
 }
 
 // startDiscoveryJob creates and launches a discovery job (preview or full) for a

@@ -86,16 +86,16 @@ type localFindingIn struct {
 }
 
 type localFindingsBody struct {
-	CampaignID string           `json:"campaign_id"`
-	JobID      string           `json:"job_id"`
-	JobKind    string           `json:"job_kind"`
-	TargetURL  string           `json:"target_url"`
+	CampaignID string `json:"campaign_id"`
+	JobID      string `json:"job_id"`
+	JobKind    string `json:"job_kind"`
+	TargetURL  string `json:"target_url"`
 	// ICP from the claimed job (client echoes back so server can re-evaluate).
-	ICPTitles      []string `json:"icp_titles"`
-	ICPSeniorities []string `json:"icp_seniorities"`
-	ICPIndustries  []string `json:"icp_industries"`
-	ICPSizes       []string `json:"icp_sizes"`
-	ICPLocations   []string `json:"icp_locations"`
+	ICPTitles      []string         `json:"icp_titles"`
+	ICPSeniorities []string         `json:"icp_seniorities"`
+	ICPIndustries  []string         `json:"icp_industries"`
+	ICPSizes       []string         `json:"icp_sizes"`
+	ICPLocations   []string         `json:"icp_locations"`
 	Findings       []localFindingIn `json:"findings"`
 }
 

@@ -412,8 +412,8 @@ Return JSON with exactly these fields:
 
 // generatedICP is the onboarding ICP JSON shape (mirrors frontend ICPDraft).
 type generatedICP struct {
-	BuyerPersonas    []map[string]any        `json:"buyer_personas"`
-	JobTitles        []string                `json:"job_titles"`
+	BuyerPersonas []map[string]any `json:"buyer_personas"`
+	JobTitles     []string         `json:"job_titles"`
 	// EndMarkets = who the ideal company sells to / business model (not titles).
 	EndMarkets []string `json:"end_markets,omitempty"`
 	// NeedTriggers = company conditions that create product demand.
