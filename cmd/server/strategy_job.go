@@ -342,6 +342,23 @@ RULES:
 - keywords: 6-10 buyer pain phrases (not product feature names).
 - exclusions: titles/roles to skip (intern, student, recruiter) plus any non-buyer company types.
 
+PEOPLE DISCOVERY (these decide who we actually go find on LinkedIn — the fields
+above only decide which COMPANIES qualify. Optimize these for RECALL: a narrow
+list returns nobody, and the company gates above already remove wrong-fit):
+- target_buyers (3-6): buyer persona summaries covering the economic buyer who
+  writes the check, the day-to-day owner of the problem, and the champion.
+- buyer_titles (8-15): real LinkedIn job titles for people whose job needs this
+  product. Cover every angle — economic buyers, day-to-day owners of the
+  problem, adjacent functions that inherit the pain, and common variants
+  (Head of X, VP X, Director of X, X Manager, and Founder/Owner when SMB).
+  Prefer titles that OWN the pain over generic executives. Never fewer than 8.
+- pain_points (4-8): short pain phrases written the way a prospect would post
+  them on LinkedIn, in their words — not our product framing.
+- search_keywords (8-14): LinkedIn people-search keywords and short phrases,
+  1-3 words each, that surface people whose jobs need this product (role words,
+  problem phrases, tooling context). Never pack title+industry+location into one
+  keyword. Never use our own brand name.
+
 Return JSON with exactly these fields:
 {
   "buyer_personas": [{"title":"...","department":"...","seniority":"...","why":"ties title to need_trigger"} 2-3],
@@ -364,7 +381,11 @@ Return JSON with exactly these fields:
   "exclusions": ["intern","student","recruiter","staffing agency"],
   "competitors": ["CompetitorBrandA", "CompetitorBrandB"],
   "keywords": ["..."],
-  "buying_signals": ["job_change","hiring"]
+  "buying_signals": ["job_change","hiring"],
+  "target_buyers": ["VP Engineering who owns the GPU budget", "ML platform lead who runs training jobs"],
+  "buyer_titles": ["Head of ML Infrastructure","VP Engineering","Director of ML Platform","ML Platform Manager","Head of AI","Founder","CTO","Director of Infrastructure"],
+  "pain_points": ["our GPU bill is out of control","training runs keep getting preempted","can't get enough H100 capacity"],
+  "search_keywords": ["ML infrastructure","GPU cluster","model training","inference costs","MLOps","AI platform"]
 }`, profileBrief(profile), answers)
 
 			if err := s.completeJSON(ctx, system, user, &icp); err != nil {
@@ -407,6 +428,25 @@ type generatedICP struct {
 	Keywords         []string                `json:"keywords"`
 	BuyingSignals    []string                `json:"buying_signals"`
 	JobChangeMaxDays int                     `json:"job_change_max_days"`
+
+	// ── Omentir-parity buyer-discovery fields ───────────────────────────────
+	// The fields above describe which COMPANIES qualify; these describe which
+	// PEOPLE to go find, and are what the Unipile people-search engine plans
+	// from. JobTitles (4-8 budget holders) stays the company-gate title list;
+	// BuyerTitles is the wider search list that actually returns people.
+
+	// TargetBuyers: 3-6 persona summaries spanning economic buyer, day-to-day
+	// user, and champion.
+	TargetBuyers []string `json:"target_buyers,omitempty"`
+	// BuyerTitles: 8-15 real LinkedIn job titles for people whose job needs
+	// this product, including seniority variants.
+	BuyerTitles []string `json:"buyer_titles,omitempty"`
+	// PainPoints: 4-8 pain phrases written the way a prospect would post them
+	// on LinkedIn (not the way we describe our product).
+	PainPoints []string `json:"pain_points,omitempty"`
+	// SearchKeywords: 8-14 LinkedIn people-search phrases, 1-3 words each.
+	// Distinct from Keywords, which are Clay company-filter pain phrases.
+	SearchKeywords []string `json:"search_keywords,omitempty"`
 }
 
 // campaignIndustryEntry mirrors campaign.IndustryEntry in the ICP JSON blob.
@@ -498,6 +538,10 @@ func hardenGeneratedICP(icp *generatedICP) {
 			"companies that would actually buy this product (edit: name end market)",
 		}
 	}
+	// Buyer-discovery fields (people search) — backfilled from the company-gate
+	// fields so a model that skips them still yields a searchable plan.
+	hardenBuyerDiscovery(icp)
+
 	// Merge competitor brands into exclusions for dual path (qualify checks both).
 	seenEx := map[string]bool{}
 	for _, e := range icp.Exclusions {
@@ -514,6 +558,110 @@ func hardenGeneratedICP(icp *generatedICP) {
 			seenEx[low] = true
 		}
 	}
+}
+
+// minBuyerTitles mirrors Omentir's "never fewer than 8" rule: a narrow title
+// list is the single most common reason a people search returns nobody.
+const minBuyerTitles = 8
+
+// seniorityPrefixes expand one seed title into the variants people actually put
+// in their LinkedIn headlines.
+var seniorityPrefixes = []string{"Head of", "VP of", "Director of", "Manager of"}
+
+// hardenBuyerDiscovery fills the people-search fields from the company-gate
+// fields when the model omits or under-delivers them. It never overwrites usable
+// model output — it only backfills, so a good generation passes through intact.
+func hardenBuyerDiscovery(icp *generatedICP) {
+	if icp == nil {
+		return
+	}
+
+	icp.TargetBuyers = cleanStringList(icp.TargetBuyers)
+	icp.BuyerTitles = cleanStringList(icp.BuyerTitles)
+	icp.PainPoints = cleanStringList(icp.PainPoints)
+	icp.SearchKeywords = cleanStringList(icp.SearchKeywords)
+
+	// Personas already describe the buyer in prose; reuse them rather than
+	// inventing a second, thinner description.
+	if len(icp.TargetBuyers) == 0 {
+		for _, p := range icp.BuyerPersonas {
+			title, _ := p["title"].(string)
+			why, _ := p["why"].(string)
+			switch {
+			case strings.TrimSpace(title) != "" && strings.TrimSpace(why) != "":
+				icp.TargetBuyers = append(icp.TargetBuyers,
+					strings.TrimSpace(title)+" — "+strings.TrimSpace(why))
+			case strings.TrimSpace(title) != "":
+				icp.TargetBuyers = append(icp.TargetBuyers, strings.TrimSpace(title))
+			}
+		}
+		icp.TargetBuyers = cleanStringList(icp.TargetBuyers)
+	}
+
+	// Seed from the budget-holder titles, then widen with seniority variants
+	// until the 8-title floor is met.
+	if len(icp.BuyerTitles) < minBuyerTitles {
+		seeds := icp.BuyerTitles
+		if len(seeds) == 0 {
+			seeds = icp.JobTitles
+		}
+		widened := append([]string{}, icp.BuyerTitles...)
+		widened = append(widened, icp.JobTitles...)
+		for _, seed := range seeds {
+			fn := bareFunction(seed)
+			if fn == "" {
+				continue
+			}
+			for _, pfx := range seniorityPrefixes {
+				widened = append(widened, pfx+" "+fn)
+			}
+		}
+		// SMB buyers are usually the founder, so these are a real backstop
+		// rather than filler.
+		widened = append(widened, "Founder", "Co-Founder", "CEO", "Owner")
+		icp.BuyerTitles = cleanStringList(widened)
+	}
+
+	// Buyer-phrased pains: the Clay `keywords` list is already pain phrasing,
+	// so it is the closest available source.
+	if len(icp.PainPoints) == 0 {
+		icp.PainPoints = cleanStringList(icp.Keywords)
+	}
+
+	// People-search phrases: derive from the bare function words of the buyer
+	// titles (short, 1-3 words, which is what LinkedIn search wants) plus the
+	// pain phrases.
+	if len(icp.SearchKeywords) == 0 {
+		var kw []string
+		for _, t := range icp.BuyerTitles {
+			if fn := bareFunction(t); fn != "" {
+				kw = append(kw, fn)
+			}
+		}
+		kw = append(kw, icp.PainPoints...)
+		kw = append(kw, icp.Industries...)
+		icp.SearchKeywords = cleanStringList(kw)
+	}
+	if len(icp.SearchKeywords) > 14 {
+		icp.SearchKeywords = icp.SearchKeywords[:14]
+	}
+}
+
+// bareFunction strips a leading seniority prefix from a title so "Head of
+// Sales" yields "Sales", which is what expands and searches cleanly.
+func bareFunction(title string) string {
+	t := strings.TrimSpace(title)
+	low := strings.ToLower(t)
+	for _, pfx := range []string{
+		"head of ", "vp of ", "vice president of ", "vp ", "director of ",
+		"director ", "manager of ", "manager, ", "manager ", "lead ",
+		"chief ", "senior ", "sr. ", "sr ",
+	} {
+		if strings.HasPrefix(low, pfx) {
+			return strings.TrimSpace(t[len(pfx):])
+		}
+	}
+	return t
 }
 
 func cleanStringList(in []string) []string {

@@ -351,6 +351,24 @@ export type ICPDraft = {
   buying_signals: string[];
   /** Strategic job-change window; product default 150 days. */
   job_change_max_days?: number;
+
+  // ── People discovery ──────────────────────────────────────────────────────
+  // The fields above gate which *companies* qualify. These decide which
+  // *people* the LinkedIn search actually goes and finds, and are tuned for
+  // recall — the company gates above are what remove wrong-fit.
+
+  /** 3-6 persona summaries: economic buyer, day-to-day owner, champion. */
+  target_buyers?: string[];
+  /**
+   * 8-15 real LinkedIn job titles for people whose job needs the product,
+   * including seniority variants. Wider than job_titles (4-8 budget holders):
+   * a narrow list is the main reason a people search returns nobody.
+   */
+  buyer_titles?: string[];
+  /** 4-8 pain phrases written the way a prospect posts them on LinkedIn. */
+  pain_points?: string[];
+  /** 8-14 LinkedIn people-search phrases, 1-3 words each. */
+  search_keywords?: string[];
   // employee_min/max removed — size is company_sizes only (SMB / Mid / Enterprise).
 };
 
@@ -449,6 +467,10 @@ export async function saveICP(
     end_markets: icp.end_markets ?? [],
     need_triggers: icp.need_triggers ?? [],
     competitors: icp.competitors ?? [],
+    target_buyers: icp.target_buyers ?? [],
+    buyer_titles: icp.buyer_titles ?? [],
+    pain_points: icp.pain_points ?? [],
+    search_keywords: icp.search_keywords ?? [],
     buying_signals:
       icp.buying_signals?.length > 0
         ? icp.buying_signals

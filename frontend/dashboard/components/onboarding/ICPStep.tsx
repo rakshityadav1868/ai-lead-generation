@@ -170,6 +170,38 @@ export function ICPStep({
           </StepCard>
 
           <StepCard className="space-y-6">
+            <p className="text-[13px] leading-relaxed text-mist">
+              The fields above decide which <em>companies</em> qualify. These
+              decide which <em>people</em> we go find on LinkedIn, so they are
+              deliberately wider — the company rules above are what filter.
+            </p>
+            <TagEditor
+              label="Buyer job titles (search list — keep this wide)"
+              placeholder="e.g. Head of Growth"
+              values={icp.buyer_titles ?? []}
+              onChange={(v) => set("buyer_titles", v)}
+            />
+            <TagEditor
+              label="Buyer personas"
+              placeholder="e.g. VP Sales who owns the pipeline number"
+              values={icp.target_buyers ?? []}
+              onChange={(v) => set("target_buyers", v)}
+            />
+            <TagEditor
+              label="Pain points, in the buyer's own words"
+              placeholder="e.g. our pipeline dried up"
+              values={icp.pain_points ?? []}
+              onChange={(v) => set("pain_points", v)}
+            />
+            <TagEditor
+              label="People-search phrases (1-3 words each)"
+              placeholder="e.g. demand gen"
+              values={icp.search_keywords ?? []}
+              onChange={(v) => set("search_keywords", v)}
+            />
+          </StepCard>
+
+          <StepCard className="space-y-6">
             <TagEditor
               label="Pain-point phrases buyers post"
               placeholder="e.g. can't find enough leads"
