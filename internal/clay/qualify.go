@@ -1402,3 +1402,40 @@ func ParseJobChangeAgeDays(dateStr string) int {
 	}
 	return int(time.Since(t).Hours() / 24)
 }
+
+// CriteriaFromCampaign maps a campaign config straight into the company-fit
+// criteria, without going through a Clay ExportRequest. Discovery paths that do
+// not build a Clay export (the Unipile engine) use this so the same company
+// gates — industry, size, region, exclusions, competitors, need triggers —
+// apply no matter which engine surfaced the person.
+func CriteriaFromCampaign(cfg *campaign.CampaignConfig) ICPCriteria {
+	if cfg == nil {
+		return ICPCriteria{JobChangeMaxDays: 150}
+	}
+	days := cfg.JobChangeMaxDays
+	if days <= 0 {
+		days = 150
+	}
+	ic := cfg.IdealCustomer
+	sizes := make([]string, 0, len(ic.CompanySizes))
+	for _, s := range ic.CompanySizes {
+		sizes = append(sizes, string(s))
+	}
+	// Competitors are blocked by brand name AND by company-page URL; the ICP
+	// generator writes both forms.
+	competitors := append([]string{}, cfg.CompetitorURLs...)
+	competitors = append(competitors, cfg.Exclusions.Competitors...)
+
+	return ICPCriteria{
+		Industries:       append([]string{}, ic.Industries...),
+		IndustryEntries:  append([]campaign.IndustryEntry{}, ic.IndustryEntries...),
+		CompanySizes:     sizes,
+		Regions:          append([]string{}, ic.Countries...),
+		Exclusions:       append([]string{}, cfg.Exclusions.Keywords...),
+		Competitors:      competitors,
+		EndMarkets:       append([]string{}, ic.EndMarkets...),
+		NeedTriggers:     append([]string{}, ic.NeedTriggers...),
+		JobChangeMaxDays: days,
+		TargetTitles:     append([]string{}, ic.BuyerTitles...),
+	}
+}

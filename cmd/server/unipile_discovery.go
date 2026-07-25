@@ -20,6 +20,8 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/companyclass"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/unipile"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/unipileengine"
@@ -60,8 +62,17 @@ func (c unipileCursor) Save(ctx context.Context, cursor int) error {
 type unipileSink struct {
 	store      *store.Store
 	campaignID string
-	ingested   int
-	skipped    int
+	// criteria is the company-fit gate. Omentir's scorer decides whether the
+	// PERSON is a buyer; this decides whether their COMPANY is one. Omentir has
+	// no equivalent — it leans entirely on the 65 score gate — and that is
+	// exactly the precision this pipeline keeps on top.
+	criteria clay.ICPCriteria
+	gateOn   bool
+
+	ingested    int
+	skipped     int
+	gateDropped int
+	gateReasons []string
 }
 
 // Save writes one qualified lead. UpsertWarmLeadFromSignal refuses leads with no
@@ -73,6 +84,27 @@ func (s *unipileSink) Save(ctx context.Context, lead unipileengine.QualifiedLead
 	if strings.TrimSpace(sig.PersonLinkedInURL) == "" {
 		s.skipped++
 		return nil
+	}
+
+	// Company-fit gate. The engine has already judged the person a buyer; this
+	// asks whether their employer is a company that would actually buy. Only
+	// CompanyFit is consulted — re-running the person checks would reject the
+	// title variants the LLM scorer exists to accept.
+	if s.gateOn {
+		person := personLeadForGate(sig)
+		s.enrichCompanyAbout(ctx, &person)
+		if dec := clay.QualifyLead(s.criteria, person); !dec.CompanyFit {
+			s.gateDropped++
+			if len(s.gateReasons) < 10 && dec.Label != "" {
+				s.gateReasons = append(s.gateReasons, dec.Label)
+			}
+			return nil
+		}
+		// Carry the resolved About/industry through so the company row and the
+		// classifier get the enriched values rather than blanks.
+		sig.CompanyDescription = person.CompanyDescription
+		sig.CompanyDomain = person.CompanyDomain
+		sig.CompanyIndustry = person.CompanyIndustry
 	}
 
 	// Best-effort agent feed row, same as the Clay path.
@@ -123,6 +155,71 @@ func signalFromQualifiedLead(campaignID string, lead unipileengine.QualifiedLead
 		SourceTags:        []string{"unipile"},
 		FitScore:          lead.FitScore,
 		ScoreReasons:      lead.ScoreReasons,
+	}
+}
+
+// personLeadForGate adapts a signal to the shape the company-fit gate reads.
+// The gate predates Unipile and speaks clay.PersonLead; nothing Clay-specific
+// is implied by reusing it.
+func personLeadForGate(sig signalstore.Signal) clay.PersonLead {
+	return clay.PersonLead{
+		SignalKind:         sig.SignalKind,
+		Name:               sig.PersonName,
+		Title:              sig.PersonTitle,
+		CompanyName:        sig.CompanyName,
+		CompanyDomain:      sig.CompanyDomain,
+		CompanyLinkedInURL: sig.CompanyLinkedInURL,
+		CompanyDescription: sig.CompanyDescription,
+		CompanyIndustry:    sig.CompanyIndustry,
+		LinkedInURL:        sig.PersonLinkedInURL,
+		Snippet:            sig.TextSnippet,
+	}
+}
+
+// enrichCompanyAbout fills the company About the need-trigger and end-market
+// checks read. Those checks are fail-closed: with no About every lead would be
+// dropped, so this must run before the gate, not after. Resolution order is the
+// permanent registry cache, then homepage / LinkedIn / search — the same path
+// the Clay flow uses, so a company already resolved there is never re-scraped.
+func (s *unipileSink) enrichCompanyAbout(ctx context.Context, lead *clay.PersonLead) {
+	if companyclass.HasUsableAbout(lead.CompanyDescription) {
+		return
+	}
+	id := companyclass.ResolveID(lead.CompanyLinkedInURL, lead.CompanyDomain, lead.CompanyName)
+	if id != "" {
+		if about, ok := companyclass.CachedAbout(id); ok {
+			lead.CompanyDescription = about
+			return
+		}
+		if s.store != nil {
+			if cached, err := s.store.GetCompanyRegistryAbouts(ctx, []string{id}); err == nil {
+				if about, ok := cached[id]; ok && companyclass.HasUsableAbout(about) {
+					companyclass.SeedCachedAbouts(cached)
+					lead.CompanyDescription = about
+					return
+				}
+			}
+		}
+	}
+
+	in := companyclass.Input{
+		CompanyID:   id,
+		Name:        strings.TrimSpace(lead.CompanyName),
+		Domain:      companyclass.NormalizeDomain(lead.CompanyDomain),
+		SourceURL:   strings.TrimSpace(lead.CompanyLinkedInURL),
+		Description: strings.TrimSpace(lead.CompanyDescription),
+	}
+	companyclass.EnrichAbout(ctx, &in)
+	about := strings.TrimSpace(in.Description)
+	if about == "" {
+		return
+	}
+	lead.CompanyDescription = about
+	if in.Domain != "" {
+		lead.CompanyDomain = in.Domain
+	}
+	if id != "" && companyclass.HasUsableAbout(about) && s.store != nil {
+		_ = s.store.SaveCompanyAbout(ctx, id, lead.CompanyName, in.Domain, about)
 	}
 }
 
@@ -283,6 +380,7 @@ type unipileDiscoveryResult struct {
 	Qualified   int `json:"qualified"`
 	Ingested    int `json:"ingested"`
 	SkippedSave int `json:"skipped_save"`
+	GateDropped int `json:"dropped_company_fit"`
 	DroppedLoc  int `json:"dropped_out_of_region"`
 	DroppedAnon int `json:"dropped_anonymous"`
 	Rejected    int `json:"rejected_low_score"`
@@ -337,6 +435,13 @@ func (s *server) runUnipileDiscovery(
 	}
 
 	sink := &unipileSink{store: s.store, campaignID: campaignID}
+	// The gate only makes sense with real criteria behind it. With no need
+	// triggers and no end markets it would be a fail-closed filter with nothing
+	// to check against, so leave it off rather than silently drop every lead.
+	if cfg != nil && (len(cfg.IdealCustomer.NeedTriggers) > 0 || len(cfg.IdealCustomer.EndMarkets) > 0) {
+		sink.criteria = clay.CriteriaFromCampaign(cfg)
+		sink.gateOn = true
+	}
 	engine := unipileengine.New(client, accountID,
 		unipileengine.WithScorer(parity.NewScorer(s.provider)),
 		unipileengine.WithSink(sink),
@@ -352,6 +457,7 @@ func (s *server) runUnipileDiscovery(
 		Qualified:   res.Qualified,
 		Ingested:    sink.ingested,
 		SkippedSave: sink.skipped,
+		GateDropped: sink.gateDropped,
 		DroppedLoc:  res.DroppedLoc,
 		DroppedAnon: res.DroppedAnon,
 		Rejected:    res.Rejected,
@@ -364,6 +470,8 @@ func (s *server) runUnipileDiscovery(
 		"qualified", out.Qualified,
 		"ingested", out.Ingested,
 		"skipped_save", out.SkippedSave,
+		"dropped_company_fit", out.GateDropped,
+		"company_fit_examples", sink.gateReasons,
 		"out_of_region", out.DroppedLoc,
 		"low_score", out.Rejected,
 	)

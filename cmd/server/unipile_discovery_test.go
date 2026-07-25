@@ -6,7 +6,9 @@ import (
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/campaign"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/provider/unipile"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/unipileengine"
 )
 
@@ -143,5 +145,61 @@ func TestSignalFromQualifiedLeadFallsBackToSignalLabel(t *testing.T) {
 
 	if sig.TextSnippet != "Matched a target job title" {
 		t.Errorf("snippet = %q, want the signal label", sig.TextSnippet)
+	}
+}
+
+// The company gate must carry over the ICP's competitor and exclusion blocks,
+// or people at competitors become leads.
+func TestCriteriaFromCampaignCarriesGates(t *testing.T) {
+	cfg := testCampaignConfig()
+	cfg.Exclusions.Competitors = []string{"RivalCorp"}
+	cfg.Exclusions.Keywords = []string{"intern"}
+
+	c := clay.CriteriaFromCampaign(cfg)
+
+	if len(c.NeedTriggers) != 1 || c.NeedTriggers[0] != "trains models in-house" {
+		t.Errorf("need triggers = %v", c.NeedTriggers)
+	}
+	if len(c.EndMarkets) != 1 {
+		t.Errorf("end markets = %v", c.EndMarkets)
+	}
+	// Both the competitor URL and the brand name must block.
+	joined := strings.Join(c.Competitors, " ")
+	if !strings.Contains(joined, "rival") || !strings.Contains(joined, "RivalCorp") {
+		t.Errorf("competitors = %v, want both the URL and the brand", c.Competitors)
+	}
+	if len(c.Exclusions) != 1 || c.Exclusions[0] != "intern" {
+		t.Errorf("exclusions = %v", c.Exclusions)
+	}
+	// Titles come from the wide buyer list, not the narrow budget-holder list.
+	if len(c.TargetTitles) != 2 {
+		t.Errorf("target titles = %v, want the buyer titles", c.TargetTitles)
+	}
+}
+
+func TestCriteriaFromCampaignNilIsSafe(t *testing.T) {
+	if c := clay.CriteriaFromCampaign(nil); c.JobChangeMaxDays != 150 {
+		t.Errorf("nil config gave JobChangeMaxDays = %d, want the 150 default", c.JobChangeMaxDays)
+	}
+}
+
+// The gate reads clay.PersonLead; the adapter must not drop the fields the
+// company checks depend on.
+func TestPersonLeadForGateKeepsCompanyFields(t *testing.T) {
+	got := personLeadForGate(signalstore.Signal{
+		PersonName:         "Jane",
+		PersonTitle:        "Head of ML",
+		CompanyName:        "Acme",
+		CompanyDomain:      "acme.com",
+		CompanyDescription: "trains models in-house",
+		CompanyIndustry:    "B2B SaaS",
+		PersonLinkedInURL:  "https://linkedin.com/in/jane",
+	})
+
+	if got.CompanyDescription != "trains models in-house" {
+		t.Errorf("About dropped; the need-trigger check is fail-closed and would reject everything")
+	}
+	if got.CompanyName != "Acme" || got.CompanyDomain != "acme.com" {
+		t.Errorf("company identity dropped: %+v", got)
 	}
 }
