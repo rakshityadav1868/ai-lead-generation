@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { AskAiMenu } from "./ask-ai-menu";
 import HeaderAuth from "./header-auth";
 import LogoMark from "./logo-mark";
 import MarketingHeaderFrame from "./page-header-frame";
@@ -26,7 +25,6 @@ export function MarketingHeader({ transparentAtTop = false }: { transparentAtTop
           <Link href="/for-agents" className="m3-state-layer rounded-full px-3 py-2 transition-colors hover:text-[var(--md-sys-color-on-surface)]">For Agents</Link>
           <Link href="/mcp-server" className="m3-state-layer rounded-full px-3 py-2 transition-colors hover:text-[var(--md-sys-color-on-surface)]">Connector/MCP Server</Link>
           <Link href="/pricing" className="m3-state-layer rounded-full px-3 py-2 transition-colors hover:text-[var(--md-sys-color-on-surface)]">Pricing</Link>
-          <AskAiMenu />
         </nav>
 
         {/* ml-auto keeps actions on the right: on mobile the nav is hidden, and on lg

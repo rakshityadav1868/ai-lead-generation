@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useUser } from "@clerk/nextjs";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ASK_AI_LINKS, AskAiIcon } from "./ask-ai-menu";
 
 const NAV_LINKS = [
   { href: "/for-agents", label: "For Agents" },
@@ -31,7 +30,6 @@ function MobileMenuSheet({
 }) {
   const { isSignedIn } = useUser();
   const [portalReady, setPortalReady] = useState(false);
-  const [askAiOpen, setAskAiOpen] = useState(false);
 
   useEffect(() => {
     setPortalReady(true);
@@ -90,51 +88,6 @@ function MobileMenuSheet({
               {link.label}
             </Link>
           ))}
-
-          <button
-            type="button"
-            aria-expanded={askAiOpen}
-            onClick={() => setAskAiOpen((v) => !v)}
-            className="flex min-h-14 w-full cursor-pointer items-center justify-between rounded-2xl px-4 py-4 text-xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-state-hover)]"
-          >
-            Ask AI
-            <svg
-              viewBox="0 0 24 24"
-              width="22"
-              height="22"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              className={`transition-transform duration-200 ${askAiOpen ? "rotate-180" : ""}`}
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-          {askAiOpen ? (
-            <div className="flex flex-col gap-1 pl-3">
-              {ASK_AI_LINKS.map((bot) => (
-                <a
-                  key={bot.name}
-                  href={bot.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={onClose}
-                  aria-label={`Ask ${bot.name} about Scout`}
-                  className="flex min-h-12 items-center gap-1.5 rounded-2xl px-4 text-base font-medium text-[var(--md-sys-color-on-surface-variant)] transition hover:bg-[var(--md-sys-state-hover)]"
-                >
-                  Ask
-                  <span className="flex items-center gap-1">
-                    <AskAiIcon bot={bot} gradientId="askai-gemini-mobile" />
-                    {bot.name}
-                  </span>
-                  about Scout
-                </a>
-              ))}
-            </div>
-          ) : null}
         </nav>
 
         <div className="mt-auto flex w-full flex-col gap-3 pt-10">
