@@ -1,40 +1,11 @@
 # Scout — AI outbound for B2B
 
-> Working product name in the dashboard: **Scout**.
-
-Scout understands your business, builds an ICP, finds warm people via **Unipile** (LinkedIn people search, profile enrichment, and live post-engagement signals), and helps you run **LinkedIn** outreach (invites + first messages). Discovery never touches raw LinkedIn cookies or a browser — Unipile owns the entire LinkedIn network layer; Scout only plans, filters, ranks, and scores.
-
----
-
-## What it does today
-
-| Stage | What happens |
-|--------|----------------|
-| **Onboarding** | Website → business profile → goals → ICP → launch agent |
-| **Discovery** | Unipile-based people/post search → rank → enrichment funnel → LLM score (65 gate), capped per run (see below) |
-| **Signals** | `profile_search`, `keyword_search`, `post_comment`, `post_reaction` — from Unipile search + post engagers |
-| **Contacts** | Append-only; never wipe existing people on re-save / re-run |
-| **Photos** | Free **unavatar.io** from LinkedIn slug (UI monogram if rate-limited) |
-| **LinkedIn** | One connected account via Unipile, used for **both** discovery reads and invites / messages |
-| **Safety** | Auto-invite **off** by default; dry-run **on**; ~10 invites / ~10 messages per rolling 24h |
-
-**Manual outreach is supported and recommended for new LinkedIn accounts** (warmup first; enable auto-outreach later).
-
----
-
-## Discovery pipeline (Unipile)
-
-Discovery mirrors the Omentir model: Unipile does all LinkedIn communication; Scout orchestrates, filters, and scores. Per run:
-
-1. **Plan** — LLM produces a people-search plan from the product + prospect definition (8–15 titles, 8–14 keywords, 6–12 post keywords), with a deterministic fallback (`internal/discovery/unipileengine/parity`).
-2. **Source queue** — four source kinds (title / keyword / competitor URL / founder URL) with a persisted rotation cursor so the same query doesn't lead every run.
-3. **Collect** — Unipile people search (location-scoped in-request), post search → engagers, and competitor/founder post comments + reactions; deep-paged and deduped against the agent's existing group.
-4. **Rank** — title-fit match (function/domain tokens; seniority-only never cross-matches; leadership always allowed) + a priority score (signal weight + title bonus + multi-signal bonus).
-5. **Funnel** (order protects the account) — location pre-check → enrichment cap → enrich (one live profile view) → drop anonymized "LinkedIn Member" → post-enrich location → LLM score (0–100 bands) → **65 gate** → save.
-
-All hard limits live in one place (`internal/discovery/unipileengine/config.go`): 15-min run window; 6/12 title & 6/16 keyword searches; 25 profiles/title, 40/keyword; 4 posts/keyword; 5 posts/source URL; 25 comments + 25 reactions/post; 250-result / 5-page deep-paging; **75 enrichments/run (account-safety cap)**; 75 daily qualified cap; **65 qualified threshold**.
-
-The legacy discovery sources — Clay, the raw-`li_at` Voyager poller, Apollo, Coresignal, and the Apify LinkedIn scrapers (HarvestAPI, hiring-jobs, post-engagement) — are no longer part of the discovery path. Discovery's LinkedIn sourcing is Unipile only. (The API-based `emailfinder` waterfall is kept for email enrichment — it is not a LinkedIn scraper.)
+Scout is an AI sales workspace for finding qualified LinkedIn prospects, drafting
+contextual outreach, running human-paced campaigns, and handling replies. It runs
+as a single Next.js application: the app understands your business, builds an ICP,
+finds warm people via **Unipile**, and runs LinkedIn outreach (invites + first
+messages). Discovery never touches raw LinkedIn cookies or a browser — Unipile
+owns the entire LinkedIn network layer.
 
 ---
 
@@ -42,30 +13,115 @@ The legacy discovery sources — Clay, the raw-`li_at` Voyager poller, Apollo, C
 
 | Layer | Tech |
 |--------|------|
-| API | Go `cmd/server` (jobs, Unipile discovery, outbound scheduler) |
-| Dashboard | Next.js (`frontend/dashboard`) |
-| Auth | Supabase |
-| DB | PostgreSQL (`DATABASE_URL`) — migrations on server start |
-| People data | **Unipile** LinkedIn API (`UNIPILE_DSN`, `UNIPILE_API_KEY`, optional `UNIPILE_ACCOUNT_ID`) |
-| LLM | OpenRouter / Gemini / DeepSeek (`LLM_PROVIDER`, keys in `.env`) |
-| Deploy | Docker + Railway — see `docs/railway-deploy.md` |
+| App | Next.js 16 (App Router) + React 19, TypeScript |
+| Runtime / package manager | Bun 1.3 |
+| Data | Firebase Firestore, via the server-side Firebase Admin SDK only |
+| Auth | Clerk (hosted mode) or a signed local session cookie (`RUN_LOCALLY=TRUE`) |
+| People data | **Unipile** LinkedIn API (`UNIPILE_DSN`, `UNIPILE_API_KEY`) |
+| LLM | Gemini — API key, or Vertex AI with a service account |
+| Billing | Whop (hosted mode only, dormant without keys) |
+| Email | Resend (optional, transactional only) |
+| Analytics | PostHog (optional) |
+| Deploy | Docker / Docker Compose |
+| Landing page | separate Next.js app in `frontend/` (unchanged) |
+
+The legacy Go + Postgres + Supabase backend that previously lived in `cmd/` and
+`internal/` has been removed. Existing Postgres data is not migrated; Firestore
+starts fresh.
+
+---
+
+## Layout
+
+```
+/src/lib/**            server + shared libraries (Firestore, Unipile, Gemini,
+                       automation, billing, auth, email)
+/src/app/api/**        route handlers, including the agent API and MCP endpoint
+/src/app/(app)/**      the dashboard
+/src/proxy.ts          request middleware (auth gate, origin checks)
+/firestore.rules       denies all direct client access; the Admin SDK bypasses it
+/frontend/**           the marketing landing page, its own separate Next.js app
+```
 
 ---
 
 ## Local run
 
-```bash
-# API (repo root)
-cp .env.example .env   # fill DATABASE_URL, UNIPILE_DSN + UNIPILE_API_KEY, LLM keys
-go run ./cmd/server -addr :8090
+Install Bun 1.3 (or Docker with Compose), then:
 
-# Dashboard
-cd frontend/dashboard
-cp .env.local.example .env.local   # Supabase + GO_API_URL=http://localhost:8090
-npm install && npm run dev         # :3001
+```bash
+cp .env.example .env    # fill in every uncommented blank value
+bun install
+bun run dev             # http://localhost:3000
 ```
 
-Health: `GET http://localhost:8090/v1/health` → `{"status":"ok"}`.
+Production-style local server:
+
+```bash
+bun install
+bun run build
+bun start
+```
+
+With Docker:
+
+```bash
+docker compose up --build -d
+docker compose logs -f scout
+```
+
+Compose publishes the app on `127.0.0.1:3000` only. Put an HTTPS reverse proxy
+in front of it before exposing it on a LAN or the public internet, and set
+`APP_BASE_URL` to the exact public origin.
+
+Health check: `GET http://localhost:3000/api/health`.
+
+Bun is the package manager and script runner, but `bun run dev` deliberately
+starts Next on Node rather than under `bun --bun`: in dev, Turbopack loads
+`serverExternalPackages` (firebase-admin among them) through a hashed specifier
+that only resolves via a loader hook Next installs in Node. Production is
+unaffected — `build` and `start` run under Bun.
+
+---
+
+## Provider setup
+
+1. **Firebase** — create a dedicated project, enable Firestore, create a service
+   account. Deploy `firebase deploy --only firestore:indexes,firestore:rules`.
+2. **Unipile** — create an account and obtain its DSN, API key, and webhook secret.
+3. **Gemini** — create an API key, or configure Vertex (`GOOGLE_CLOUD_PROJECT`,
+   `GOOGLE_CLOUD_LOCATION`, `GOOGLE_APPLICATION_CREDENTIALS_JSON`).
+4. **Clerk / Whop / Resend / PostHog** — hosted-mode extras. They stay dormant
+   behind their env flags until keys are supplied.
+
+`docs/migration-server.md` documents every environment variable, the Firestore
+collections and indexes, and the full provider checklist.
+
+---
+
+## Safety defaults
+
+- Automation is dry-run unless `ENABLE_LIVE_AUTOMATION=true`.
+- `AUTOMATION_DISABLED=true` prevents scheduler startup and manual tick execution.
+- Invite spacing, daily quotas, retry ceilings, and per-tick send budgets are
+  always enforced.
+- Job routes (`/api/jobs/*`) require `CRON_SECRET` with constant-time comparison.
+- Website fetching blocks private/reserved IPs (SSRF: DNS pinning, redirect
+  re-validation, no credentialed URLs).
+- Never commit `.env`, service-account JSON, or LinkedIn cookies.
+
+---
+
+## Development
+
+```bash
+bun install
+bunx tsc --noEmit
+bun run build
+```
+
+Runtime configuration is validated when the server starts, so builds do not need
+secrets.
 
 ---
 
@@ -73,30 +129,18 @@ Health: `GET http://localhost:8090/v1/health` → `{"status":"ok"}`.
 
 | Doc | Topic |
 |-----|--------|
-| [docs/01-product.md](docs/01-product.md) | Product definition (current) |
+| [docs/migration-server.md](docs/migration-server.md) | Env vars, Firestore model, provider setup |
+| [docs/migration-ui.md](docs/migration-ui.md) | Dashboard UI migration notes |
+| [docs/01-product.md](docs/01-product.md) | Product definition |
 | [docs/02-workflow.md](docs/02-workflow.md) | User + system workflow |
-| [docs/03-architecture.md](docs/03-architecture.md) | System architecture |
-| [docs/04-database.md](docs/04-database.md) | Postgres model (still valid + outbound tables) |
-| [docs/05-api.md](docs/05-api.md) | HTTP API surface |
-| [docs/07-discovery.md](docs/07-discovery.md) | Discovery (historical — Clay-era; current path is Unipile, see above) |
-| [docs/13-outbound-automation.md](docs/13-outbound-automation.md) | Invites, caps, scheduler |
-| [docs/railway-deploy.md](docs/railway-deploy.md) | Railway backend → frontend |
-| [docs/new_arc.md](docs/new_arc.md) | Current arc (Unipile discovery + LI outbound) |
-| [docs/batch-leads-50.md](docs/batch-leads-50.md) | Batch sizing / rotation |
+| [docs/10-roadmap.md](docs/10-roadmap.md) | Roadmap |
 
-Historical CLI engines (Business / Market / Research / Voyager watcher company crawl) and the Clay/Apollo/Coresignal provider packages still exist under `cmd/*` and `internal/*` but are **not** part of the live discovery path — discovery routes through Unipile only.
+Docs under `docs/0*`–`docs/13*` predate this migration and describe the retired
+Go/Postgres architecture; treat them as historical.
 
 ---
 
-## Safety / product rules
+## License
 
-1. **Discovery via Unipile only** — no raw LinkedIn cookies, browser, or scraping in the discovery path.
-2. **Do not wipe contacts** on ICP save or discovery re-run.
-3. **Auto-outreach off** until the LinkedIn account is warmed.
-4. Never commit `.env`, cookies, or `li_at`.
-
----
-
-## License / status
-
-Private product codebase. Docs last aligned to product: **2026-07-23** (Unipile discovery migration).
+MIT — see [LICENSE](LICENSE). Portions of this application are derived from an
+MIT-licensed upstream project; its copyright notice is retained in `LICENSE`.
