@@ -1,0 +1,898 @@
+import "server-only";
+
+import {
+  listLeads,
+  logAutomationRun,
+  markLeadSignalPromoted,
+  updateAgentPeopleEngineCursor,
+  upsertLead,
+  upsertLeadSignal,
+} from "./data";
+import { cleanId, normalizeLinkedInProfileUrl, nowIso } from "./firebase";
+import { agentTargetLocations, matchesTargetLocation } from "./geo";
+import { isAnonymousLinkedInProfile } from "./outreach-rules";
+import {
+  balanceTitleSeniority,
+  expandedTargetTitles,
+  matchesTargetTitle,
+  planPeopleSearch,
+  scoreLeadForProduct,
+} from "./gemini";
+import {
+  getLinkedInPostCreatedAt,
+  getLinkedInPostId,
+  getLinkedInPostText,
+  getLinkedInPostUrl,
+  listLinkedInPostComments,
+  listLinkedInPostReactions,
+  listLinkedInPostsForProfile,
+  normalizeLinkedInActor,
+  profileSearchKeys,
+  retrieveLinkedInProfile,
+  searchLinkedInPosts,
+  searchLinkedInProfiles,
+} from "./unipile";
+import type {
+  Agent,
+  Lead,
+  LeadSignal,
+  LeadSignalType,
+  LinkedInAccount,
+  ProductProfile,
+} from "./types";
+
+// 65 matches scoreLeadForProduct's "clear functional buyer" band so people
+// whose job needs the product are not discarded for imperfect title wording.
+const QUALIFIED_SCORE_THRESHOLD = 65;
+const DEFAULT_DAILY_QUALIFIED_LEAD_CAP = 75;
+// Each enrichment is a live LinkedIn profile view through the user's account,
+// drawn from the same 75/day account-wide budget that outreach (first-degree
+// checks) and inbox loads use. Capping the engine below the full budget keeps
+// those flows from starving; unenriched candidates are still scored on their
+// search data, so this cap bounds enrichment quality, not lead discovery.
+const DEFAULT_MAX_ENRICHMENTS_PER_RUN = 50;
+const PEOPLE_ENGINE_RUN_MS = 15 * 60 * 1000;
+const STOP_BUFFER_MS = 15 * 1000;
+const SOURCE_POST_LIMIT = 5;
+const POST_ENGAGER_LIMIT = 25;
+const KEYWORD_PROFILE_LIMIT = 40;
+const KEYWORD_POST_LIMIT = 4;
+const TITLE_PROFILE_LIMIT = 25;
+
+type SearchCriteria = {
+  titles: string[];
+  industries: string[];
+  locations: string[];
+  keywords: string[];
+  postKeywords: string[];
+  reasonsToMatch: string[];
+  useCases: string[];
+  roleVocabulary: string[];
+};
+
+type ObservedSignal = {
+  personKey: string;
+  lead: Partial<Lead>;
+  signalType: LeadSignalType;
+  signalSource: string;
+  signalText: string;
+  signalUrl: string;
+  signalObservedAt: string;
+  leadReason: string;
+};
+
+type Candidate = {
+  personKey: string;
+  lead: Partial<Lead>;
+  signals: ObservedSignal[];
+};
+
+type ParsedLinkedInSource = {
+  identifier: string;
+  isCompany: boolean;
+  label: string;
+};
+
+type PeopleEngineSource =
+  | { kind: "competitor"; value: string; key: string }
+  | { kind: "founder"; value: string; key: string }
+  | { kind: "keyword"; value: string; key: string }
+  | { kind: "title"; value: string; key: string };
+
+export function agentHasSignalSources(agent: Agent) {
+  const sources = agent.signalSources;
+  return Boolean(
+    agent.mode === "signals" ||
+      sources?.competitorUrls.length ||
+      sources?.founderUrls.length ||
+      sources?.keywords.length,
+  );
+}
+
+function unique(values: string[]) {
+  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
+}
+
+function hasRunTime(deadline: number) {
+  return Date.now() < deadline - STOP_BUFFER_MS;
+}
+
+function getSourceKeywords(
+  agent: Agent,
+  profile: ProductProfile | null,
+  criteria: SearchCriteria,
+) {
+  // Prefer short, high-recall queries. Do NOT only search "Title + Industry"
+  // AND-pairs - LinkedIn classic search is too strict and returns almost nobody.
+  // Title searches are queued separately as kind "title"; keywords here are
+  // problem/intent/context phrases that surface people whose jobs need the product.
+  return unique([
+    ...(agent.signalSources?.keywords || []),
+    ...agent.filters.keywords,
+    ...criteria.keywords,
+    ...criteria.postKeywords,
+    // The work itself, in the words the people who do it use. Titles find the
+    // ones who named their role conventionally; this finds the rest.
+    ...criteria.roleVocabulary.slice(0, 8),
+    ...(profile?.painPoints || []).slice(0, 6),
+    ...(profile?.keywords || []).slice(0, 8),
+    // A few title+industry pairs as optional high-precision queries only.
+    ...criteria.titles.slice(0, 4).flatMap((title) =>
+      criteria.industries.slice(0, 2).map((industry) => `${title} ${industry}`),
+    ),
+  ]).slice(0, 20);
+}
+
+function getSearchTitles(agent: Agent, profile: ProductProfile | null, criteria: SearchCriteria) {
+  // Balanced before the slice, not after: only the first 6-12 titles are ever
+  // searched, so an exec-heavy head of the list means every run comes back with
+  // nothing but founders and VPs even when the tail held the practitioners.
+  return balanceTitleSeniority(
+    unique([...criteria.titles, ...expandedTargetTitles(agent, profile), ...agent.filters.titles]),
+  ).slice(0, 15);
+}
+
+function parseLinkedInSource(value: string): ParsedLinkedInSource | null {
+  try {
+    const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+    const parts = url.pathname.split("/").filter(Boolean);
+    const companyIndex = parts.findIndex((part) => part === "company" || part === "school");
+    const profileIndex = parts.findIndex((part) => part === "in" || part === "pub");
+    const index = companyIndex >= 0 ? companyIndex : profileIndex;
+    const identifier = index >= 0 ? parts[index + 1] : parts.at(-1);
+
+    if (!identifier) return null;
+
+    return {
+      identifier,
+      isCompany: companyIndex >= 0,
+      label:
+        url.hostname === "linkedin.com" || url.hostname.endsWith(".linkedin.com")
+          ? value
+          : url.toString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function getPublicIdentifier(linkedInUrl?: string) {
+  if (!linkedInUrl) return "";
+
+  try {
+    const url = new URL(/^https?:\/\//i.test(linkedInUrl) ? linkedInUrl : `https://${linkedInUrl}`);
+    const parts = url.pathname.split("/").filter(Boolean);
+    const profileIndex = parts.findIndex((part) => part === "in" || part === "pub");
+    return profileIndex >= 0 ? parts[profileIndex + 1] || "" : "";
+  } catch {
+    return "";
+  }
+}
+
+function leadIdentityValue(lead: Partial<Lead>) {
+  return (
+    normalizeLinkedInProfileUrl(lead.linkedInUrl) ||
+    lead.providerProfileId ||
+    [lead.name, lead.title, lead.company].filter(Boolean).join("|")
+  );
+}
+
+function personKeyFromLead(lead: Partial<Lead>) {
+  return cleanId(leadIdentityValue(lead));
+}
+
+function expectedLeadId(workspaceId: string, lead: Partial<Lead>) {
+  return `${workspaceId}-${cleanId(leadIdentityValue(lead) || lead.name || "lead")}`;
+}
+
+function mergeLead(base: Partial<Lead>, next: Partial<Lead>) {
+  return {
+    ...base,
+    ...Object.fromEntries(
+      Object.entries(next).filter(([, value]) => value !== undefined && value !== ""),
+    ),
+  };
+}
+
+function addObservedSignal(
+  candidates: Map<string, Candidate>,
+  input: Omit<ObservedSignal, "personKey">,
+) {
+  if (isAnonymousLinkedInProfile(input.lead)) return;
+  const personKey = personKeyFromLead(input.lead);
+  if (!personKey) return;
+
+  const signal = { ...input, personKey };
+  const existing = candidates.get(personKey);
+
+  if (existing) {
+    existing.lead = mergeLead(existing.lead, input.lead);
+    existing.signals.push(signal);
+    return;
+  }
+
+  candidates.set(personKey, {
+    personKey,
+    lead: input.lead,
+    signals: [signal],
+  });
+}
+
+async function logSourceError(agent: Agent, label: string, error: unknown) {
+  await logAutomationRun({
+    workspaceId: agent.workspaceId,
+    kind: "people_engine",
+    status: "error",
+    message: `${label}: ${error instanceof Error ? error.message : "Signal collection failed"}`,
+  });
+}
+
+async function collectPostEngagers(input: {
+  agent: Agent;
+  account: LinkedInAccount;
+  candidates: Map<string, Candidate>;
+  postId: string;
+  postText: string;
+  postUrl: string;
+  sourceLabel: string;
+  observedAt: string;
+}) {
+  const [comments, reactions] = await Promise.all([
+    listLinkedInPostComments({
+      accountId: input.account.accountId,
+      postId: input.postId,
+      limit: POST_ENGAGER_LIMIT,
+    }),
+    listLinkedInPostReactions({
+      accountId: input.account.accountId,
+      postId: input.postId,
+      limit: POST_ENGAGER_LIMIT,
+    }),
+  ]);
+
+  for (const comment of comments) {
+    const lead = normalizeLinkedInActor(comment.profile);
+    if (!lead) continue;
+
+    addObservedSignal(input.candidates, {
+      lead,
+      signalType: "post_comment",
+      signalSource: input.sourceLabel,
+      signalText: comment.text || input.postText,
+      signalUrl: comment.url || input.postUrl,
+      signalObservedAt: comment.createdAt || input.observedAt,
+      leadReason: `Commented on ${input.sourceLabel} post`,
+    });
+  }
+
+  for (const reaction of reactions) {
+    const lead = normalizeLinkedInActor(reaction.profile);
+    if (!lead) continue;
+
+    addObservedSignal(input.candidates, {
+      lead,
+      signalType: "post_reaction",
+      signalSource: input.sourceLabel,
+      signalText: reaction.type || input.postText,
+      signalUrl: reaction.url || input.postUrl,
+      signalObservedAt: reaction.createdAt || input.observedAt,
+      leadReason: `Reacted to ${input.sourceLabel} post`,
+    });
+  }
+}
+
+async function collectFromLinkedInSource(input: {
+  agent: Agent;
+  account: LinkedInAccount;
+  candidates: Map<string, Candidate>;
+  sourceUrl: string;
+  sourceKind: "competitor" | "founder";
+}) {
+  const parsed = parseLinkedInSource(input.sourceUrl);
+  if (!parsed) {
+    await logSourceError(input.agent, input.sourceUrl, new Error("Invalid LinkedIn source URL."));
+    return;
+  }
+
+  const sourceLabel =
+    input.sourceKind === "competitor"
+      ? `competitor ${parsed.label}`
+      : `founder ${parsed.label}`;
+
+  try {
+    const posts = await listLinkedInPostsForProfile({
+      accountId: input.account.accountId,
+      identifier: parsed.identifier,
+      isCompany: parsed.isCompany,
+      limit: SOURCE_POST_LIMIT,
+    });
+
+    for (const post of posts) {
+      const postId = getLinkedInPostId(post);
+      if (!postId) continue;
+
+      await collectPostEngagers({
+        agent: input.agent,
+        account: input.account,
+        candidates: input.candidates,
+        postId,
+        postText: getLinkedInPostText(post),
+        postUrl: getLinkedInPostUrl(post) || input.sourceUrl,
+        sourceLabel,
+        observedAt: getLinkedInPostCreatedAt(post),
+      });
+    }
+  } catch (error) {
+    await logSourceError(input.agent, sourceLabel, error);
+  }
+}
+
+async function collectFromKeyword(input: {
+  agent: Agent;
+  account: LinkedInAccount;
+  candidates: Map<string, Candidate>;
+  keyword: string;
+  targetLocations: string[];
+  excludeKeys?: Set<string>;
+  includePosts?: boolean;
+}) {
+  const sourceLabel = `LinkedIn keyword "${input.keyword}"`;
+
+  try {
+    const profiles = await searchLinkedInProfiles({
+      accountId: input.account.accountId,
+      criteria: {
+        titles: [],
+        industries: [],
+        // Scope the search itself to the agent's target locations; without
+        // this LinkedIn returns results biased to the account's own network.
+        locations: input.targetLocations,
+        keywords: [input.keyword],
+      },
+      limit: KEYWORD_PROFILE_LIMIT,
+      agent: input.agent,
+      excludeKeys: input.excludeKeys,
+    });
+
+    for (const lead of profiles) {
+      addObservedSignal(input.candidates, {
+        lead,
+        signalType: "keyword_search",
+        signalSource: sourceLabel,
+        signalText: input.keyword,
+        signalUrl: lead.linkedInUrl || "",
+        signalObservedAt: nowIso(),
+        leadReason: `Matched ${sourceLabel}`,
+      });
+    }
+  } catch (error) {
+    await logSourceError(input.agent, sourceLabel, error);
+  }
+
+  if (input.includePosts === false) return;
+
+  try {
+    const posts = await searchLinkedInPosts({
+      accountId: input.account.accountId,
+      keywords: input.keyword,
+      limit: KEYWORD_POST_LIMIT,
+    });
+
+    for (const post of posts) {
+      const postId = getLinkedInPostId(post);
+      if (!postId) continue;
+
+      await collectPostEngagers({
+        agent: input.agent,
+        account: input.account,
+        candidates: input.candidates,
+        postId,
+        postText: getLinkedInPostText(post),
+        postUrl: getLinkedInPostUrl(post),
+        sourceLabel,
+        observedAt: getLinkedInPostCreatedAt(post),
+      });
+    }
+  } catch (error) {
+    await logSourceError(input.agent, `${sourceLabel} posts`, error);
+  }
+}
+
+async function collectFromTitle(input: {
+  agent: Agent;
+  account: LinkedInAccount;
+  candidates: Map<string, Candidate>;
+  title: string;
+  targetLocations: string[];
+  excludeKeys?: Set<string>;
+}) {
+  const sourceLabel = `LinkedIn title "${input.title}"`;
+
+  try {
+    // Search the job title as its own people query so discovery is not
+    // dependent on signal keywords alone. This is the primary path for
+    // "find jobs that need the user's product".
+    const profiles = await searchLinkedInProfiles({
+      accountId: input.account.accountId,
+      criteria: {
+        titles: [input.title],
+        industries: [],
+        locations: input.targetLocations,
+        keywords: [],
+      },
+      limit: TITLE_PROFILE_LIMIT,
+      agent: input.agent,
+      excludeKeys: input.excludeKeys,
+    });
+
+    for (const lead of profiles) {
+      addObservedSignal(input.candidates, {
+        lead,
+        signalType: "profile_search",
+        signalSource: sourceLabel,
+        signalText: input.title,
+        signalUrl: lead.linkedInUrl || "",
+        signalObservedAt: nowIso(),
+        leadReason: `Job title match: ${input.title}`,
+      });
+    }
+  } catch (error) {
+    await logSourceError(input.agent, sourceLabel, error);
+  }
+}
+
+export async function enrichLinkedInLead(account: LinkedInAccount, lead: Partial<Lead>) {
+  const identifier = lead.providerProfileId || getPublicIdentifier(lead.linkedInUrl);
+  if (!identifier) return lead;
+
+  try {
+    const profile = await retrieveLinkedInProfile({
+      accountId: account.accountId,
+      identifier,
+    });
+
+    return profile ? mergeLead(lead, profile) : lead;
+  } catch (error) {
+    console.error("[people-engine] failed to enrich lead:", error);
+    return lead;
+  }
+}
+
+async function persistCandidateSignals(agent: Agent, candidate: Candidate) {
+  const persisted: LeadSignal[] = [];
+
+  for (const signal of candidate.signals) {
+    const result = await upsertLeadSignal({
+      workspaceId: agent.workspaceId,
+      agentId: agent.id,
+      groupId: agent.targetGroupId,
+      personKey: candidate.personKey,
+      linkedInUrl: signal.lead.linkedInUrl || "",
+      providerProfileId: signal.lead.providerProfileId,
+      personName: signal.lead.name || "LinkedIn profile",
+      personTitle: signal.lead.title || "",
+      personCompany: signal.lead.company || "",
+      signalType: signal.signalType,
+      signalSource: signal.signalSource,
+      signalText: signal.signalText,
+      signalUrl: signal.signalUrl,
+      signalObservedAt: signal.signalObservedAt,
+      leadReason: signal.leadReason,
+    });
+
+    persisted.push(result.signal);
+  }
+
+  return persisted;
+}
+
+function primarySignal(candidate: Candidate) {
+  const strength: Record<LeadSignalType, number> = {
+    post_comment: 3,
+    keyword_search: 2,
+    profile_search: 2,
+    post_reaction: 1,
+  };
+  return candidate.signals.reduce<ObservedSignal | undefined>(
+    (best, signal) =>
+      !best || strength[signal.signalType] > strength[best.signalType] ? signal : best,
+    undefined,
+  );
+}
+
+function candidatePriority(
+  candidate: Candidate,
+  targetTitles: string[],
+  targetLocations: string[],
+  roleVocabulary: string[],
+) {
+  const signalWeight = candidate.signals.reduce((total, signal) => {
+    if (signal.signalType === "post_comment") return total + 3;
+    if (signal.signalType === "post_reaction") return total + 1;
+    return total + 2;
+  }, 0);
+  const titleWeight = matchesTargetTitle(candidate.lead.title || "", targetTitles, roleVocabulary)
+    ? 5
+    : 0;
+  // A location we can already see in-region outranks an unknown one: post
+  // engagers from global posts mostly enrich into out-of-region rejects, and
+  // every such enrichment wastes a profile view from the daily budget.
+  const locationWeight =
+    candidate.lead.location && matchesTargetLocation(candidate.lead.location, targetLocations)
+      ? 4
+      : 0;
+  return signalWeight + titleWeight + locationWeight + Math.max(0, candidate.signals.length - 1) * 2;
+}
+
+function sourceKey(kind: PeopleEngineSource["kind"], value: string) {
+  return `${kind}:${cleanId(value)}`;
+}
+
+function rotateSources(sources: PeopleEngineSource[], cursorKey?: string) {
+  const startIndex = cursorKey ? sources.findIndex((source) => source.key === cursorKey) : -1;
+  if (startIndex <= 0) return sources;
+  return [...sources.slice(startIndex), ...sources.slice(0, startIndex)];
+}
+
+export async function runPeopleEngineForAgent(input: {
+  agent: Agent;
+  account: LinkedInAccount;
+  profile: ProductProfile | null;
+  initialLeadTarget?: number;
+  dailyLeadLimit?: number;
+}) {
+  const deadline = Date.now() + PEOPLE_ENGINE_RUN_MS;
+  const dailyLeadLimit = Math.min(
+    input.dailyLeadLimit ?? DEFAULT_DAILY_QUALIFIED_LEAD_CAP,
+    DEFAULT_DAILY_QUALIFIED_LEAD_CAP,
+  );
+  const enrichmentLimit = Math.min(dailyLeadLimit, DEFAULT_MAX_ENRICHMENTS_PER_RUN);
+  const targetLocations = agentTargetLocations(input.agent, input.profile);
+  const candidates = new Map<string, Candidate>();
+  const sources = input.agent.signalSources || {
+    competitorUrls: [],
+    founderUrls: [],
+    keywords: [],
+  };
+  const existingLeads = await listLeads(input.agent.workspaceId, undefined, 5000);
+  const existingLeadIds = new Set(existingLeads.map((lead) => lead.id));
+  // People searches page past leads already in this agent's group: LinkedIn
+  // returns the same first page for the same query day after day, so without
+  // this a mature agent re-reads yesterday's results and discovers nobody new.
+  // Leads in OTHER groups are not excluded - surfacing them here is how they
+  // get adopted into this agent's group.
+  const groupLeadKeys = new Set(
+    existingLeads
+      .filter((lead) => lead.groupIds?.includes(input.agent.targetGroupId))
+      .flatMap((lead) => profileSearchKeys(lead)),
+  );
+  const criteria = await planPeopleSearch(input.agent, input.profile).catch(() => ({
+    titles: input.agent.filters.titles,
+    industries: input.agent.filters.industries,
+    locations: input.agent.filters.locations,
+    keywords: input.agent.filters.keywords.length
+      ? input.agent.filters.keywords
+      : input.agent.prompt
+        ? [input.agent.prompt]
+        : input.profile?.keywords || [],
+    postKeywords: [
+      input.agent.prompt,
+      ...(input.profile?.painPoints || []),
+      ...(input.profile?.keywords || []),
+    ].filter(Boolean).slice(0, 8),
+    reasonsToMatch: input.profile?.painPoints?.length
+      ? input.profile.painPoints
+      : ["Matches the product ICP and prospect definition."],
+    useCases: input.profile?.useCases || [],
+    roleVocabulary: input.profile?.roleVocabulary || [],
+  }));
+
+  const sourceKeywords = getSourceKeywords(input.agent, input.profile, criteria);
+  const searchTitles = getSearchTitles(input.agent, input.profile, criteria);
+  const matchTitles = unique([
+    ...searchTitles,
+    ...expandedTargetTitles(input.agent, input.profile),
+  ]);
+  // The domain's own title words, so a lead whose title shares no wording with
+  // the target list ("Dispatcher" against "Logistics Coordinator") is still
+  // recognized as someone who performs the work.
+  const roleVocabulary = unique([
+    ...criteria.roleVocabulary,
+    ...(input.profile?.roleVocabulary || []),
+  ]);
+  // Title searches first so "jobs that need the product" are always attempted
+  // even when signal keywords are sparse or competitor URLs are empty.
+  const titleLimit = input.initialLeadTarget ? 6 : 12;
+  const keywordLimit = input.initialLeadTarget ? 6 : 16;
+  const sourceQueue: PeopleEngineSource[] = [
+    ...searchTitles.slice(0, titleLimit).map((value) => ({
+      kind: "title" as const,
+      value,
+      key: sourceKey("title", value),
+    })),
+    ...unique(sources.competitorUrls).map((value) => ({
+      kind: "competitor" as const,
+      value,
+      key: sourceKey("competitor", value),
+    })),
+    ...unique(sources.founderUrls).map((value) => ({
+      kind: "founder" as const,
+      value,
+      key: sourceKey("founder", value),
+    })),
+    ...sourceKeywords.slice(0, keywordLimit).map((value) => ({
+      kind: "keyword" as const,
+      value,
+      key: sourceKey("keyword", value),
+    })),
+  ];
+  const orderedSources = rotateSources(sourceQueue, input.agent.peopleEngineCursor?.sourceKey);
+
+  for (let index = 0; index < orderedSources.length; index += 1) {
+    if (!hasRunTime(deadline)) break;
+    const source = orderedSources[index];
+    const nextSource = orderedSources[(index + 1) % orderedSources.length];
+
+    if (nextSource) {
+      await updateAgentPeopleEngineCursor(input.agent.id, nextSource.key).catch((error) => {
+        console.error("[people-engine] failed to update source cursor:", error);
+      });
+    }
+
+    if (source.kind === "title") {
+      await collectFromTitle({
+        agent: input.agent,
+        account: input.account,
+        candidates,
+        title: source.value,
+        targetLocations,
+        excludeKeys: groupLeadKeys,
+      });
+      continue;
+    }
+
+    if (source.kind === "keyword") {
+      await collectFromKeyword({
+        agent: input.agent,
+        account: input.account,
+        candidates,
+        keyword: source.value,
+        targetLocations,
+        excludeKeys: groupLeadKeys,
+      });
+      continue;
+    }
+
+    await collectFromLinkedInSource({
+      agent: input.agent,
+      account: input.account,
+      candidates,
+      sourceUrl: source.value,
+      sourceKind: source.kind,
+    });
+  }
+
+  let leadsAdded = 0;
+  let signalsObserved = 0;
+  let existingQualifiedLeads = 0;
+  let lowScoreCandidates = 0;
+  let outOfRegionCandidates = 0;
+  let enrichments = 0;
+  let timeBudgetExpired = false;
+
+  const rankedCandidates = Array.from(candidates.values())
+    .filter(
+      (candidate) =>
+        // Missing title: keep and let enrichment + scoring decide.
+        // Present title: accept any expanded buyer-function match, not only
+        // the narrow titles the user typed on day one.
+        !candidate.lead.title ||
+        !matchTitles.length ||
+        matchesTargetTitle(candidate.lead.title, matchTitles, roleVocabulary),
+    )
+    .sort(
+      (left, right) =>
+        candidatePriority(right, matchTitles, targetLocations, roleVocabulary) -
+        candidatePriority(left, matchTitles, targetLocations, roleVocabulary),
+    );
+
+  for (const candidate of rankedCandidates) {
+    if (!hasRunTime(deadline)) {
+      timeBudgetExpired = true;
+      break;
+    }
+
+    const persistedSignals = await persistCandidateSignals(input.agent, candidate);
+    signalsObserved += persistedSignals.length;
+
+    const firstSignal = primarySignal(candidate);
+    if (!firstSignal) continue;
+
+    const existingLeadId = expectedLeadId(input.agent.workspaceId, candidate.lead);
+    if (existingLeadIds.has(existingLeadId)) {
+      const lead = await upsertLead(input.agent.workspaceId, input.agent.targetGroupId, {
+        ...candidate.lead,
+        sourceAgentId: input.agent.id,
+        signalType: firstSignal.signalType,
+        signalSource: firstSignal.signalSource,
+        signalText: firstSignal.signalText,
+        signalUrl: firstSignal.signalUrl,
+        signalObservedAt: firstSignal.signalObservedAt,
+        leadReason: firstSignal.leadReason,
+      });
+
+      await Promise.all(
+        persistedSignals.map((signal) =>
+          markLeadSignalPromoted(signal.id, {
+            leadId: lead.id,
+            fitScore: lead.fitScore,
+          }),
+        ),
+      );
+      existingQualifiedLeads += 1;
+      if (
+        input.initialLeadTarget &&
+        leadsAdded + existingQualifiedLeads >= input.initialLeadTarget
+      ) {
+        break;
+      }
+      continue;
+    }
+
+    // Enforce the target country. Skip before enrichment when the candidate
+    // already carries an out-of-region location so we don't spend a live
+    // profile view on a lead we'll reject anyway. Blank locations fall through
+    // and get the definitive post-enrichment check below.
+    if (!matchesTargetLocation(candidate.lead.location, targetLocations)) {
+      outOfRegionCandidates += 1;
+      continue;
+    }
+
+    // Signals above are already persisted; bound the costly part (live profile
+    // views) so a high-candidate run can't rack up account-risking view counts.
+    if (enrichments >= enrichmentLimit) continue;
+    enrichments += 1;
+    let enrichedLead = await enrichLinkedInLead(input.account, candidate.lead);
+
+    // Enrichment can resolve a profile to the anonymized "LinkedIn Member"
+    // placeholder; drop it here so an uncontactable lead is never saved.
+    if (isAnonymousLinkedInProfile(enrichedLead)) continue;
+
+    // Search results often omit location; enrichment fills the real profile
+    // location. Drop now if that location is outside the agent's targets so
+    // wrong-region leads never get scored or saved.
+    if (!matchesTargetLocation(enrichedLead.location, targetLocations)) {
+      outOfRegionCandidates += 1;
+      continue;
+    }
+
+    const leadId = expectedLeadId(input.agent.workspaceId, enrichedLead);
+    const knownLead = existingLeadIds.has(leadId);
+
+    if (knownLead) {
+      const lead = await upsertLead(input.agent.workspaceId, input.agent.targetGroupId, {
+        ...enrichedLead,
+        sourceAgentId: input.agent.id,
+        signalType: firstSignal.signalType,
+        signalSource: firstSignal.signalSource,
+        signalText: firstSignal.signalText,
+        signalUrl: firstSignal.signalUrl,
+        signalObservedAt: firstSignal.signalObservedAt,
+        leadReason: firstSignal.leadReason,
+      });
+
+      await Promise.all(
+        persistedSignals.map((signal) =>
+          markLeadSignalPromoted(signal.id, {
+            leadId: lead.id,
+            fitScore: lead.fitScore,
+          }),
+        ),
+      );
+      existingQualifiedLeads += 1;
+      if (
+        input.initialLeadTarget &&
+        leadsAdded + existingQualifiedLeads >= input.initialLeadTarget
+      ) {
+        break;
+      }
+      continue;
+    }
+
+    if (leadsAdded >= dailyLeadLimit) break;
+
+    const score = await scoreLeadForProduct(
+      {
+        ...enrichedLead,
+        summary: enrichedLead.summary || firstSignal.signalText,
+        leadReason: firstSignal.leadReason,
+      },
+      input.profile,
+      input.agent,
+    );
+
+    if (score.fitScore < QUALIFIED_SCORE_THRESHOLD) {
+      lowScoreCandidates += 1;
+      continue;
+    }
+
+    enrichedLead = mergeLead(enrichedLead, {
+      summary: score.summary || enrichedLead.summary || firstSignal.signalText,
+    });
+
+    const lead = await upsertLead(input.agent.workspaceId, input.agent.targetGroupId, {
+      ...enrichedLead,
+      fitScore: score.fitScore,
+      scoreReasons: [...score.scoreReasons, firstSignal.leadReason],
+      sourceAgentId: input.agent.id,
+      signalType: firstSignal.signalType,
+      signalSource: firstSignal.signalSource,
+      signalText: firstSignal.signalText,
+      signalUrl: firstSignal.signalUrl,
+      signalObservedAt: firstSignal.signalObservedAt,
+      leadReason: firstSignal.leadReason,
+    });
+
+    existingLeadIds.add(lead.id);
+    await Promise.all(
+      persistedSignals.map((signal) =>
+        markLeadSignalPromoted(signal.id, {
+          leadId: lead.id,
+          fitScore: score.fitScore,
+        }),
+      ),
+    );
+    leadsAdded += 1;
+    if (
+      input.initialLeadTarget &&
+      leadsAdded + existingQualifiedLeads >= input.initialLeadTarget
+    ) {
+      break;
+    }
+  }
+
+  // Persist the funnel counters: "the agent finds no leads" is only
+  // diagnosable when each run says where its candidates died.
+  await logAutomationRun({
+    workspaceId: input.agent.workspaceId,
+    kind: "people_engine",
+    status: "completed",
+    message:
+      `Agent ${input.agent.id}: ${candidates.size} candidates -> ${leadsAdded} new leads ` +
+      `(${existingQualifiedLeads} already known, ${lowScoreCandidates} low score, ` +
+      `${outOfRegionCandidates} out of region, ${enrichments} profile views spent` +
+      `${timeBudgetExpired ? ", stopped at time budget" : ""}).`,
+  }).catch((error) => {
+    console.error("[people-engine] failed to log run summary:", error);
+  });
+
+  return {
+    candidates: candidates.size,
+    signalsObserved,
+    leadsAdded,
+    existingQualifiedLeads,
+    lowScoreCandidates,
+    outOfRegionCandidates,
+    timeBudgetExpired,
+  };
+}
