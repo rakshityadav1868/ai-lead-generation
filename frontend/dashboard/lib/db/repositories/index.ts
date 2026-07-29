@@ -1,9 +1,0 @@
-export { BusinessRepository } from "./business";
-export { CampaignRepository } from "./campaigns";
-export { PlannerRepository } from "./planner";
-export { CompanyRepository } from "./companies";
-export { PeopleRepository } from "./people";
-export { QualificationRepository } from "./qualifications";
-export { OutreachRepository } from "./outreach";
-export { AgentRepository } from "./agents";
-export { InboxRepository } from "./inbox";
