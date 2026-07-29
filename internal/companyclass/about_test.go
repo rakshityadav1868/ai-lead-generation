@@ -1,24 +1,9 @@
 package companyclass
 
 import (
-	"strings"
+	"context"
 	"testing"
 )
-
-func TestLooksLikeShortenerHost(t *testing.T) {
-	if !looksLikeShortenerHost("plm.to") {
-		t.Fatal("plm.to should be shortener")
-	}
-	if !looksLikeShortenerHost("hubs.ly") {
-		t.Fatal("hubs.ly")
-	}
-	if looksLikeShortenerHost("acme.com") {
-		t.Fatal("acme.com is not a shortener")
-	}
-	if looksLikeShortenerHost("stripe.com") {
-		t.Fatal("stripe.com is not a shortener")
-	}
-}
 
 func TestStoreAndCachedAbout(t *testing.T) {
 	id := "test:about-cache-" + "nooks"
@@ -34,16 +19,6 @@ func TestStoreAndCachedAbout(t *testing.T) {
 	}
 }
 
-func TestBestAboutPrefersUsable(t *testing.T) {
-	got := bestAbout([]string{
-		"Nooks",
-		"Nooks is an AI dialer platform for outbound sales teams that helps SDRs book more meetings across the US.",
-	})
-	if !HasUsableAbout(got) {
-		t.Fatalf("got %q", got)
-	}
-}
-
 func TestHasUsableAbout(t *testing.T) {
 	if HasUsableAbout("") {
 		t.Fatal("empty")
@@ -54,7 +29,7 @@ func TestHasUsableAbout(t *testing.T) {
 	if HasUsableAbout("Acme AI Labs Corp Inc") {
 		t.Fatal("short token bag without enough runes")
 	}
-	// Real marketing tagline under old 80-char gate (Maince og:description).
+	// Real Clay marketing tagline.
 	maince := "Maince specializes in AI-powered, data-driven road maintenance solutions."
 	if !HasUsableAbout(maince) {
 		t.Fatalf("should accept Maince-style tagline (%d runes)", len([]rune(maince)))
@@ -63,7 +38,7 @@ func TestHasUsableAbout(t *testing.T) {
 	if !HasUsableAbout(long) {
 		t.Fatal("should accept real about")
 	}
-	// HubSpot CSS scrape (Kula → hubs.ly) must never count as About.
+	// CSS junk must never count as About.
 	cssJunk := "Abuse Prevention @ HubSpot a.cta_button{-moz-box-sizing:content-box !important;box-sizing:content-box !important}.hs-breadcrumb-menu{list-style-type:none;margin:0}"
 	if HasUsableAbout(cssJunk) {
 		t.Fatal("CSS junk must not be usable about")
@@ -82,43 +57,53 @@ func TestLooksLikeDomainGuess(t *testing.T) {
 	}
 }
 
-func TestExtractAboutFromHTML(t *testing.T) {
-	html := `<html><head>
-<meta name="description" content="Nooks is an AI dialer platform for outbound sales teams that helps SDRs book more meetings.">
-</head><body></body></html>`
-	got := extractAboutFromHTML(html)
-	if !HasUsableAbout(got) {
-		t.Fatalf("got %q", got)
+func TestAcceptClayAbout_NoNetwork(t *testing.T) {
+	// Clay already provided description — accept and cache.
+	id := "test:clay-about-accept"
+	in := &Input{
+		CompanyID:   id,
+		Name:        "Nooks",
+		Description: "Nooks is an AI dialer platform for outbound sales teams that helps SDRs book more meetings.",
+	}
+	AcceptClayAbout(in)
+	if !HasUsableAbout(in.Description) {
+		t.Fatalf("expected clay about kept: %q", in.Description)
+	}
+	if _, ok := CachedAbout(id); !ok {
+		t.Fatal("expected process cache store")
+	}
+
+	// Empty Clay description with no cache → stays empty (unverified).
+	empty := &Input{CompanyID: "test:empty-about", Name: "UnknownCo", Description: ""}
+	AcceptClayAbout(empty)
+	if empty.Description != "" {
+		t.Fatalf("empty clay must stay empty, got %q", empty.Description)
+	}
+
+	// EnrichAbout is clay-only (same behavior, no scrape).
+	empty2 := &Input{CompanyID: "test:empty-about-2", Description: ""}
+	EnrichAbout(context.Background(), empty2)
+	if empty2.Description != "" {
+		t.Fatalf("EnrichAbout must not invent text: %q", empty2.Description)
+	}
+
+	// Cache fill only when Clay-sourced cache exists.
+	fromCache := &Input{CompanyID: id, Description: ""}
+	AcceptClayAbout(fromCache)
+	if !HasUsableAbout(fromCache.Description) {
+		t.Fatalf("expected cache fill: %q", fromCache.Description)
 	}
 }
 
-func TestExtractAboutFromHTML_PrefersBodyOverShortMeta(t *testing.T) {
-	// Repro: Maince Squarespace — short og:description but rich body product copy.
-	html := `<html><head>
-<meta property="og:description" content="Maince specializes in AI-powered, data-driven road maintenance solutions."/>
-<title>Maince</title>
-</head><body>
-<nav>Skip to Content Home Open Menu Close Menu About us Jobs Contact</nav>
-<main>
-SEE TODAY SHAPE TOMORROW Smart, sustainable road maintenance starts here!
-AI-powered, data-driven road maintenance Maince delivers a new category of AI-powered software solutions that is changing how road infrastructure is managed.
-Maince Works is an AI-native software suite that empowers asset managers to inspect, monitor, predict, and plan road maintenance more intelligently.
-</main>
-</body></html>`
-	got := extractAboutFromHTML(html)
-	if !HasUsableAbout(got) {
-		t.Fatalf("expected usable about, got %q", got)
+func TestClassifyAboutSource(t *testing.T) {
+	if ClassifyAboutSource(true, false) != AboutSourceClay {
+		t.Fatal()
 	}
-	// Body product copy must win over the thin 73-char meta.
-	if len([]rune(got)) < 100 {
-		t.Fatalf("expected rich body about, got short: %q", got)
+	if ClassifyAboutSource(false, true) != AboutSourceCache {
+		t.Fatal()
 	}
-	low := strings.ToLower(got)
-	if !strings.Contains(low, "road") {
-		t.Fatalf("expected road maintenance signal in about: %q", got)
-	}
-	if !strings.Contains(low, "software") && !strings.Contains(low, "maince") {
-		t.Fatalf("expected product signal: %q", got)
+	if ClassifyAboutSource(false, false) != AboutSourceNone {
+		t.Fatal()
 	}
 }
 

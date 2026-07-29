@@ -38,6 +38,9 @@ type ExportRequest struct {
 	// EndMarkets / NeedTriggers gate company-fit beyond job titles.
 	EndMarkets   []string `json:"end_markets,omitempty"`
 	NeedTriggers []string `json:"need_triggers,omitempty"`
+	// ObservableProxies drive company-first Clay search + company-fit proxy gate.
+	// Public, verifiable stand-ins for need_triggers (About / website language).
+	ObservableProxies []string `json:"observable_proxies,omitempty"`
 	// MaxLeads caps enrichment volume (credit control).
 	MaxLeads int `json:"max_leads,omitempty"`
 	// Optimized marks credit-saving launch exports (trimmed facets / job_change-first).
@@ -95,9 +98,10 @@ func Export(cfg *campaign.CampaignConfig) (*ExportRequest, error) {
 		EmployeeMin:      0,
 		EmployeeMax:      0,
 		CompetitorURLs:   append([]string{}, cfg.CompetitorURLs...),
-		ExcludeCompanies: excl,
-		EndMarkets:       append([]string{}, cfg.IdealCustomer.EndMarkets...),
-		NeedTriggers:     append([]string{}, cfg.IdealCustomer.NeedTriggers...),
+		ExcludeCompanies:  excl,
+		EndMarkets:        append([]string{}, cfg.IdealCustomer.EndMarkets...),
+		NeedTriggers:      append([]string{}, cfg.IdealCustomer.NeedTriggers...),
+		ObservableProxies: append([]string{}, cfg.IdealCustomer.ObservableProxies...),
 		// Product discovery: three signals (Clay-only discovery, no LinkedIn crawl).
 		PriorityOrder: []string{
 			signalstore.KindJobChange,

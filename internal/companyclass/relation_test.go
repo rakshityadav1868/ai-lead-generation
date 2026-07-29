@@ -96,6 +96,79 @@ func TestRelationOf_VectorAdjacent(t *testing.T) {
 	}
 }
 
+func TestRelationOf_CategoryStrict_BillingVsAgencySupport(t *testing.T) {
+	// User sells payments/billing — only same-category cos are competitors.
+	userCat := CatPaymentsBilling
+	userBuyers := []string{"software_tech", "enterprise", "developers"}
+
+	// Services agency mentioning revenue work → NOT competitor.
+	agency := Classification{
+		ProductCategory:           CatServicesAgency,
+		ProductCategoryConfidence: 0.85,
+		SellsToIndustry:           []string{"software_tech", "enterprise"},
+	}
+	if r := RelationOf(agency, userCat, userBuyers); r == RelationCompetitor {
+		t.Fatalf("services agency must not be competitor of billing product, got %s", r)
+	}
+
+	// AI support tool → customer_support, not billing competitor.
+	support := Classification{
+		ProductCategory:           CatCustomerSupport,
+		ProductCategoryConfidence: 0.8,
+		SellsToIndustry:           []string{"software_tech"},
+	}
+	if r := RelationOf(support, userCat, userBuyers); r == RelationCompetitor {
+		t.Fatalf("support tool must not be competitor of billing product, got %s", r)
+	}
+
+	// Vertical SaaS → not billing competitor.
+	vertical := Classification{
+		ProductCategory:           CatVerticalSaaS,
+		ProductCategoryConfidence: 0.8,
+		SellsToIndustry:           []string{"finance_banking"},
+	}
+	if r := RelationOf(vertical, userCat, userBuyers); r == RelationCompetitor {
+		t.Fatalf("vertical saas must not be competitor of billing product, got %s", r)
+	}
+
+	// True billing competitor.
+	billing := Classification{
+		ProductCategory:           CatPaymentsBilling,
+		ProductCategoryConfidence: 0.9,
+		SellsToIndustry:           []string{"software_tech", "developers"},
+	}
+	if r := RelationOf(billing, userCat, userBuyers); r != RelationCompetitor {
+		t.Fatalf("true billing co want competitor, got %s", r)
+	}
+
+	// Same category but low confidence → not competitor (revenue-theme false positive guard).
+	weak := Classification{
+		ProductCategory:           CatPaymentsBilling,
+		ProductCategoryConfidence: 0.3,
+		SellsToIndustry:           []string{"software_tech"},
+	}
+	if r := RelationOf(weak, userCat, userBuyers); r == RelationCompetitor {
+		t.Fatalf("low product_category_confidence must not flag competitor, got %s", r)
+	}
+}
+
+func TestInferProductCategory_AgencyNotBilling(t *testing.T) {
+	cat, _ := InferProductCategoryFromAbout(
+		"Ekreative is a full-service software development agency delivering custom digital products and client projects.",
+		"agency services for enterprise clients",
+	)
+	if cat != CatServicesAgency {
+		t.Fatalf("agency want services_agency, got %s", cat)
+	}
+	cat, _ = InferProductCategoryFromAbout(
+		"Waypoint is an AI support automation platform for customer service teams and helpdesk workflows.",
+		"",
+	)
+	if cat != CatCustomerSupport {
+		t.Fatalf("support tool want customer_support, got %s", cat)
+	}
+}
+
 func TestRelationOf_NeverHidesInMatch(t *testing.T) {
 	c := Classification{
 		CompanyID:       "plat:1",

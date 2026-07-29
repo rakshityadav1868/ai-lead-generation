@@ -9,14 +9,17 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
 
-// Defaults for Clay people search (real Public API).
-// Product target: pull 500–1000 candidates so ≥40 survive the strict
-// need_trigger / competitor / title gate after About enrichment.
+// Defaults for Clay export / search (real Public API).
+// Product keep target is 40–50 leads (1 person per company) after the strict
+// gate. FIND COMPANIES pulls ≈ keep target (≤50) — see company_first.go.
 const (
-	DefaultMaxLeads      = 600
-	DefaultMaxTitles     = 16 // more titles → more free searches / fill rate
+	// DefaultMaxLeads is the keep window (clamped to KeepLeadsTarget in discovery).
+	DefaultMaxLeads      = DefaultKeepLeads // 50
+	DefaultMaxTitles     = 16               // more titles → more free searches / fill rate
 	DefaultMaxIndustries = 6
 	DefaultMaxRegions    = 4 // e.g. US + UK + Canada + AU
+	// DefaultMaxCompetitors keeps enough named competitors for exclusion gate.
+	DefaultMaxCompetitors = 12
 )
 
 // ExportOptions controls how aggressive/cheap a Clay export is.
@@ -48,7 +51,7 @@ func OptionsFromEnv() ExportOptions {
 		MaxTitles:      envInt("CLAY_MAX_TITLES", DefaultMaxTitles),
 		MaxIndustries:  envInt("CLAY_MAX_INDUSTRIES", DefaultMaxIndustries),
 		MaxRegions:     envInt("CLAY_MAX_REGIONS", DefaultMaxRegions),
-		MaxCompetitors: envInt("CLAY_MAX_COMPETITORS", 1),
+		MaxCompetitors: envInt("CLAY_MAX_COMPETITORS", DefaultMaxCompetitors),
 		JobChangeOnly:  envBool("CLAY_JOB_CHANGE_ONLY", false),
 	}
 	return opt
@@ -70,7 +73,7 @@ func ExportOptimized(cfg *campaign.CampaignConfig, opt ExportOptions) (*ExportRe
 		opt.MaxRegions = DefaultMaxRegions
 	}
 	if opt.MaxCompetitors <= 0 {
-		opt.MaxCompetitors = 1
+		opt.MaxCompetitors = DefaultMaxCompetitors
 	}
 
 	// Clone + trim before Export so Validate still sees a complete ICP.

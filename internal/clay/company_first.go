@@ -3,9 +3,12 @@ package clay
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/discovery/signalstore"
 )
@@ -35,52 +38,130 @@ func companyFirstEnabled() bool {
 	return true
 }
 
+// peopleFirstFallbackEnabled is OFF by default. Title+industry people search
+// flooded wrong-fit companies (~319 → gate keeps ~2). Only enable when the
+// Clay companies API is unavailable on the plan.
+func peopleFirstFallbackEnabled() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("CLAY_PEOPLE_FIRST_FALLBACK")))
+	return v == "1" || v == "true" || v == "on" || v == "yes"
+}
+
+// CompanyFirstEnabledForTest exposes companyFirstEnabled for tests / server.
+func CompanyFirstEnabledForTest() bool { return companyFirstEnabled() }
+
+// Fast Clay-only discovery (product path):
+//
+//	FIND COMPANIES ≈ people keep target (~35–50, hard cap one Clay page ≤50)
+//	→ company-fit (Clay description + exclusions/competitors; buyers only)
+//	→ ONE person per surviving company → stop once keep 40–50 filled
+//
+// No 300–1000 top-of-funnel walk. No scrape/Chrome. Gate stays strict.
+const (
+	// CompanyBatchSizeDefault is how many companies to request per Clay page.
+	// Product pulls one page (≤50); batch helper stays for OnPeopleBatch hooks.
+	CompanyBatchSizeDefault = 50
+	MinCompanyBatch         = 20
+	MaxCompanyBatch         = 50
+	// MaxCompanyPull is the hard ceiling for companies in one discovery run
+	// (one Clay companies page). Env may lower; product never exceeds 50.
+	MaxCompanyPull = 50
+	// Product keep target after strict gate (1 person per company).
+	DefaultKeepLeads = 50
+	MinKeepLeads     = 40
+	// Back-compat names used by tests / budget helpers.
+	MinCompanyPull     = MinCompanyBatch
+	DefaultCompanyPull = CompanyBatchSizeDefault
+)
+
+func companyBatchSize() int {
+	n := CompanyBatchSizeDefault
+	if v := strings.TrimSpace(os.Getenv("CLAY_COMPANY_BATCH")); v != "" {
+		if x, err := strconv.Atoi(v); err == nil && x > 0 {
+			n = x
+		}
+	}
+	if n < MinCompanyBatch {
+		n = MinCompanyBatch
+	}
+	if n > MaxCompanyBatch {
+		n = MaxCompanyBatch
+	}
+	// Never exceed product company ceiling.
+	if n > MaxCompanyPull {
+		n = MaxCompanyPull
+	}
+	return n
+}
+
 func companyFirstMaxCompanies() int {
-	// Multi-search accumulation (≤50 per free search_id). Wide top-of-funnel
-	// so ~40+ people survive the strict post-enrich gate.
-	n := DefaultMaxLeads
+	// Hard ceiling for one run (Clay free ~50/page). Not "2× leads".
+	n := MaxCompanyPull
 	if v := strings.TrimSpace(os.Getenv("CLAY_COMPANY_MAX")); v != "" {
 		if x, err := strconv.Atoi(v); err == nil && x > 0 {
 			n = x
 		}
 	}
-	if n > 1000 {
-		n = 1000
+	if n > MaxCompanyPull {
+		n = MaxCompanyPull // product: stay within one companies search page
+	}
+	if n < MinCompanyPull {
+		n = MinCompanyPull
 	}
 	return n
 }
 
+// companyFirstPeoplePerCompany is hard-locked to ONE.
 func companyFirstPeoplePerCompany() int {
-	// Product default: ONE contact per company (top ICP title only).
-	n := 1
-	if v := strings.TrimSpace(os.Getenv("CLAY_PEOPLE_PER_COMPANY")); v != "" {
-		if x, err := strconv.Atoi(v); err == nil && x > 0 {
-			n = x
-		}
-	}
-	if n > 3 {
-		n = 3
-	}
-	return n
+	_ = os.Getenv("CLAY_PEOPLE_PER_COMPANY")
+	return 1
 }
 
 // companySearchBudget = how many companies to pull before fitting people.
-// Wide top-of-funnel: pad ~1.5× so company-fit + title gates still leave ≥40 people.
-func companySearchBudget(limit, configuredMax int) int {
-	if limit <= 0 {
-		limit = DefaultMaxLeads
+// Want 40–50 leads → search ~40–50 companies (NOT 400). Drops happen in-stream:
+// we stop as soon as we have keepLimit people — we do not pre-multiply by 2×–8×.
+func companySearchBudget(keepLimit, configuredMax int) int {
+	if keepLimit <= 0 {
+		keepLimit = DefaultKeepLeads
 	}
-	need := limit + limit/2 // ~1.5× pad for gate drop
-	if need < 40 {
-		need = 40
+	// Same order as people target; slight pad only if limit is tiny.
+	need := keepLimit
+	if need < MinCompanyPull {
+		need = MinCompanyPull
 	}
 	if configuredMax <= 0 {
-		configuredMax = DefaultMaxLeads
+		configuredMax = MaxCompanyPull
 	}
 	if need > configuredMax {
 		need = configuredMax
 	}
+	if need > MaxCompanyPull {
+		need = MaxCompanyPull
+	}
 	return need
+}
+
+// KeepLeadsTarget returns the product 40–50 keep window (capped at 50).
+func KeepLeadsTarget(requested int) int {
+	if requested <= 0 {
+		return DefaultKeepLeads
+	}
+	if requested < MinKeepLeads {
+		return DefaultKeepLeads
+	}
+	if requested > DefaultKeepLeads {
+		return DefaultKeepLeads
+	}
+	return requested
+}
+
+// CompanyFirstStats is logged every discovery run (acceptance criteria).
+type CompanyFirstStats struct {
+	CompaniesPulled    int `json:"companies_pulled"`
+	CompaniesQualified int `json:"companies_qualified"`
+	CompaniesDropped   int `json:"companies_dropped"`
+	CompetitorsFlagged int `json:"competitors_flagged"`
+	PeoplePulled       int `json:"people_pulled"`
+	BatchesRun         int `json:"batches_run"`
 }
 
 // CompanySearchBudgetForTest exposes companySearchBudget for unit tests.
@@ -88,96 +169,287 @@ func CompanySearchBudgetForTest(limit, configuredMax int) int {
 	return companySearchBudget(limit, configuredMax)
 }
 
-// SearchCompanyFirst is the product discovery path:
-//  1. Clay companies search by ICP size / geo / software-tech industries
-//  2. Company-fit gate using description + industry + size + exclusions
-//  3. ONE person per surviving company — highest-priority ICP title first
-//     (e.g. CMO, else next title in ICP list)
+// PeopleBatchHook is called after each micro-batch finds people (pre-final-gate).
+// Used to qualify + ingest into Contacts so the UI fills while the next batch runs.
+type PeopleBatchHook func(batch []PersonLead)
+
+// CompanyFirstOpts configures account-first discovery.
+type CompanyFirstOpts struct {
+	SkipCompetitors CompanySkipSet
+	// OnPeopleBatch fires after each 20–30 company batch yields people.
+	// Safe to gate + DB-ingest here so Contacts update mid-run.
+	OnPeopleBatch PeopleBatchHook
+}
+
+// SearchCompanyFirst is the product discovery path (account-first, small budget):
 //
-// Contacts still show people; rejected companies never spend people-search credits.
+//	FIND COMPANIES (≈ keep target, ≤50)
+//	stream: qualify co (Clay description + competitor/exclusion) → 1 person/co
+//	stop at keep 40–50; optional OnPeopleBatch for mid-run UI
+//
+// Never softens the gate. Never 2+ people from one company.
 func (c *PublicClient) SearchCompanyFirst(ctx context.Context, exp *ExportRequest, limit int) ([]PersonLead, error) {
+	leads, _, err := c.SearchCompanyFirstWithStats(ctx, exp, limit, nil)
+	return leads, err
+}
+
+// CompanySkipSet names/domains to skip for people-pull (competitors).
+type CompanySkipSet map[string]bool // lowercased company name or domain
+
+// SearchCompanyFirstWithStats is SearchCompanyFirst plus funnel counters.
+func (c *PublicClient) SearchCompanyFirstWithStats(
+	ctx context.Context,
+	exp *ExportRequest,
+	limit int,
+	skipCompetitors CompanySkipSet,
+) ([]PersonLead, CompanyFirstStats, error) {
+	return c.SearchCompanyFirstWithOpts(ctx, exp, limit, CompanyFirstOpts{
+		SkipCompetitors: skipCompetitors,
+	})
+}
+
+// SearchCompanyFirstWithOpts is the full small-budget company-first path.
+func (c *PublicClient) SearchCompanyFirstWithOpts(
+	ctx context.Context,
+	exp *ExportRequest,
+	limit int,
+	opts CompanyFirstOpts,
+) ([]PersonLead, CompanyFirstStats, error) {
+	var stats CompanyFirstStats
 	if c == nil || c.APIKey == "" {
-		return nil, fmt.Errorf("clay: public API key empty")
+		return nil, stats, fmt.Errorf("clay: public API key empty")
 	}
-	if limit <= 0 {
-		limit = DefaultMaxLeads
-	}
-	// Wide top-of-funnel: pull many companies/people; strict gate keeps ~40+.
-	if limit > 1000 {
-		limit = 1000
-	}
+	limit = KeepLeadsTarget(limit)
 	if exp == nil {
-		return nil, fmt.Errorf("clay: export request is nil")
+		return nil, stats, fmt.Errorf("clay: export request is nil")
 	}
 
-	// Pull ≈ people target. Stop early once `limit` people filled.
+	batchSize := companyBatchSize()
 	maxCos := companySearchBudget(limit, companyFirstMaxCompanies())
-	_ = companyFirstPeoplePerCompany() // default 1; bestPersonAtCompany always returns one
+	_ = companyFirstPeoplePerCompany()
 
-	rawCos, err := c.SearchCompanies(ctx, exp, maxCos)
-	if err != nil {
-		return nil, fmt.Errorf("clay: company-first search: %w", err)
-	}
-	if len(rawCos) == 0 {
-		return nil, fmt.Errorf("clay: company-first: 0 companies for ICP filters")
+	base := companyFiltersFromExport(exp)
+	variants := companyFilterVariants(base, exp)
+	if len(variants) == 0 {
+		variants = []map[string]any{sanitizeCompanyFilters(base)}
 	}
 
 	icp := CriteriaFromExport(exp)
 	seenLI := map[string]bool{}
-	seenCompany := map[string]bool{} // one UI contact per company
+	seenCompany := map[string]bool{} // ONE person max per company
+	seenCosPull := map[string]bool{} // company dedupe across batches
 	var all []PersonLead
 	fitPassed := 0
 	fitDropped := 0
+	competitorsSkipped := 0
 
-	// Prefer job_change people first, then icp_match fill for companies still empty.
-	kinds := []string{signalstore.KindJobChange, signalstore.KindICPMatch}
+	titles := icpTitlePriority(exp)
+	if len(titles) > 5 {
+		titles = titles[:5]
+	}
+
+	// Prefer icp_match for fill at known-good cos (no recency filter), then
+	// job_change for boost. Hiring is optional top-up later.
+	kinds := []string{signalstore.KindICPMatch, signalstore.KindJobChange}
 	if exp != nil && len(exp.Queries) > 0 {
-		kinds = signalKindsToSearch(exp)
 		var filtered []string
-		for _, k := range kinds {
+		for _, k := range signalKindsToSearch(exp) {
 			if k == signalstore.KindHiring {
 				continue
 			}
 			filtered = append(filtered, k)
 		}
-		if len(filtered) > 0 {
-			kinds = filtered
+		// Put icp_match before job_change for company-scoped fill rate.
+		var ordered []string
+		for _, prefer := range []string{signalstore.KindICPMatch, signalstore.KindJobChange} {
+			for _, k := range filtered {
+				if k == prefer {
+					ordered = append(ordered, k)
+				}
+			}
+		}
+		for _, k := range filtered {
+			found := false
+			for _, o := range ordered {
+				if o == k {
+					found = true
+					break
+				}
+			}
+			if !found {
+				ordered = append(ordered, k)
+			}
+		}
+		if len(ordered) > 0 {
+			kinds = ordered
 		}
 	}
 
-	titles := icpTitlePriority(exp)
+	slog.Info("clay company-first: small-budget pipeline start",
+		"batch_size", batchSize,
+		"keep_leads", limit,
+		"max_companies", maxCos,
+		"variants", len(variants))
 
-	// Stream: for each company → ICP fit? → one top-title person → stop at limit.
-	// Do NOT pre-filter all companies then over-fetch people; stop when we have enough leads.
-	for _, kind := range kinds {
-		if len(all) >= limit {
+	variantIdx := 0
+	t0 := time.Now()
+
+	// Stream: pull ≤ maxCos companies (usually one page) → fit → 1 person/co →
+	// stop at keep target. Never walk 300–1000 firms.
+	for len(all) < limit && stats.CompaniesPulled < maxCos && variantIdx < len(variants) {
+		if err := ctx.Err(); err != nil {
+			if len(all) > 0 {
+				break
+			}
+			return nil, stats, fmt.Errorf("clay: company-first cancelled: %w", err)
+		}
+
+		need := batchSize
+		if rem := maxCos - stats.CompaniesPulled; rem < need {
+			need = rem
+		}
+		if need <= 0 {
 			break
 		}
-		for _, co := range rawCos {
-			if len(all) >= limit {
-				break // e.g. first 35 good leads under 50 — done
+
+		batchCos, nextIdx, err := c.pullNextCompanyBatch(ctx, variants, variantIdx, seenCosPull, need)
+		variantIdx = nextIdx
+		if err != nil && len(batchCos) == 0 {
+			if len(all) > 0 {
+				slog.Warn("clay company-first: batch pull error, keeping partial",
+					"err", err.Error(), "people_so_far", len(all))
+				break
 			}
+			return nil, stats, fmt.Errorf("clay: company-first search: %w", err)
+		}
+		if len(batchCos) == 0 {
+			if variantIdx >= len(variants) {
+				break
+			}
+			continue
+		}
+		stats.CompaniesPulled += len(batchCos)
+		stats.BatchesRun++
+
+		slog.Info("clay company-first: batch pulled",
+			"batch", stats.BatchesRun,
+			"cos_in_batch", len(batchCos),
+			"companies_pulled_total", stats.CompaniesPulled,
+			"people_so_far", len(all),
+			"keep_target", limit)
+
+		// Qualify first (rules only, fast) — never people-search competitors/non-fit.
+		var survivors []CompanyHit
+		for _, co := range batchCos {
 			coKey := strings.ToLower(strings.TrimSpace(co.Name))
 			if coKey == "" || seenCompany[coKey] {
 				continue
 			}
 			if !QualifyCompany(icp, co) {
+				if competitorCompanyHit(icp, co) {
+					competitorsSkipped++
+				}
 				fitDropped++
-				continue // drop bad co — never search people there
-			}
-			fitPassed++
-
-			// ONE person: walk ICP titles in order (CMO → VP Sales → …).
-			p, found := c.bestPersonAtCompany(ctx, exp, co, kind, titles, icp, seenLI)
-			if !found {
+				seenCompany[coKey] = true
 				continue
 			}
-			seenCompany[coKey] = true
-			all = append(all, p)
+			if opts.SkipCompetitors != nil && (opts.SkipCompetitors[coKey] ||
+				(co.Domain != "" && opts.SkipCompetitors[strings.ToLower(strings.TrimSpace(co.Domain))])) {
+				competitorsSkipped++
+				seenCompany[coKey] = true
+				continue
+			}
+			fitPassed++
+			survivors = append(survivors, co)
+		}
+
+		// People search survivors with bounded concurrency (fast, still 1/co).
+		var batchPeople []PersonLead
+		var peMu sync.Mutex
+		const peopleWorkers = 6
+		for _, kind := range kinds {
+			if len(all)+len(batchPeople) >= limit || len(survivors) == 0 {
+				break
+			}
+			if err := ctx.Err(); err != nil {
+				break
+			}
+			sem := make(chan struct{}, peopleWorkers)
+			var wg sync.WaitGroup
+			for _, co := range survivors {
+				peMu.Lock()
+				done := len(all)+len(batchPeople) >= limit
+				coKey := strings.ToLower(strings.TrimSpace(co.Name))
+				already := seenCompany[coKey]
+				peMu.Unlock()
+				if done || already {
+					continue
+				}
+				wg.Add(1)
+				go func(co CompanyHit, kind string) {
+					defer wg.Done()
+					if ctx.Err() != nil {
+						return
+					}
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					// Local seenLI copy under lock so concurrent title searches dedupe.
+					peMu.Lock()
+					localSeen := make(map[string]bool, len(seenLI))
+					for k, v := range seenLI {
+						localSeen[k] = v
+					}
+					peMu.Unlock()
+					p, found := c.bestPersonAtCompany(ctx, exp, co, kind, titles, icp, localSeen)
+					if !found {
+						return
+					}
+					peMu.Lock()
+					defer peMu.Unlock()
+					coKey := strings.ToLower(strings.TrimSpace(co.Name))
+					if seenCompany[coKey] || len(all)+len(batchPeople) >= limit {
+						return
+					}
+					// Merge LinkedIn URLs seen by this worker (already stamped in localSeen).
+					for k, v := range localSeen {
+						if v {
+							seenLI[k] = true
+						}
+					}
+					seenCompany[coKey] = true
+					batchPeople = append(batchPeople, p)
+				}(co, kind)
+			}
+			wg.Wait()
+		}
+
+		if len(batchPeople) > 0 {
+			// Mid-run hook: gate+ingest so Contacts UI fills while next batch pulls.
+			if opts.OnPeopleBatch != nil {
+				opts.OnPeopleBatch(batchPeople)
+			}
+			all = append(all, batchPeople...)
+			slog.Info("clay company-first: batch people ready",
+				"batch", stats.BatchesRun,
+				"batch_people", len(batchPeople),
+				"people_total", len(all),
+				"keep_target", limit,
+				"elapsed_s", int(time.Since(t0).Seconds()))
+		} else {
+			slog.Info("clay company-first: batch yielded 0 people",
+				"batch", stats.BatchesRun,
+				"cos_in_batch", len(batchCos),
+				"fit_so_far", fitPassed,
+				"competitors_skipped", competitorsSkipped)
+		}
+
+		// Early stop: filled keep window — do not pull more company pages.
+		if len(all) >= limit {
+			break
 		}
 	}
 
-	// Optional hiring top-up only when the export explicitly asks for hiring.
+	// Optional hiring top-up: still one person per company.
 	if len(all) < limit && wantsHiringSignal(exp) {
 		remaining := limit - len(all)
 		hired, herr := c.SearchHiringLeads(ctx, exp, remaining, seenLI)
@@ -202,10 +474,102 @@ func (c *PublicClient) SearchCompanyFirst(ctx context.Context, exp *ExportReques
 		}
 	}
 
+	stats.CompaniesQualified = fitPassed
+	stats.CompaniesDropped = fitDropped
+	stats.CompetitorsFlagged = competitorsSkipped
+	stats.PeoplePulled = len(all)
+
+	slog.Info("clay company-first: pipeline done",
+		"batches", stats.BatchesRun,
+		"companies_pulled", stats.CompaniesPulled,
+		"companies_qualified", fitPassed,
+		"people_pulled", len(all),
+		"elapsed_s", int(time.Since(t0).Seconds()))
+
 	if len(all) == 0 {
-		return nil, fmt.Errorf("clay: company-first: %d companies passed fit but 0 ICP-title people found (searched %d)", fitPassed, len(rawCos))
+		return nil, stats, fmt.Errorf("clay: company-first: %d companies passed fit but 0 ICP-title people found (searched %d across %d batches)", fitPassed, stats.CompaniesPulled, stats.BatchesRun)
 	}
-	return CapLeads(all, limit), nil
+	return CapLeads(all, limit), stats, nil
+}
+
+// pullNextCompanyBatch runs the next filter variant(s) until `need` new companies
+// are collected (or variants exhausted). Advances variantIdx.
+func (c *PublicClient) pullNextCompanyBatch(
+	ctx context.Context,
+	variants []map[string]any,
+	variantIdx int,
+	seen map[string]bool,
+	need int,
+) (hits []CompanyHit, nextIdx int, err error) {
+	if need <= 0 {
+		return nil, variantIdx, nil
+	}
+	if need > maxResultsPerSearch() {
+		need = maxResultsPerSearch()
+	}
+	var lastErr error
+	// At most a few variants per micro-batch so we return quickly.
+	tries := 0
+	for variantIdx < len(variants) && len(hits) < need && tries < 3 {
+		tries++
+		filters := sanitizeCompanyFilters(variants[variantIdx])
+		variantIdx++
+		searchID, serr := c.createSearch(ctx, "companies", filters)
+		if serr != nil {
+			lastErr = serr
+			if strings.Contains(serr.Error(), "400") || strings.Contains(strings.ToLower(serr.Error()), "filter") {
+				soft := copyFilters(filters)
+				delete(soft, "description_keywords")
+				searchID, serr = c.createSearch(ctx, "companies", soft)
+				if serr != nil {
+					delete(soft, "industries")
+					searchID, serr = c.createSearch(ctx, "companies", soft)
+				}
+			}
+			if serr != nil {
+				lastErr = serr
+				continue
+			}
+		}
+		want := need - len(hits)
+		page, _, rerr := c.runSearch(ctx, searchID, want)
+		if rerr != nil {
+			lastErr = rerr
+			if isPlanLimitErr(rerr) {
+				for _, small := range []int{10, 6, 3, 1} {
+					if small >= want {
+						continue
+					}
+					page, _, rerr = c.runSearch(ctx, searchID, small)
+					if rerr == nil {
+						break
+					}
+					lastErr = rerr
+				}
+			}
+			if rerr != nil {
+				continue
+			}
+		}
+		for _, hit := range mapClayCompanyRecords(page) {
+			key := strings.ToLower(strings.TrimSpace(hit.LinkedInURL))
+			if key == "" {
+				key = strings.ToLower(strings.TrimSpace(hit.Domain + "|" + hit.Name))
+			}
+			if key == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			hits = append(hits, hit)
+			if len(hits) >= need {
+				break
+			}
+		}
+	}
+	if len(hits) == 0 && lastErr != nil {
+		return nil, variantIdx, lastErr
+	}
+	return hits, variantIdx, nil
 }
 
 // icpTitlePriority returns ICP titles in order of preference (index 0 = best).
@@ -233,8 +597,8 @@ func icpTitlePriority(exp *ExportRequest) []string {
 	return out
 }
 
-// bestPersonAtCompany tries ICP titles in priority order until one qualifies.
-// Example: CMO first; if none, Sales Manager; stop at first hit (1 per company).
+// bestPersonAtCompany returns exactly ONE person at co: highest-priority ICP
+// title match among people found at that company. Never returns a second person.
 func (c *PublicClient) bestPersonAtCompany(
 	ctx context.Context,
 	exp *ExportRequest,
@@ -247,35 +611,78 @@ func (c *PublicClient) bestPersonAtCompany(
 	if len(titles) == 0 {
 		titles = icpTitlePriority(exp)
 	}
-	for _, title := range titles {
-		people, err := c.peopleAtCompanyWithTitles(ctx, exp, co.Name, signalKind, []string{title}, 1, seenLI)
-		if err != nil || len(people) == 0 {
+	// One company-scoped people search with all ICP titles (fill rate), pick best.
+	people, err := c.peopleAtCompanyWithTitles(ctx, exp, co.Name, signalKind, titles, 8, seenLI)
+	if err != nil || len(people) == 0 {
+		return PersonLead{}, false
+	}
+	// Prefer people whose title matches earlier ICP titles.
+	bestScore := -1
+	var best PersonLead
+	for _, p := range people {
+		stampCompanyHit(&p, co)
+		// Company already passed QualifyCompany (industry/size/region/exclude/proxy).
+		if exp != nil && len(exp.Titles) > 0 && !titleMatchesICP(p.Title, exp.Titles) {
 			continue
 		}
-		for _, p := range people {
-			stampCompanyHit(&p, co)
-			// Company already passed QualifyCompany (industry/size/region/exclude).
-			// Only re-check person title + need_trigger when triggers are configured
-			// (empty triggers = fail-closed at people-first, but here company already
-			// survived the ICP company gate).
-			if exp != nil && len(exp.Titles) > 0 && !titleMatchesICP(p.Title, exp.Titles) {
-				continue
-			}
-			if nt := needTriggerMatch(icp, p); !nt.OK && !nt.Skip {
-				// Hard fail on about present but wrong product need.
-				continue
-			}
-			if nt := needTriggerMatch(icp, p); nt.Skip && len(usableNeedTriggers(icp.NeedTriggers)) > 0 {
-				// About missing while triggers required — do not invent fit.
-				continue
-			}
+		if nt := needTriggerMatch(icp, p); !nt.OK && !nt.Skip {
+			continue
+		}
+		if nt := needTriggerMatch(icp, p); nt.Skip &&
+			(len(usableNeedTriggers(icp.NeedTriggers)) > 0 ||
+				len(usableNeedTriggers(icp.ObservableProxies)) > 0) {
+			// Clay About missing while triggers required — fail-closed.
+			continue
+		}
+		score := titlePriorityScore(p.Title, titles)
+		if score > bestScore {
+			bestScore = score
 			if strings.TrimSpace(p.Snippet) == "" || strings.HasPrefix(p.Snippet, "Clay") {
 				p.Snippet = companyFirstSnippet(signalKind, p.Title, co)
 			}
-			return p, true
+			best = p
 		}
 	}
-	return PersonLead{}, false
+	if bestScore < 0 {
+		return PersonLead{}, false
+	}
+	return best, true
+}
+
+// titlePriorityScore ranks person titles against ordered ICP titles (higher = better).
+// Index 0 of titles is best match.
+func titlePriorityScore(personTitle string, icpTitles []string) int {
+	pt := strings.ToLower(strings.TrimSpace(personTitle))
+	if pt == "" || len(icpTitles) == 0 {
+		return 0
+	}
+	n := len(icpTitles)
+	for i, t := range icpTitles {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if t == "" {
+			continue
+		}
+		if pt == t || strings.Contains(pt, t) || strings.Contains(t, pt) {
+			return n - i // earlier ICP title → higher score
+		}
+		// Token overlap for "VP of Finance" vs "VP Finance".
+		toks := strings.Fields(t)
+		hits := 0
+		for _, tok := range toks {
+			tok = strings.Trim(tok, ".,")
+			if len(tok) < 3 || tok == "of" || tok == "and" || tok == "the" {
+				continue
+			}
+			if strings.Contains(pt, tok) {
+				hits++
+			}
+		}
+		if hits >= 2 {
+			return n - i
+		}
+	}
+	// titleMatchesICP already passed — weak positive.
+	return 1
 }
 
 func wantsHiringSignal(exp *ExportRequest) bool {
@@ -342,6 +749,9 @@ func stampCompanyHit(p *PersonLead, co CompanyHit) {
 
 // QualifyCompany runs company-fit only (no person title/signal).
 // Used after companies search so we never spend people credits on bad cos.
+// Competitors / exclusions / same-product sellers fail here (buyers only).
+// When need_triggers / observable_proxies are configured, About must be present
+// and match (fail-closed) — same policy as person-level needTriggerMatch.
 func QualifyCompany(icp ICPCriteria, co CompanyHit) bool {
 	stub := PersonLead{
 		CompanyName:          co.Name,
@@ -356,6 +766,15 @@ func QualifyCompany(icp ICPCriteria, co CompanyHit) bool {
 		Title: "VP Sales",
 		Name:  "CompanyGate",
 	}
+	// Hard block competitors / exclusions first (name, domain, URL).
+	if !notExcluded(icp, stub).OK {
+		return false
+	}
+	// Clay description sells the same product category as the user → competitor,
+	// not a buyer (Chargebee vs Alguna-style). Rules-only, no network.
+	if isCompetitorProductSeller(icp, stub) {
+		return false
+	}
 	if !industryMatch(icp, stub).OK {
 		return false
 	}
@@ -365,15 +784,43 @@ func QualifyCompany(icp ICPCriteria, co CompanyHit) bool {
 	if !regionMatch(icp, stub).OK {
 		return false
 	}
-	if !notExcluded(icp, stub).OK {
-		return false
+	// Account-first quality (fail-closed): when need_triggers / proxies are
+	// configured, Clay About must be present AND match. Empty description is
+	// NOT firmographic-OK — skip people search (saves credits + latency) and
+	// never keep title-only wrong-fit cos.
+	hasNeedConfig := len(usableNeedTriggers(icp.NeedTriggers)) > 0 ||
+		len(usableNeedTriggers(icp.ObservableProxies)) > 0 ||
+		len(usableNeedTriggers(icp.EndMarkets)) > 0
+	if hasNeedConfig {
+		if strings.TrimSpace(co.Description) == "" {
+			return false
+		}
+		if nt := needTriggerMatch(icp, stub); !nt.OK {
+			return false
+		}
 	}
 	return true
 }
 
+// competitorCompanyHit is true when co is an explicit competitor/exclusion or
+// a same-product seller (used for funnel competitor_flagged counters).
+func competitorCompanyHit(icp ICPCriteria, co CompanyHit) bool {
+	stub := PersonLead{
+		CompanyName:        co.Name,
+		CompanyDomain:      co.Domain,
+		CompanyDescription: co.Description,
+		CompanyLinkedInURL: co.LinkedInURL,
+		Title:              "VP Sales",
+		Name:               "CompanyGate",
+	}
+	if !notExcluded(icp, stub).OK {
+		return true
+	}
+	return isCompetitorProductSeller(icp, stub)
+}
+
 // SearchCompanies pulls Clay company rows for the ICP (description included).
-// Free plan: ≤50 per search_id — we multi-search across industry slices to
-// accumulate up to `limit` (500–1000) for a wide top-of-funnel.
+// Product path: one page ≤50 (order of people keep target). Not a wide funnel.
 func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, limit int) ([]CompanyHit, error) {
 	if c == nil || c.APIKey == "" {
 		return nil, fmt.Errorf("clay: public API key empty")
@@ -381,8 +828,8 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 	if limit <= 0 {
 		limit = DefaultMaxLeads
 	}
-	if limit > 1000 {
-		limit = 1000
+	if limit > MaxCompanyPull {
+		limit = MaxCompanyPull
 	}
 
 	base := companyFiltersFromExport(exp)
@@ -393,19 +840,33 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 	var all []CompanyHit
 	var lastErr error
 	perSearch := maxResultsPerSearch()
+	slog.Info("clay SearchCompanies",
+		"limit", limit, "variants", len(filterVariants), "per_search", perSearch)
 
-	for _, filters := range filterVariants {
+	for vi, filters := range filterVariants {
 		if len(all) >= limit {
 			break
 		}
+		// Never send people-only keys on companies search (Clay 400).
+		filters = sanitizeCompanyFilters(filters)
+		slog.Info("clay companies variant",
+			"i", vi+1, "of", len(filterVariants), "have", len(all), "need", limit)
 		searchID, err := c.createSearch(ctx, "companies", filters)
 		if err != nil {
 			lastErr = err
 			if strings.Contains(err.Error(), "400") || strings.Contains(strings.ToLower(err.Error()), "filter") {
+				// Soft-retry: drop keywords first, then industry.
 				soft := copyFilters(filters)
-				delete(soft, "company_industries_include")
-				delete(soft, "industries_include")
+				delete(soft, "description_keywords")
+				delete(soft, "company_keywords")
+				delete(soft, "company_name_keywords")
 				searchID, err = c.createSearch(ctx, "companies", soft)
+				if err != nil {
+					delete(soft, "industries")
+					delete(soft, "company_industries_include")
+					delete(soft, "industries_include")
+					searchID, err = c.createSearch(ctx, "companies", soft)
+				}
 				if err != nil {
 					lastErr = err
 					continue
@@ -421,10 +882,28 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 		page, _, err := c.runSearch(ctx, searchID, need)
 		if err != nil {
 			lastErr = err
-			if isPlanLimitErr(err) && len(all) > 0 {
-				break
+			// Free plan 14-day cap: requesting 50 when only ~6 left 400s the whole run.
+			// Retry this search_id with shrinking limits so remaining quota still yields cos.
+			if isPlanLimitErr(err) {
+				for _, small := range []int{10, 6, 3, 1} {
+					if small >= need {
+						continue
+					}
+					page, _, err = c.runSearch(ctx, searchID, small)
+					if err == nil {
+						break
+					}
+					lastErr = err
+				}
+				if err != nil {
+					if len(all) > 0 {
+						break // keep what we already pulled
+					}
+					continue
+				}
+			} else {
+				continue
 			}
-			continue
 		}
 		for _, hit := range mapClayCompanyRecords(page) {
 			key := strings.ToLower(strings.TrimSpace(hit.LinkedInURL))
@@ -451,11 +930,25 @@ func (c *PublicClient) SearchCompanies(ctx context.Context, exp *ExportRequest, 
 }
 
 // companyFilterVariants builds several companies-search filter sets so we can
-// run multiple free 50-result searches (per industry / region slice).
+// run multiple free 50-result searches (per industry / region / proxy keyword).
+// Keys must match Clay companies catalog (GET .../fields?source_type=companies):
+//
+//	industries, sizes, country_names, description_keywords
 func companyFilterVariants(base map[string]any, exp *ExportRequest) []map[string]any {
 	var out []map[string]any
 	// Always try full filter first.
 	out = append(out, copyFilters(base))
+
+	// Observable-proxy keyword slices: multi-search for qualified ACCOUNTS.
+	proxyKWs := proxySearchKeywords(exp)
+	for _, kw := range proxyKWs {
+		if strings.TrimSpace(kw) == "" {
+			continue
+		}
+		f := copyFilters(base)
+		f["description_keywords"] = []string{kw}
+		out = append(out, f)
+	}
 
 	// Per-industry slices when Clay returns a packed 50 for the combined filter.
 	if exp != nil && len(exp.Industries) > 1 {
@@ -466,15 +959,18 @@ func companyFilterVariants(base map[string]any, exp *ExportRequest) []map[string
 			}
 			f := copyFilters(base)
 			if mapped := mapIndustriesToClay([]string{ind}); len(mapped) > 0 {
-				f["company_industries_include"] = mapped
+				f["industries"] = mapped
 			} else {
-				// Keep label as-is if mapper returns nothing useful.
-				f["company_industries_include"] = []string{ind}
+				f["industries"] = []string{ind}
+			}
+			// Pair first proxy keyword with industry for tighter account pull.
+			if len(proxyKWs) > 0 {
+				f["description_keywords"] = []string{proxyKWs[0]}
 			}
 			out = append(out, f)
 		}
 	}
-	// Per-region slices for geo volume (same key as companyFiltersFromExport).
+	// Per-region slices for geo volume.
 	if exp != nil && len(exp.Regions) > 1 {
 		for _, r := range exp.Regions {
 			r = strings.TrimSpace(r)
@@ -482,35 +978,94 @@ func companyFilterVariants(base map[string]any, exp *ExportRequest) []map[string
 				continue
 			}
 			f := copyFilters(base)
-			f["location_countries_include"] = []string{normalizeCountryName(r)}
+			f["country_names"] = []string{normalizeCountryName(r)}
 			out = append(out, f)
 		}
 	}
 	// Soft pass without industry (size+geo only) as last resort for volume.
 	soft := copyFilters(base)
+	delete(soft, "industries")
 	delete(soft, "company_industries_include")
 	delete(soft, "industries_include")
 	out = append(out, soft)
 
-	// Cap variants so we don't burn unlimited credits on one run.
-	if len(out) > 16 {
-		out = out[:16]
+	// Cap variants tightly: each variant is createSearch + runSearch (slow + quota).
+	// Product budget is ≤50 companies total — 3 variants is enough for fill.
+	if len(out) > 3 {
+		out = out[:3]
+	}
+	return out
+}
+
+// proxySearchKeywords extracts short Clay-searchable keywords from observable
+// proxies and need_triggers. Generator decides content; nothing product-hardcoded.
+func proxySearchKeywords(exp *ExportRequest) []string {
+	if exp == nil {
+		return nil
+	}
+	var src []string
+	src = append(src, exp.ObservableProxies...)
+	if len(src) == 0 {
+		src = append(src, exp.NeedTriggers...)
+	}
+	stop := map[string]bool{
+		"a": true, "an": true, "the": true, "and": true, "or": true, "of": true,
+		"to": true, "for": true, "in": true, "on": true, "with": true, "own": true,
+		"their": true, "that": true, "this": true, "who": true, "companies": true,
+		"company": true, "teams": true, "team": true, "using": true, "uses": true,
+		"product": true, "products": true, "page": true, "public": true, "website": true,
+		"linkedin": true, "about": true, "has": true, "shows": true, "offers": true,
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, phrase := range src {
+		phrase = strings.TrimSpace(phrase)
+		if phrase == "" {
+			continue
+		}
+		// Prefer multi-word chunks as single Clay keywords when short.
+		if n := len(strings.Fields(phrase)); n >= 2 && n <= 5 && len(phrase) <= 48 {
+			low := strings.ToLower(phrase)
+			if !seen[low] && !strings.Contains(low, "edit:") {
+				seen[low] = true
+				out = append(out, phrase)
+			}
+		}
+		for _, tok := range strings.Fields(strings.ToLower(phrase)) {
+			tok = strings.Trim(tok, ".,;:()[]\"'/")
+			if len(tok) < 4 || stop[tok] {
+				continue
+			}
+			if seen[tok] {
+				continue
+			}
+			seen[tok] = true
+			out = append(out, tok)
+			if len(out) >= 12 {
+				return out
+			}
+		}
 	}
 	return out
 }
 
 // companyFiltersFromExport maps ICP → Clay companies search filters.
-// Uses software/tech industry enums (not bare Financial Services) + size + geo.
+// Catalog (source_type=companies) uses different keys than people:
+//
+//	industries (not company_industries_include)
+//	sizes      (not company_sizes; values: 1,2,10,50,200,500,1000,5000,10000)
+//	country_names (not location_countries_include)
+//	description_keywords (not company_keywords)
 func companyFiltersFromExport(exp *ExportRequest) map[string]any {
 	f := map[string]any{}
 	if exp == nil {
 		return f
 	}
 	if inds := mapIndustriesToClay(exp.Industries); len(inds) > 0 {
-		f["company_industries_include"] = inds
+		f["industries"] = inds
 	}
-	if sizes := mapCompanySizesToClay(exp.CompanySizes, 0, 0); len(sizes) > 0 {
-		f["company_sizes"] = sizes
+	if sizes := mapCompanySizesForCompaniesSearch(exp.CompanySizes); len(sizes) > 0 {
+		f["sizes"] = sizes
 	}
 	var countries []string
 	for _, r := range exp.Regions {
@@ -524,9 +1079,159 @@ func companyFiltersFromExport(exp *ExportRequest) map[string]any {
 		if len(countries) > 4 {
 			countries = countries[:4]
 		}
-		f["location_countries_include"] = countries
+		f["country_names"] = countries
+	}
+	// Seed primary search with up to 3 proxy keywords (Clay description match).
+	if kws := proxySearchKeywords(exp); len(kws) > 0 {
+		if len(kws) > 3 {
+			kws = kws[:3]
+		}
+		f["description_keywords"] = kws
 	}
 	return f
+}
+
+// sanitizeCompanyFilters strips people-only keys that 400 on source_type=companies.
+func sanitizeCompanyFilters(in map[string]any) map[string]any {
+	if in == nil {
+		return map[string]any{}
+	}
+	out := copyFilters(in)
+	// People keys that must never hit companies search.
+	for _, k := range []string{
+		"company_sizes", "location_countries_include", "location_countries_exclude",
+		"company_industries_include", "company_industries_exclude",
+		"company_keywords", "company_name_keywords", "job_title_keywords",
+		"current_role_max_months_since_start_date", "job_title_exclude_keywords",
+	} {
+		delete(out, k)
+	}
+	// Migrate if any code path still set people keys.
+	if v, ok := out["company_sizes"]; ok {
+		if _, has := out["sizes"]; !has {
+			// Best-effort: people bands → company size thresholds.
+			if bands, ok := v.([]string); ok {
+				out["sizes"] = peopleBandsToCompanySizes(bands)
+			}
+		}
+		delete(out, "company_sizes")
+	}
+	if v, ok := out["location_countries_include"]; ok {
+		if _, has := out["country_names"]; !has {
+			out["country_names"] = v
+		}
+		delete(out, "location_countries_include")
+	}
+	if v, ok := out["company_industries_include"]; ok {
+		if _, has := out["industries"]; !has {
+			out["industries"] = v
+		}
+		delete(out, "company_industries_include")
+	}
+	return out
+}
+
+func peopleBandsToCompanySizes(bands []string) []string {
+	// Map people company_sizes labels → companies sizes thresholds.
+	want := map[string]bool{}
+	for _, b := range bands {
+		switch strings.TrimSpace(b) {
+		case "1":
+			want["1"] = true
+		case "2-10":
+			want["2"] = true
+		case "11-50":
+			want["10"] = true
+		case "51-200":
+			want["50"] = true
+		case "201-500":
+			want["200"] = true
+		case "501-1,000", "501-1000":
+			want["500"] = true
+		case "1,001-5,000", "1001-5000":
+			want["1000"] = true
+		case "5,001-10,000", "5001-10000":
+			want["5000"] = true
+		case "10,001+", "10001+":
+			want["10000"] = true
+		}
+	}
+	order := []string{"1", "2", "10", "50", "200", "500", "1000", "5000", "10000"}
+	var out []string
+	for _, s := range order {
+		if want[s] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// mapCompanySizesForCompaniesSearch maps SMB/Mid/Enterprise → Clay companies
+// `sizes` enum: "1","2","10","50","200","500","1000","5000","10000".
+func mapCompanySizesForCompaniesSearch(sizes []string) []string {
+	// Threshold-style codes (LinkedIn headcount buckets used by Clay companies).
+	var hasStartup, hasSMB, hasMid, hasEnt bool
+	for _, s := range sizes {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "startup":
+			hasStartup = true
+		case "smb", "small", "small business":
+			hasSMB = true
+		case "mid market", "mid-market", "midmarket", "mid":
+			hasMid = true
+		case "enterprise":
+			hasEnt = true
+		}
+	}
+	want := map[string]bool{}
+	switch {
+	case hasMid && !hasSMB && !hasStartup && !hasEnt:
+		// Mid only ~200–500
+		want["200"] = true
+		want["500"] = true
+	case hasEnt && !hasSMB && !hasStartup && !hasMid:
+		want["500"] = true
+		want["1000"] = true
+		want["5000"] = true
+		want["10000"] = true
+	case hasEnt:
+		if hasSMB || hasStartup || hasMid {
+			want["1"] = true
+			want["2"] = true
+			want["10"] = true
+			want["50"] = true
+			want["200"] = true
+		}
+		want["500"] = true
+		want["1000"] = true
+		want["5000"] = true
+		want["10000"] = true
+	case (hasSMB || hasStartup) && !hasMid:
+		want["1"] = true
+		want["2"] = true
+		want["10"] = true
+		want["50"] = true
+		want["200"] = true
+	case hasSMB || hasMid || hasStartup:
+		// SMB + Mid → through 500
+		want["1"] = true
+		want["2"] = true
+		want["10"] = true
+		want["50"] = true
+		want["200"] = true
+		want["500"] = true
+	default:
+		// No size labels → leave empty (no size filter).
+		return nil
+	}
+	order := []string{"1", "2", "10", "50", "200", "500", "1000", "5000", "10000"}
+	var out []string
+	for _, s := range order {
+		if want[s] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func mapClayCompanyRecords(page []map[string]any) []CompanyHit {
@@ -624,14 +1329,19 @@ func flattenCompanyMap(raw map[string]any) map[string]any {
 	return out
 }
 
-// extractCompanyAbout pulls LinkedIn/Clay About-style text from many field shapes.
+// extractCompanyAbout pulls Clay-provided company About/description fields only.
+// No website scrape — these are FIND COMPANIES / Clay enrichment columns.
 func extractCompanyAbout(m map[string]any) string {
-	// Preferred explicit fields first.
+	// Preferred explicit Clay / provider fields first.
 	if d := firstStrField(m,
 		"description", "company_description", "organization_description",
 		"about", "company_about", "overview", "tagline", "summary",
 		"short_description", "long_description", "company_overview",
-		"organization_about", "bio", "blurb"); d != "" {
+		"organization_about", "bio", "blurb",
+		// Clay provider aliases (Clearbit / LinkedIn firmographics via Clay).
+		"company_linkedin_description", "linkedin_description",
+		"firmographic_description", "enriched_description",
+		"company_summary", "organization_summary", "full_description"); d != "" {
 		return d
 	}
 	// Nested description objects.

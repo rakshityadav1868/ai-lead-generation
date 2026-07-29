@@ -63,16 +63,19 @@ func (c *EnvClient) FindLeads(ctx context.Context, req *ExportRequest) ([]Person
 	if max <= 0 {
 		max = DefaultMaxLeads
 	}
-	// Hard ceiling for one discovery pull. Free Clay still returns ≤50 per
-	// search_id; SearchPeople multiplies across title batches / signal kinds
-	// so we can pull 500–1000 candidates and let the strict gate cut down.
-	if max > 1000 {
-		max = 1000
+	// Product keep window is 40–50 (1 person/co). Company-first caps companies
+	// at ≤50; never request a wide 500–1000 people flood.
+	if max > DefaultKeepLeads {
+		max = DefaultKeepLeads
 	}
 
-	// 1) Clay Public API — product default is company-first:
-	//    ICP companies (with description) → company-fit → people at survivors.
-	//    CLAY_COMPANY_FIRST=0 falls back to legacy people-first search.
+	// 1) Clay Public API — product default is company-first (account-first):
+	//    FIND COMPANIES (proxies+industry+size+geo) → company-fit → FIND PEOPLE at survivors.
+	//    CLAY_COMPANY_FIRST=0 forces legacy people-first.
+	//    Soft people-first fallback is OFF by default: title+industry people floods
+	//    (~300 wrong-fit cos) and the strict gate keeps ~2. Volume must come from a
+	//    wider QUALIFIED account pull, not people-first. Set CLAY_PEOPLE_FIRST_FALLBACK=1
+	//    only when the companies API is truly unavailable on the plan.
 	if c.APIKey != "" {
 		pc := NewPublicClient(c.APIKey)
 		if c.HTTP != nil {
@@ -83,21 +86,31 @@ func (c *EnvClient) FindLeads(ctx context.Context, req *ExportRequest) ([]Person
 			if err == nil && len(leads) > 0 {
 				return CapLeads(leads, max), nil
 			}
-			// Soft-fallback if companies API unsupported on plan / 0 rows.
-			// Annotate note path via error prefix for job clay_note diagnostics.
-			peopleLeads, perr := pc.SearchPeople(ctx, req, max)
-			if perr == nil && len(peopleLeads) > 0 {
-				// Tag first lead snippet only if empty — keep fallback visible in notes via length.
-				_ = err // company-first err ignored when people-first succeeds
-				return CapLeads(peopleLeads, max), nil
+			// Fill fallback (capped at keep ≤50): company-first found accounts but
+			// 0 people-at-company (title/name miss), or zero leads — one people
+			// search still delivers ICP-gated buyers. Not a 500–1000 flood.
+			wantPeopleFill := len(leads) == 0 && (err == nil ||
+				peopleFirstFallbackEnabled() ||
+				(err != nil && strings.Contains(err.Error(), "0 ICP-title people")))
+			if wantPeopleFill {
+				peopleLeads, perr := pc.SearchPeople(ctx, req, max)
+				if perr == nil && len(peopleLeads) > 0 {
+					return CapLeads(peopleLeads, max), nil
+				}
+				if err != nil && perr != nil {
+					return nil, fmt.Errorf("company-first failed (%v); people-first failed: %w", err, perr)
+				}
+				if err != nil {
+					return nil, err
+				}
+				if perr != nil {
+					return nil, perr
+				}
 			}
 			if err != nil {
-				return nil, fmt.Errorf("company-first failed (%v); people-first failed: %w", err, perr)
+				return nil, err
 			}
-			if perr != nil {
-				return nil, perr
-			}
-			return nil, nil
+			return CapLeads(leads, max), nil
 		}
 		leads, err := pc.SearchPeople(ctx, req, max)
 		if err != nil {

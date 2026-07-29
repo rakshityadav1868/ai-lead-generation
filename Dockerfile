@@ -1,4 +1,5 @@
 # Scout Go API (cmd/server) — Railway / any container host
+# No headless Chrome: company About comes from Clay only.
 FROM golang:1.26-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./

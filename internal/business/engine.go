@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/prompts"
 	"github.com/rakshityadav1868/ai-lead-generation/internal/business/reasoning"
 	crawlertypes "github.com/rakshityadav1868/ai-lead-generation/internal/crawler/types"
+	"github.com/rakshityadav1868/ai-lead-generation/internal/graph"
 )
 
 // Engine understands a business from its crawled website and produces a single
@@ -101,10 +103,19 @@ func (e *engineImpl) Analyze(ctx context.Context, session *crawlertypes.CrawlSes
 	profile := buildProfile(reasoningRes.Entities, e.cfg.MinConfidence, session.StartURL)
 	bContext.Metrics.ProjectionDuration = time.Since(projectionStart)
 
+	// Count raw customer-typed entities for ops when UI shows customers=0.
+	rawCustomers := 0
+	for _, ent := range reasoningRes.Entities {
+		if ent.Type == "customer" || string(ent.Type) == string(graph.NodeTypeCustomer) {
+			rawCustomers++
+		}
+	}
 	bContext.Logger.Info("business_understanding_complete",
 		"entities", len(reasoningRes.Entities),
 		"products", len(profile.Products),
 		"customers", len(profile.TargetCustomers),
+		"raw_customer_entities", rawCustomers,
+		"personas", len(profile.BuyerPersonas),
 	)
 
 	// Print performance profiling summary sorted from slowest stage to fastest.
@@ -172,17 +183,27 @@ func (e *engineImpl) runExtractors(ctx context.Context, rankedPages []loader.Ran
 
 			bContext.Logger.Info("running_extractor", "name", ext.Name(), "pages", len(selectedPages))
 
-			// Create context with timeout for this extractor.
-			timeoutCtx, cancel := context.WithTimeout(ctx, e.cfg.ExtractorTimeout)
-			defer cancel()
-
+			// Create context with timeout for this extractor (default 90s).
+			// One retry on timeout so customer_understanding / use_case don't leave customers=0.
 			extractorStart := time.Now()
+			timeoutCtx, cancel := context.WithTimeout(ctx, e.cfg.ExtractorTimeout)
 			res, err := ext.Extract(timeoutCtx, selectedPages)
+			cancel()
+			if err != nil && (timeoutCtx.Err() == context.DeadlineExceeded ||
+				strings.Contains(strings.ToLower(err.Error()), "timeout") ||
+				strings.Contains(strings.ToLower(err.Error()), "deadline")) {
+				bContext.Logger.Warn("extractor_timeout_retry",
+					"name", ext.Name(), "timeout", e.cfg.ExtractorTimeout)
+				retryCtx, retryCancel := context.WithTimeout(ctx, e.cfg.ExtractorTimeout)
+				res, err = ext.Extract(retryCtx, selectedPages)
+				retryCancel()
+			}
 			extractorDuration := time.Since(extractorStart)
 			bContext.Metrics.RecordExtractorDuration(ext.Name(), extractorDuration)
 
 			if err != nil {
-				if timeoutCtx.Err() == context.DeadlineExceeded {
+				if strings.Contains(strings.ToLower(err.Error()), "timeout") ||
+					strings.Contains(strings.ToLower(err.Error()), "deadline") {
 					bContext.Logger.Error("extractor_timeout", "name", ext.Name(), "timeout", e.cfg.ExtractorTimeout)
 					bContext.Metrics.RecordExtractorFailure(ext.Name(), "timeout exceeded")
 				} else {

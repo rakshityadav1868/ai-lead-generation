@@ -25,11 +25,13 @@ type Config struct {
 // DefaultConfig returns standard configurations.
 func DefaultConfig(provider llm.Provider) Config {
 	return Config{
-		LLMProvider:      provider,
-		RetryConfig:      llm.DefaultRetryConfig(),
-		MaxTokenBudget:   32000,
-		Concurrency:      8,
-		MinConfidence:    40,
-		ExtractorTimeout: 30 * time.Second,
+		LLMProvider:    provider,
+		RetryConfig:    llm.DefaultRetryConfig(),
+		MaxTokenBudget: 32000,
+		Concurrency:    8,
+		MinConfidence:  40,
+		// customer_understanding + use_case routinely exceed 30s on full site corpora;
+		// 90s + retry (llm.WithRetry) stops customers=0 from hard timeouts.
+		ExtractorTimeout: 90 * time.Second,
 	}
 }

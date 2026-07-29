@@ -292,9 +292,8 @@ func (c *PublicClient) searchPeopleForKind(
 			continue
 		}
 		for _, raw := range page {
-			// applyGate=false: full QualifyLead (need_triggers + About) runs after
-			// homepage enrich in fetchClayLeads. Gating here dropped empty-About rows
-			// before scrape could fill them.
+			// applyGate=false: full QualifyLead (need_triggers + Clay About) runs in
+			// fetchClayLeads after Clay company description is accepted.
 			lead, ok := mapClayPersonRecord(raw, exp, signalKind, false)
 			if !ok {
 				continue
@@ -843,7 +842,8 @@ func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind stri
 		return PersonLead{}, false
 	}
 
-	// Company enrichment fields when Clay / Clearbit / scraper return them.
+	// Company enrichment fields when Clay / its data providers return them.
+	// Description is Clay-only — never scraped by Scout.
 	industry := firstStrField(raw,
 		"company_industry", "industry", "latest_experience_company_industry",
 		"organization_industry", "companyIndustry")
@@ -851,7 +851,10 @@ func mapClayPersonRecord(raw map[string]any, exp *ExportRequest, signalKind stri
 		"company_hq_country", "company_country", "hq_country", "headquarters_country",
 		"company_location_country", "organization_country")
 	desc := firstStrField(raw,
-		"company_description", "organization_description", "company_about", "description")
+		"company_description", "organization_description", "company_about", "description",
+		"company_linkedin_description", "linkedin_description", "firmographic_description",
+		"enriched_description", "company_summary", "organization_summary", "full_description",
+		"short_description", "long_description", "company_overview", "overview", "about")
 	sizeLabel := firstStrField(raw,
 		"company_size", "company_sizes", "employee_count_range", "organization_size")
 	empCount := intField(raw, "company_employee_count", "employee_count", "employees", "organization_headcount")

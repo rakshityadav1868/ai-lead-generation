@@ -8,7 +8,7 @@ import (
 )
 
 // PersonLead is a person-level row from Clay (or Clay-shaped webhook/fixture).
-// Company enrichment fields power the company-fit qualification gate
+// Company enrichment fields (from Clay) power the company-fit qualification gate
 // (industry / size / HQ / description) — see QualifyLead.
 type PersonLead struct {
 	// SignalKind: job_change | hiring | icp_match (Matches your ICP).
@@ -28,12 +28,13 @@ type PersonLead struct {
 	// JobChangeDate is latest role start (YYYY-MM-DD) for signal_recency_match.
 	JobChangeDate string `json:"job_change_date,omitempty"`
 
-	// Company enrichment (Clay Find Company / Clearbit / LinkedIn scraper).
+	// Company enrichment from Clay FIND COMPANIES / people firmographics only.
+	// Scout never scrapes company websites or LinkedIn for these fields.
 	CompanyIndustry      string `json:"company_industry,omitempty"`
 	CompanyEmployeeCount int    `json:"company_employee_count,omitempty"`
 	CompanySizeLabel     string `json:"company_size_label,omitempty"` // e.g. "51-200"
 	CompanyHQCountry     string `json:"company_hq_country,omitempty"`
-	CompanyDescription   string `json:"company_description,omitempty"`
+	CompanyDescription   string `json:"company_description,omitempty"` // Clay About; empty = unverified
 	CompanyLinkedInURL   string `json:"company_linkedin_url,omitempty"`
 }
 

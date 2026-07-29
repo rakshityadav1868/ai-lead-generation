@@ -235,35 +235,63 @@ func (c *PublicClient) peopleAtCompanyWithTitles(
 		delete(base, "current_role_max_months_since_start_date")
 	}
 	// Scope to this company only (company-first / hiring paths).
+	// Drop industry/geo/size — company already passed firmographic+buyer fit;
+	// keeping them often zeros people results at a known good co.
+	for _, k := range []string{
+		"company_industries_include", "company_industries_exclude",
+		"location_countries_include", "location_countries_exclude",
+		"company_sizes", "industries",
+	} {
+		delete(base, k)
+	}
 	base["company_name_keywords"] = []string{companyName}
 
-	// Title priority: use exact titles when provided; else full ICP batches.
+	// Prefer ONE search with all expanded title keywords (fill rate), then
+	// optional single-title fallbacks if that returns nothing.
 	var batches [][]string
 	if len(titles) > 0 {
-		for _, t := range titles {
-			t = strings.TrimSpace(t)
-			if t == "" {
-				continue
+		all := expandTitleKeywords(titles)
+		if len(all) > 0 {
+			batches = append(batches, all)
+		}
+		// Secondary: first functional title alone (priority precision).
+		if t0 := strings.TrimSpace(titles[0]); t0 != "" {
+			one := expandTitleKeywords([]string{t0})
+			if len(one) > 0 {
+				batches = append(batches, one)
 			}
-			// One title per search keeps priority strict (first hit wins).
-			batches = append(batches, expandTitleKeywords([]string{t}))
 		}
 	}
 	if len(batches) == 0 {
 		batches = titleKeywordBatches(base)
 	}
 	if len(batches) == 0 {
-		batches = [][]string{{"sales"}}
+		batches = [][]string{{"finance", "revenue", "billing", "sales"}}
 	}
+	// Final fill fallback: company-only people search (no title filter); caller
+	// / bestPersonAtCompany still enforces titleMatchesICP.
+	batches = append(batches, nil) // nil → omit job_title_keywords
 
 	var out []PersonLead
 	var lastErr error
 	for i := 0; i < len(batches) && len(out) < limit; i++ {
 		filters := copyFilters(base)
-		filters["job_title_keywords"] = batches[i]
+		if batches[i] != nil {
+			filters["job_title_keywords"] = batches[i]
+		} else {
+			delete(filters, "job_title_keywords")
+		}
 		need := limit - len(out)
 		if need > maxResultsPerSearch() {
 			need = maxResultsPerSearch()
+		}
+		// Pull a few extra rows then filter employer + title quality.
+		pull := need * 5
+		if pull < 10 {
+			pull = 10
+		}
+		if pull > maxResultsPerSearch() {
+			pull = maxResultsPerSearch()
 		}
 		searchID, err := c.createSearch(ctx, "people", filters)
 		if err != nil {
@@ -277,10 +305,22 @@ func (c *PublicClient) peopleAtCompanyWithTitles(
 				continue
 			}
 		}
-		page, _, err := c.runSearch(ctx, searchID, need*3) // pull extra then filter company
+		page, _, err := c.runSearch(ctx, searchID, pull)
 		if err != nil {
 			lastErr = err
-			continue
+			// Free-plan quota: retry smaller pull.
+			if isPlanLimitErr(err) {
+				for _, small := range []int{5, 3, 1} {
+					page, _, err = c.runSearch(ctx, searchID, small)
+					if err == nil {
+						break
+					}
+					lastErr = err
+				}
+			}
+			if err != nil {
+				continue
+			}
 		}
 		for _, raw := range page {
 			// Map without gate — company-first stamps desc then qualifies.

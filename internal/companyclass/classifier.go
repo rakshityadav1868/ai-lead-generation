@@ -13,7 +13,8 @@ import (
 
 // DefaultBatchSize is companies per model call.
 // Keep small: large batches often truncate JSON and zero out the whole batch.
-const DefaultBatchSize = 8
+// 4 is more reliable on cheap/flash models (recent classified=2 failed=2 runs).
+const DefaultBatchSize = 4
 
 // MaxDescriptionRunes trims about-text fed to the model.
 const MaxDescriptionRunes = 1200
@@ -42,13 +43,44 @@ func (c *Classifier) ClassifyBatch(ctx context.Context, inputs []Input) ([]Class
 
 	out, err := c.completeAndParse(ctx, system, user, inputs)
 	if err != nil {
-		// Retry once on parse/complete failure.
-		out, err = c.completeAndParse(ctx, system, user, inputs)
-		if err != nil {
-			return zeroConfidencePlaceholders(inputs, err.Error()), nil
+		// Retry up to 2× on parse/complete failure (timeouts + truncated JSON).
+		var lastErr error = err
+		for attempt := 0; attempt < 2; attempt++ {
+			out, err = c.completeAndParse(ctx, system, user, inputs)
+			if err == nil {
+				lastErr = nil
+				break
+			}
+			lastErr = err
+		}
+		if lastErr != nil {
+			// Last resort: classify one-by-one so a single bad row doesn't zero the batch.
+			if len(inputs) > 1 {
+				var recovered []Classification
+				for _, one := range inputs {
+					single, serr := c.completeAndParse(ctx, system, buildUserPrompt([]Input{one}), []Input{one})
+					if serr != nil || len(single) == 0 {
+						recovered = append(recovered, zeroConfidenceOne(one, serrString(serr, lastErr)))
+						continue
+					}
+					recovered = append(recovered, single...)
+				}
+				return recovered, nil
+			}
+			return zeroConfidencePlaceholders(inputs, lastErr.Error()), nil
 		}
 	}
 	return out, nil
+}
+
+func serrString(err, fallback error) string {
+	if err != nil {
+		return err.Error()
+	}
+	if fallback != nil {
+		return fallback.Error()
+	}
+	return "classification failed"
 }
 
 // ClassifyAll chunks inputs into batches and classifies each.
@@ -296,6 +328,11 @@ Guidance:
   Algominds finding buyers for sales teams → lead_generation.
   Nooks dialer/engagement → sales_engagement.
   Onyx IQ loan software for banks → vertical_saas (not lead_generation).
+  Ekreative / dev agency / consultancy → services_agency (NOT payments_billing).
+  Waypoint-style AI support / helpdesk → customer_support (NOT payments_billing).
+  Industry-specific SaaS (dental, lending ops) → vertical_saas.
+- NEVER assign payments_billing from shared "revenue", "monetization", "CRO", or
+  "Head of Revenue" language alone. Only true payments/billing PRODUCT companies.
 - confidence = buyer-side confidence; product_category_confidence is SEPARATE.
   You may be sure about buyers but unsure about category.
 - buyer_market_size = how many organisations worldwide could buy this.

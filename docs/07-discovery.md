@@ -6,14 +6,19 @@
 
 Discovery finds **people** who match the campaign ICP and have a buying-relevant signal — but **company quality is decided first**.
 
-**Company-first (product default):**
+**Company-first / account-first (product default):**
 
-1. Search **companies** by ICP (size, geo, software/tech industries) — rows include **description**  
-2. **Company-fit gate** (industry + description software-buyer check + size + exclusions)  
-3. Search **people only at surviving companies** (ICP titles + job-change window)  
-4. Contacts UI still lists **people**; rejected companies never spend people-search credits  
+1. ICP includes **need_triggers** plus **observable_proxies** (Clay-searchable stand-ins)  
+2. Clay **FIND COMPANIES** by proxies + industry + size + region (multi-search for volume)  
+3. Company **description/About from Clay only** (FIND COMPANIES enrichment fields) — no website scrape, no Chrome, no DuckDuckGo, no LinkedIn reads  
+4. **Company-fit gate** (industry + size + region + exclusions + proxy/need match on Clay About)  
+5. Classify + category-strict competitor flag (same `product_category` only — flag not hide)  
+6. Clay **FIND PEOPLE** only at qualified accounts (decision-maker titles + job-change ≤150d)  
+7. Fail-closed person gate (Clay About + need_trigger + title + recency) — empty Clay About = unverified (flag, not auto-pass)  
 
-Legacy people-first: set `CLAY_COMPANY_FIRST=0` (fallback also if companies API returns 0).
+Volume target: **40–50 kept leads/run** from a wider *qualified account* pull, not a looser gate.  
+Legacy people-first: `CLAY_COMPANY_FIRST=0`. Soft people-first fallback is **off** (`CLAY_PEOPLE_FIRST_FALLBACK=1` only if companies API unavailable).  
+**LinkedIn is outbound-only** (invites/messages) — never used to read/scrape company data.
 
 It does **not**:
 
@@ -45,11 +50,17 @@ From Postgres campaign + ICP (via `clay.Export`):
 
 Each run targets roughly **≥35 unique** people (headroom to ~50 depending on plan).
 
-Company-first caps:
-- Company pull ≈ **people target** (want 35 leads → search ~35 companies, hard cap **50**) — not 2×
-- Stream: fit each co → one top-title person → **stop when `limit` people filled**
-- `CLAY_COMPANY_MAX` (default 50), `CLAY_PEOPLE_PER_COMPANY` (default **1**)
-- Title priority: ICP titles in order (e.g. CMO first; if missing, next title)
+Company-first caps (final product rules):
+- **Exactly ONE person per company** (highest ICP `decision_maker_roles` title, else next)
+- Keep target: **40–50** leads/run (never softens the gate to hit the number)
+- **Micro-batches of 20–30 companies** (not one giant 300–400 pull):
+  1. FIND COMPANIES (~25)
+  2. Qualify + FIND PEOPLE (1/co)
+  3. Gate + ingest → Contacts UI updates
+  4. Next batch of 20–30 (until keep target or company ceiling)
+- Total company ceiling still 1000 (`CLAY_COMPANY_MAX`); batch size via `CLAY_COMPANY_BATCH` (20–30)
+- Log every run: `companies_pulled`, `companies_qualified`, `competitors_flagged`, `people_pulled`, `about_success_pct`, `kept_after_gate`
+- About sources: clay / cache / none (Clay-only; none = unverified fail-closed)
 
 ## Implementation map
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/rakshityadav1868/ai-lead-generation/internal/clay"
@@ -68,13 +67,9 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 				s.logger.Warn("clay export skip", "error", cfgErr)
 			} else {
 				opt := clay.OptionsFromEnv()
-				// Wide top-of-funnel (500–1000). Strict gate keeps ~40+ qualified.
-				if opt.MaxLeads < 500 {
-					opt.MaxLeads = clay.DefaultMaxLeads
-				}
-				if opt.MaxLeads > 1000 {
-					opt.MaxLeads = 1000
-				}
+				// Keep target 40–50 leads (1 person per company). Company pull
+				// is ≈ keep target (≤50) inside SearchCompanyFirst — same order.
+				opt.MaxLeads = clay.KeepLeadsTarget(opt.MaxLeads)
 				if opt.MaxRegions < 3 {
 					opt.MaxRegions = 4
 				}
@@ -92,9 +87,10 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 				} else {
 					clayExport = exp
 					s.stage(jobID, "clay_leads",
-						fmt.Sprintf("Searching for ≥%d candidates (job change + hiring + ICP)…", exp.MaxLeads),
+						fmt.Sprintf("Clay company-first (≤50 cos) → buyers only → 1 person/co → keep %d…", exp.MaxLeads),
 						30)
 
+					// Clay-only pull; early-ingest hook surfaces people as batches finish.
 					leads, findNote, f := s.fetchClayLeads(ctx, exp)
 					funnel = f
 					if findNote != "" {
@@ -120,10 +116,7 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 						leads = fresh
 					}
 					if len(leads) > 0 {
-						// Company-fit + person-signal gate (AND). Drops wrong
-						// industry/region/excluded cos before warm-lead write.
-						// fetchClayLeads already gated once after enrich; re-run is
-						// defense-in-depth after dedupe (no soft-pass).
+						// Defense-in-depth gate (batch path already gated once).
 						before := len(leads)
 						var skipped []clay.QualifyDecision
 						leads, skipped = clay.FilterQualifiedAgainstExport(exp, leads)
@@ -141,7 +134,7 @@ func (s *server) handleAgentLaunch(w http.ResponseWriter, r *http.Request) {
 						funnel.KeptAfterGate = 0
 					}
 					if len(leads) > 0 {
-						// Ingest first so class_company_id is on company rows, then classify + hide.
+						// Final ingest (micro-batches may have already written some rows).
 						n, errs := s.store.IngestClayLeads(ctx, req.CampaignID, leads)
 						clayIngested = n
 						if len(errs) > 0 {
@@ -230,15 +223,19 @@ Return JSON: {"subject": "...", "body": "..."}`,
 				"leads_queued":     len(leads),
 				"clay_ingested":    clayIngested,
 				"clay_note":        clayNote,
-				"discovery":        "clay_only",
-				// Funnel metrics (acceptance criteria reporting).
-				"candidates_pulled":      funnel.CandidatesPulled,
-				"about_success_pct":      funnel.AboutSuccessPct,
-				"about_ok":               funnel.AboutOK,
-				"about_attempted":        funnel.AboutAttempted,
-				"kept_after_gate":        funnel.KeptAfterGate,
-				"competitors_rejected":   funnel.CompetitorsRejected,
-				"gate_dropped":           funnel.GateDropped,
+				"discovery":        "clay_company_first",
+				// Funnel metrics (acceptance criteria — log every run).
+				"companies_pulled":     funnel.CompaniesPulled,
+				"companies_qualified":  funnel.CompaniesQualified,
+				"competitors_flagged":  funnel.CompetitorsFlagged,
+				"people_pulled":        funnel.PeoplePulled,
+				"candidates_pulled":    funnel.CandidatesPulled,
+				"about_success_pct":    funnel.AboutSuccessPct,
+				"about_ok":             funnel.AboutOK,
+				"about_attempted":      funnel.AboutAttempted,
+				"kept_after_gate":      funnel.KeptAfterGate,
+				"competitors_rejected": funnel.CompetitorsRejected,
+				"gate_dropped":         funnel.GateDropped,
 				"priority": []string{
 					"job_change", "hiring", // hiring = Matches your ICP
 				},
@@ -259,15 +256,23 @@ Return JSON: {"subject": "...", "body": "..."}`,
 }
 
 // discoveryFunnelStats is reported on every discovery / launch run so we can
-// verify volume comes from more candidates + better About, not a soft gate.
+// verify volume comes from more qualified accounts + better About, not a soft gate.
+// Acceptance criteria (log every run):
+//
+//	companies_pulled, companies_qualified, competitors_flagged,
+//	people_pulled, about_success_pct, kept_after_gate
 type discoveryFunnelStats struct {
-	CandidatesPulled     int     `json:"candidates_pulled"`
-	AboutAttempted       int     `json:"about_attempted"`
-	AboutOK              int     `json:"about_ok"`
-	AboutSuccessPct      float64 `json:"about_success_pct"`
-	KeptAfterGate        int     `json:"kept_after_gate"`
-	GateDropped          int     `json:"gate_dropped"`
-	CompetitorsRejected  int     `json:"competitors_rejected"`
+	CandidatesPulled    int     `json:"candidates_pulled"`
+	CompaniesPulled     int     `json:"companies_pulled"`
+	CompaniesQualified  int     `json:"companies_qualified"`
+	CompetitorsFlagged  int     `json:"competitors_flagged"`
+	PeoplePulled        int     `json:"people_pulled"`
+	AboutAttempted      int     `json:"about_attempted"`
+	AboutOK             int     `json:"about_ok"`
+	AboutSuccessPct     float64 `json:"about_success_pct"`
+	KeptAfterGate       int     `json:"kept_after_gate"`
+	GateDropped         int     `json:"gate_dropped"`
+	CompetitorsRejected int     `json:"competitors_rejected"`
 }
 
 // fetchClayLeads pulls REAL people via Clay Public API (people search).
@@ -288,36 +293,157 @@ func (s *server) fetchClayLeads(ctx context.Context, exp *clay.ExportRequest) ([
 		}
 	}
 
-	found, err := client.FindLeads(ctx, exp)
-	if err != nil {
-		s.logger.Info("clay find failed", "error", err.Error())
-		return nil, "People search failed: " + err.Error(), stats
+	// Account-first small budget (≤50 cos): qualify buyers (not competitors) →
+	// people → gate → optional early ingest until keep 40–50.
+	var found []clay.PersonLead
+	var err error
+	if client.APIKey != "" && clay.CompanyFirstEnabledForTest() {
+		pc := clay.NewPublicClient(client.APIKey)
+		if client.HTTP != nil {
+			pc.HTTP = client.HTTP
+		}
+		limit := clay.KeepLeadsTarget(exp.MaxLeads)
+		var cfStats clay.CompanyFirstStats
+		var keptTotal int
+		var gateDroppedTotal int
+		aboutClay, aboutCache, aboutNone := 0, 0, 0
+
+		found, cfStats, err = pc.SearchCompanyFirstWithOpts(ctx, exp, limit, clay.CompanyFirstOpts{
+			// After each 20–30 company batch: accept Clay About, strict gate,
+			// ingest so Contacts UI fills while the next batch is pulling.
+			OnPeopleBatch: func(batch []clay.PersonLead) {
+				if len(batch) == 0 {
+					return
+				}
+				ok, bySrc := s.acceptClayCompanyAbout(ctx, batch)
+				aboutClay += bySrc[companyclass.AboutSourceClay]
+				aboutCache += bySrc[companyclass.AboutSourceCache]
+				aboutNone += bySrc[companyclass.AboutSourceNone]
+				_ = ok
+				pass, skipped := clay.FilterQualifiedAgainstExport(exp, batch)
+				gateDroppedTotal += len(skipped)
+				keptTotal += len(pass)
+				stats.CompetitorsRejected += countCompetitorRejects(skipped)
+				if exp.CampaignID != "" && s.store != nil && len(pass) > 0 {
+					n, ierrs := s.store.IngestClayLeads(ctx, exp.CampaignID, pass)
+					if len(ierrs) > 0 {
+						s.logger.Warn("batch ingest error", "err", ierrs[0].Error())
+					}
+					// Classify competitors async-ish (same process) without blocking next Clay pull too long.
+					go s.shadowClassifyCompaniesForCampaign(context.Background(), exp.CampaignID, pass)
+					s.logger.Info("discovery micro-batch surfaced",
+						"batch_people", len(batch),
+						"kept", len(pass),
+						"ingested", n,
+						"kept_total", keptTotal)
+				}
+			},
+		})
+		stats.CompaniesPulled = cfStats.CompaniesPulled
+		stats.CompaniesQualified = cfStats.CompaniesQualified
+		stats.CompetitorsFlagged = cfStats.CompetitorsFlagged
+		stats.PeoplePulled = cfStats.PeoplePulled
+		stats.AboutAttempted = aboutClay + aboutCache + aboutNone
+		stats.AboutOK = aboutClay + aboutCache
+		if stats.AboutAttempted > 0 {
+			stats.AboutSuccessPct = float64(stats.AboutOK) * 100 / float64(stats.AboutAttempted)
+		}
+		stats.KeptAfterGate = keptTotal
+		stats.GateDropped = gateDroppedTotal
+		if err != nil {
+			s.logger.Info("clay company-first failed", "error", err.Error(),
+				"companies_pulled", cfStats.CompaniesPulled,
+				"batches", cfStats.BatchesRun,
+				"companies_qualified", cfStats.CompaniesQualified)
+		}
+		// Capped people-search fill when company-first found cos but 0 people
+		// (or hard empty). Keep target still ≤50; gate stays strict.
+		if len(found) == 0 {
+			errMsg := ""
+			if err != nil {
+				errMsg = err.Error()
+			}
+			s.logger.Info("clay people fill fallback after company-first",
+				"companies_pulled", cfStats.CompaniesPulled,
+				"companies_qualified", cfStats.CompaniesQualified,
+				"err", errMsg)
+			peopleFound, perr := pc.SearchPeople(ctx, exp, limit)
+			if perr != nil && len(peopleFound) == 0 {
+				if err != nil {
+					return nil, "Company-first search failed: " + err.Error() + "; people fill: " + perr.Error(), stats
+				}
+				return nil, "People search failed: " + perr.Error(), stats
+			}
+			found = peopleFound
+			stats.PeoplePulled = len(found)
+			aboutOK, aboutBySource := s.acceptClayCompanyAbout(ctx, found)
+			stats.AboutAttempted = len(found)
+			stats.AboutOK = aboutOK
+			if stats.AboutAttempted > 0 {
+				stats.AboutSuccessPct = float64(aboutOK) * 100 / float64(stats.AboutAttempted)
+			}
+			_ = aboutBySource
+			before := len(found)
+			var skipped []clay.QualifyDecision
+			found, skipped = clay.FilterQualifiedAgainstExport(exp, found)
+			stats.KeptAfterGate = len(found)
+			stats.GateDropped = before - len(found)
+			stats.CompetitorsRejected = countCompetitorRejects(skipped)
+			err = nil
+		} else if err != nil {
+			// Partial success: keep what company-first already produced.
+			err = nil
+		}
+	} else {
+		found, err = client.FindLeads(ctx, exp)
+		if err != nil {
+			s.logger.Info("clay find failed", "error", err.Error())
+			return nil, "People search failed: " + err.Error(), stats
+		}
+		stats.PeoplePulled = len(found)
+		// Legacy path: single gate at end.
+		aboutOK, aboutBySource := s.acceptClayCompanyAbout(ctx, found)
+		stats.AboutAttempted = len(found)
+		stats.AboutOK = aboutOK
+		if stats.AboutAttempted > 0 {
+			stats.AboutSuccessPct = float64(aboutOK) * 100 / float64(stats.AboutAttempted)
+		}
+		_ = aboutBySource
+		before := len(found)
+		var skipped []clay.QualifyDecision
+		found, skipped = clay.FilterQualifiedAgainstExport(exp, found)
+		stats.KeptAfterGate = len(found)
+		stats.GateDropped = before - len(found)
+		stats.CompetitorsRejected = countCompetitorRejects(skipped)
 	}
 	stats.CandidatesPulled = len(found)
-	if len(found) == 0 {
-		return nil, "No people found for this ICP - widen titles/regions or check search credits. " + clay.ConfigHint(), stats
+	if stats.PeoplePulled == 0 {
+		stats.PeoplePulled = len(found)
 	}
-	// Homepage / LinkedIn / search-snippet About — required for fail-closed
-	// need_trigger / end_market filters (and company classification).
-	aboutOK := s.enrichClayLeadsAbout(ctx, found)
-	stats.AboutAttempted = len(found)
-	stats.AboutOK = aboutOK
-	if stats.AboutAttempted > 0 {
-		stats.AboutSuccessPct = float64(aboutOK) * 100 / float64(stats.AboutAttempted)
+	// Final gate for company-first (batch hook already gated; re-gate is idempotent).
+	if client.APIKey != "" && clay.CompanyFirstEnabledForTest() && len(found) > 0 {
+		// Ensure About accepted on any rows the hook missed.
+		_, _ = s.acceptClayCompanyAbout(ctx, found)
+		before := len(found)
+		var skipped []clay.QualifyDecision
+		found, skipped = clay.FilterQualifiedAgainstExport(exp, found)
+		if stats.KeptAfterGate == 0 {
+			stats.KeptAfterGate = len(found)
+			stats.GateDropped = before - len(found)
+			stats.CompetitorsRejected = countCompetitorRejects(skipped)
+		}
 	}
-	// Strict company-fit + title gate after firmographics/about (no soft-pass).
-	before := len(found)
-	found, skipped := clay.FilterQualifiedAgainstExport(exp, found)
-	stats.KeptAfterGate = len(found)
-	stats.GateDropped = before - len(found)
-	stats.CompetitorsRejected = countCompetitorRejects(skipped)
 	note := fmt.Sprintf(
-		"pulled=%d about_ok=%d (%.0f%%) kept=%d competitors_rejected=%d gate_dropped=%d",
-		stats.CandidatesPulled, stats.AboutOK, stats.AboutSuccessPct,
-		stats.KeptAfterGate, stats.CompetitorsRejected, stats.GateDropped,
+		"companies_pulled=%d companies_qualified=%d competitors_flagged=%d people_pulled=%d about_ok=%d (%.0f%%) kept_after_gate=%d gate_dropped=%d",
+		stats.CompaniesPulled, stats.CompaniesQualified, stats.CompetitorsFlagged,
+		stats.PeoplePulled, stats.AboutOK, stats.AboutSuccessPct,
+		stats.KeptAfterGate, stats.GateDropped,
 	)
 	s.logger.Info("discovery funnel",
-		"candidates_pulled", stats.CandidatesPulled,
+		"companies_pulled", stats.CompaniesPulled,
+		"companies_qualified", stats.CompaniesQualified,
+		"competitors_flagged", stats.CompetitorsFlagged,
+		"people_pulled", stats.PeoplePulled,
 		"about_success_pct", stats.AboutSuccessPct,
 		"kept_after_gate", stats.KeptAfterGate,
 		"competitors_rejected", stats.CompetitorsRejected,
@@ -326,8 +452,7 @@ func (s *server) fetchClayLeads(ctx context.Context, exp *clay.ExportRequest) ([
 	if len(found) == 0 {
 		return nil, note + " - all failed company/person fit. " + clay.ConfigHint(), stats
 	}
-	// Cap after gate so we still keep all qualified up to MaxLeads (default 600).
-	return clay.CapLeads(found, exp.MaxLeads), note, stats
+	return clay.CapLeads(found, clay.KeepLeadsTarget(exp.MaxLeads)), note, stats
 }
 
 func countCompetitorRejects(skipped []clay.QualifyDecision) int {
@@ -341,18 +466,19 @@ func countCompetitorRejects(skipped []clay.QualifyDecision) int {
 	return n
 }
 
-// enrichClayLeadsAbout fills empty CompanyDescription from:
-//  1. permanent company_registry / process cache (never re-scrape)
-//  2. homepage (shortener-resolved)
-//  3. LinkedIn company About
-//  4. search-snippet fallback
-// Returns how many leads end with usable About (≥50 chars).
-func (s *server) enrichClayLeadsAbout(ctx context.Context, leads []clay.PersonLead) int {
+// acceptClayCompanyAbout uses ONLY Clay-provided company description (from FIND
+// COMPANIES / people firmographics) plus previously cached Clay About rows.
+// No network scrape. Returns usable-About count and counts by source label.
+func (s *server) acceptClayCompanyAbout(ctx context.Context, leads []clay.PersonLead) (int, map[string]int) {
+	bySource := map[string]int{
+		companyclass.AboutSourceClay:  0,
+		companyclass.AboutSourceCache: 0,
+		companyclass.AboutSourceNone:  0,
+	}
 	if len(leads) == 0 {
-		return 0
+		return 0, bySource
 	}
 
-	// Resolve company_ids and seed permanent cache from DB.
 	ids := make([]string, 0, len(leads))
 	idByIdx := make([]string, len(leads))
 	for i, l := range leads {
@@ -362,102 +488,54 @@ func (s *server) enrichClayLeadsAbout(ctx context.Context, leads []clay.PersonLe
 			ids = append(ids, id)
 		}
 	}
+
+	var cached map[string]string
 	if s.store != nil {
-		if cached, err := s.store.GetCompanyRegistryAbouts(ctx, ids); err == nil && len(cached) > 0 {
-			companyclass.SeedCachedAbouts(cached)
-			for i := range leads {
-				if companyclass.HasUsableAbout(leads[i].CompanyDescription) {
-					continue
-				}
-				if about, ok := cached[idByIdx[i]]; ok {
-					leads[i].CompanyDescription = about
-				}
-			}
+		if m, err := s.store.GetCompanyRegistryAbouts(ctx, ids); err == nil {
+			cached = m
+			companyclass.SeedCachedAbouts(m)
 		}
 	}
 
-	type key struct{ dom, name, id string }
-	runCache := map[key]string{}
-	var mu sync.Mutex
-	sem := make(chan struct{}, 6) // slightly higher for 500–1000 candidates
-	var wg sync.WaitGroup
+	ok := 0
 	for i := range leads {
-		if companyclass.HasUsableAbout(leads[i].CompanyDescription) {
-			// Persist Clay-provided about so future runs skip scrape.
+		hadClay := companyclass.HasUsableAbout(leads[i].CompanyDescription)
+		if hadClay {
+			bySource[companyclass.AboutSourceClay]++
+			ok++
 			if id := idByIdx[i]; id != "" {
 				companyclass.StoreCachedAbout(id, leads[i].CompanyDescription)
 				if s.store != nil {
-					_ = s.store.SaveCompanyAbout(ctx, id, leads[i].CompanyName, leads[i].CompanyDomain, leads[i].CompanyDescription)
+					_ = s.store.SaveCompanyAbout(ctx, id,
+						leads[i].CompanyName, leads[i].CompanyDomain, leads[i].CompanyDescription)
 				}
 			}
 			continue
 		}
-		// Permanent process cache.
+		// Prior Clay-sourced About from registry / process cache only.
+		fromCache := false
 		if id := idByIdx[i]; id != "" {
-			if about, ok := companyclass.CachedAbout(id); ok {
+			if about, okc := companyclass.CachedAbout(id); okc {
 				leads[i].CompanyDescription = about
-				continue
-			}
-		}
-		i := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			select {
-			case <-ctx.Done():
-				return
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			}
-			dom := companyclass.NormalizeDomain(leads[i].CompanyDomain)
-			// Keep raw shortener host so EnrichAbout can resolve redirects.
-			if dom == "" {
-				dom = strings.TrimSpace(leads[i].CompanyDomain)
-			}
-			name := strings.TrimSpace(leads[i].CompanyName)
-			id := idByIdx[i]
-			k := key{dom, strings.ToLower(name), id}
-			mu.Lock()
-			if about, ok := runCache[k]; ok {
-				if about != "" {
+				fromCache = true
+			} else if cached != nil {
+				if about, okc := cached[id]; okc && companyclass.HasUsableAbout(about) {
 					leads[i].CompanyDescription = about
-				}
-				mu.Unlock()
-				return
-			}
-			mu.Unlock()
-			in := companyclass.Input{
-				CompanyID:   id,
-				Name:        name,
-				Domain:      dom,
-				SourceURL:   strings.TrimSpace(leads[i].CompanyLinkedInURL),
-				Description: strings.TrimSpace(leads[i].CompanyDescription),
-			}
-			companyclass.EnrichAbout(ctx, &in)
-			about := strings.TrimSpace(in.Description)
-			mu.Lock()
-			runCache[k] = about
-			if about != "" {
-				leads[i].CompanyDescription = about
-				if in.Domain != "" && companyclass.NormalizeDomain(in.Domain) != "" {
-					leads[i].CompanyDomain = in.Domain
+					fromCache = true
+					companyclass.StoreCachedAbout(id, about)
 				}
 			}
-			mu.Unlock()
-			if id != "" && companyclass.HasUsableAbout(about) && s.store != nil {
-				_ = s.store.SaveCompanyAbout(ctx, id, name, in.Domain, about)
-			}
-		}()
-	}
-	wg.Wait()
-
-	ok := 0
-	for i := range leads {
-		if companyclass.HasUsableAbout(leads[i].CompanyDescription) {
-			ok++
 		}
+		if companyclass.HasUsableAbout(leads[i].CompanyDescription) {
+			bySource[companyclass.AboutSourceCache]++
+			ok++
+			continue
+		}
+		// Unverified: empty Clay description — fail-closed at QualifyLead.
+		bySource[companyclass.AboutSourceNone]++
+		_ = fromCache
 	}
-	return ok
+	return ok, bySource
 }
 
 

@@ -224,8 +224,8 @@ func looksLikeHiringProof(u string) bool {
 		strings.Contains(u, "careers")
 }
 
-// fetchMultiSignalClayLeads pulls people for the full signal mix at the size
-// needed so ≥40 survive the strict gate after About enrich (wide top-of-funnel).
+// fetchMultiSignalClayLeads: company-first, 1 person/co, keep 40–50.
+// FIND COMPANIES pulls 300–500 inside SearchCompanyFirst.
 func (s *server) fetchMultiSignalClayLeads(ctx context.Context, campaignID string, targets map[string]int) ([]clay.PersonLead, string) {
 	cfg, _, err := s.store.GetCampaignConfig(ctx, campaignID)
 	if err != nil {
@@ -233,13 +233,7 @@ func (s *server) fetchMultiSignalClayLeads(ctx context.Context, campaignID strin
 	}
 	opt := clay.OptionsFromEnv()
 	opt.JobChangeOnly = false
-	// 500–1000 raw candidates → strict gate nets ~40+ qualified.
-	if opt.MaxLeads < 500 {
-		opt.MaxLeads = clay.DefaultMaxLeads
-	}
-	if opt.MaxLeads > 1000 {
-		opt.MaxLeads = 1000
-	}
+	opt.MaxLeads = clay.KeepLeadsTarget(opt.MaxLeads)
 	if opt.MaxRegions < 3 {
 		opt.MaxRegions = 4
 	}
@@ -253,19 +247,20 @@ func (s *server) fetchMultiSignalClayLeads(ctx context.Context, campaignID strin
 	if err != nil {
 		return nil, "ICP not ready for discovery: " + err.Error()
 	}
-	// Bias query order toward this run's targets (still all three kinds).
 	_ = targets
 	leads, note, stats := s.fetchClayLeads(ctx, exp)
 	s.logger.Info("mixed discovery funnel",
 		"campaign", campaignID,
-		"candidates_pulled", stats.CandidatesPulled,
+		"companies_pulled", stats.CompaniesPulled,
+		"companies_qualified", stats.CompaniesQualified,
+		"people_pulled", stats.PeoplePulled,
 		"about_success_pct", stats.AboutSuccessPct,
 		"kept_after_gate", stats.KeptAfterGate,
-		"competitors_rejected", stats.CompetitorsRejected,
+		"competitors_flagged", stats.CompetitorsFlagged,
 	)
 	if note == "" {
-		note = fmt.Sprintf("pulled=%d about=%.0f%% kept=%d competitors=%d",
-			stats.CandidatesPulled, stats.AboutSuccessPct, stats.KeptAfterGate, stats.CompetitorsRejected)
+		note = fmt.Sprintf("companies=%d qualified=%d people=%d kept=%d",
+			stats.CompaniesPulled, stats.CompaniesQualified, stats.PeoplePulled, stats.KeptAfterGate)
 	}
 	return leads, note
 }
@@ -278,12 +273,7 @@ func (s *server) fetchJobChangeLeads(ctx context.Context, campaignID string) ([]
 	}
 	opt := clay.OptionsFromEnv()
 	opt.JobChangeOnly = true
-	if opt.MaxLeads < 500 {
-		opt.MaxLeads = clay.DefaultMaxLeads
-	}
-	if opt.MaxLeads > 1000 {
-		opt.MaxLeads = 1000
-	}
+	opt.MaxLeads = clay.KeepLeadsTarget(opt.MaxLeads)
 	exp, err := clay.ExportOptimized(cfg, opt)
 	if err != nil {
 		return nil, "ICP not ready for discovery: " + err.Error()

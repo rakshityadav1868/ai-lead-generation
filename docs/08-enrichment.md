@@ -32,7 +32,13 @@ Clay free people search does **not** return full company About. Per-company enri
 
 ## Historical
 
-Earlier docs described multi-stage **company** enrichment (website crawl, research graph, email finders). That logic may still exist under `internal/research`, `internal/people`, provider bridges — it is **not** the default dashboard discovery enrichment path.
+**Product discovery path:** company About / description comes **only from Clay**
+(FIND COMPANIES / people firmographics). Scout does **not** scrape company
+websites, run headless Chrome, fetch DuckDuckGo snippets, or read LinkedIn
+profiles for data. LinkedIn is used only for outbound automation.
+
+Earlier research/crawl packages under `internal/research` may still exist for
+CLI experiments — they are **not** the default dashboard discovery path.
 
 ## Related
 

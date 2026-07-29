@@ -224,11 +224,12 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 		IndustryEntries  []campaign.IndustryEntry `json:"industry_entries"`
 		CompanySizes     []string                 `json:"company_sizes"`
 		Regions          []string                 `json:"regions"`
-		EndMarkets       []string                 `json:"end_markets"`
-		NeedTriggers     []string                 `json:"need_triggers"`
-		JobChangeMaxDays int                      `json:"job_change_max_days"`
-		Competitors      []string                 `json:"competitors"`
-		BuyingSignals    []string                 `json:"buying_signals"`
+		EndMarkets        []string                 `json:"end_markets"`
+		NeedTriggers      []string                 `json:"need_triggers"`
+		ObservableProxies []string                 `json:"observable_proxies"`
+		JobChangeMaxDays  int                      `json:"job_change_max_days"`
+		Competitors       []string                 `json:"competitors"`
+		BuyingSignals     []string                 `json:"buying_signals"`
 	}
 	if err := json.Unmarshal(raw, &draft); err != nil {
 		return
@@ -268,12 +269,18 @@ func applyICPJSONOverlay(cfg *campaign.CampaignConfig, raw []byte) {
 	if len(cfg.CompetitorURLs) == 0 && len(draft.Competitors) > 0 {
 		cfg.CompetitorURLs = draft.Competitors
 	}
-	// Always prefer ICP JSON for need / end-market when present (qualify gate).
+	// Always prefer ICP JSON for need / end-market / proxies when present (qualify gate).
 	if len(draft.NeedTriggers) > 0 {
 		cfg.IdealCustomer.NeedTriggers = draft.NeedTriggers
 	}
 	if len(draft.EndMarkets) > 0 {
 		cfg.IdealCustomer.EndMarkets = draft.EndMarkets
+	}
+	if len(draft.ObservableProxies) > 0 {
+		cfg.IdealCustomer.ObservableProxies = draft.ObservableProxies
+	} else if len(cfg.IdealCustomer.ObservableProxies) == 0 && len(cfg.IdealCustomer.NeedTriggers) > 0 {
+		// Back-compat: older ICPs without proxies still drive company-first keywords.
+		cfg.IdealCustomer.ObservableProxies = append([]string{}, cfg.IdealCustomer.NeedTriggers...)
 	}
 	// Competitors also land in exclusions for name blocks.
 	if len(draft.Competitors) > 0 {

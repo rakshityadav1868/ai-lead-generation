@@ -16,6 +16,7 @@ func TestClassifyPage(t *testing.T) {
 		{"/pricing", "", types.PageTypePricing},
 		{"/pricing/plans", "", types.PageTypePricing},
 		{"/features/payments", "", types.PageTypeFeatures},
+		{"/solutions/saas", "", types.PageTypeCustomers},
 		{"/customers/stories", "", types.PageTypeCustomers},
 		{"/case-studies/zoom", "", types.PageTypeCaseStudies},
 		{"/about/company", "", types.PageTypeAbout},

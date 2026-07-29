@@ -19,8 +19,11 @@ func classifyByURL(path string) types.PageType {
 	switch {
 	case hasAnyPrefix(p, "pricing", "price", "plans", "plan"):
 		return types.PageTypePricing
-	case hasAnyPrefix(p, "feature", "product", "platform", "solution", "capability", "capabilities"):
+	case hasAnyPrefix(p, "feature", "product", "platform", "capability", "capabilities"):
 		return types.PageTypeFeatures
+	// Solutions pages describe who the product is for → treat as customers signal.
+	case hasAnyPrefix(p, "solution"):
+		return types.PageTypeCustomers
 	case hasAnyPrefix(p, "customer", "client", "success-stor", "success_stor"):
 		return types.PageTypeCustomers
 	case hasAnyPrefix(p, "case-stud", "case_stud", "usecase", "use-case", "stories", "story"):

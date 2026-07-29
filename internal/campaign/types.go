@@ -76,6 +76,11 @@ type IdealCustomer struct {
 	// e.g. "trains or hosts own models (GPU)", "builds client websites for customers".
 	// Title match alone is never enough without at least one trigger when present.
 	NeedTriggers []string `json:"need_triggers,omitempty"`
+	// ObservableProxies = public-website/LinkedIn-About conditions that stand in for
+	// need_triggers at company-search time (verifiable without private data).
+	// e.g. "usage-tiered pricing page", "API/developer product", "AI/infra product".
+	// Generated per campaign from need_triggers — never hardcoded product rules.
+	ObservableProxies []string `json:"observable_proxies,omitempty"`
 	// EmployeeMin/Max are deprecated — product uses company_sizes labels only
 	// (SMB / Mid Market / Enterprise). Kept for JSON compat; always zeroed on export.
 	EmployeeMin int `json:"employee_min,omitempty"`

@@ -40,8 +40,11 @@ type ICPCriteria struct {
 	// EndMarkets / NeedTriggers: company must look like a real buyer, not title-only.
 	EndMarkets       []string
 	NeedTriggers     []string
-	JobChangeMaxDays int
-	TargetTitles     []string
+	// ObservableProxies: public About/website stand-ins used at company-first pull.
+	// When set, company-fit prefers these for search+gate; person gate still uses NeedTriggers.
+	ObservableProxies []string
+	JobChangeMaxDays  int
+	TargetTitles      []string
 }
 
 // CriteriaFromExport maps a Clay ExportRequest (already built from campaign ICP)
@@ -55,16 +58,17 @@ func CriteriaFromExport(exp *ExportRequest) ICPCriteria {
 		days = 150
 	}
 	return ICPCriteria{
-		Industries:       append([]string{}, exp.Industries...),
-		IndustryEntries:  append([]campaign.IndustryEntry{}, exp.IndustryEntries...),
-		CompanySizes:     append([]string{}, exp.CompanySizes...),
-		Regions:          append([]string{}, exp.Regions...),
-		Exclusions:       append([]string{}, exp.ExcludeCompanies...),
-		Competitors:      append([]string{}, exp.CompetitorURLs...), // URLs still useful as substring blocks
-		EndMarkets:       append([]string{}, exp.EndMarkets...),
-		NeedTriggers:     append([]string{}, exp.NeedTriggers...),
-		JobChangeMaxDays: days,
-		TargetTitles:     append([]string{}, exp.Titles...),
+		Industries:        append([]string{}, exp.Industries...),
+		IndustryEntries:   append([]campaign.IndustryEntry{}, exp.IndustryEntries...),
+		CompanySizes:      append([]string{}, exp.CompanySizes...),
+		Regions:           append([]string{}, exp.Regions...),
+		Exclusions:        append([]string{}, exp.ExcludeCompanies...),
+		Competitors:       append([]string{}, exp.CompetitorURLs...), // URLs still useful as substring blocks
+		EndMarkets:        append([]string{}, exp.EndMarkets...),
+		NeedTriggers:      append([]string{}, exp.NeedTriggers...),
+		ObservableProxies: append([]string{}, exp.ObservableProxies...),
+		JobChangeMaxDays:  days,
+		TargetTitles:      append([]string{}, exp.Titles...),
 	}
 }
 
@@ -109,6 +113,10 @@ func QualifyLead(icp ICPCriteria, lead PersonLead) QualifyDecision {
 	d.SizeMatch = sizeMatch(icp, lead)
 	d.RegionMatch = regionMatch(icp, lead)
 	d.NotExcluded = notExcluded(icp, lead)
+	// Same-product sellers fail not_excluded-style gate (buyer vs competitor).
+	if d.NotExcluded.OK && isCompetitorProductSeller(icp, lead) {
+		d.NotExcluded = matchFalse("company sells same product category (competitor, not buyer)")
+	}
 	d.NeedTriggerMatch = needTriggerMatch(icp, lead)
 	d.TitleMatch = titleMatch(icp, lead)
 	d.SignalRecency = signalRecencyMatch(icp, lead)
@@ -954,13 +962,16 @@ func regionMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 // Fail-closed (not soft-pass): empty About or empty triggers must NOT silently
 // qualify CFOs at wrong-fit companies. Skip = not OK in QualifyLead (same as hard fail
 // for qualification; UI can still surface "needs review" via FailReasons).
+//
+// Matching order: observable proxies (public About language) → need_triggers → end_markets.
 func needTriggerMatch(icp ICPCriteria, lead PersonLead) MatchResult {
+	proxies := usableNeedTriggers(icp.ObservableProxies)
 	triggers := usableNeedTriggers(icp.NeedTriggers)
 	if len(triggers) == 0 {
 		// Fall back to end_markets as weak need language if triggers unset.
 		triggers = usableNeedTriggers(icp.EndMarkets)
 	}
-	if len(triggers) == 0 {
+	if len(proxies) == 0 && len(triggers) == 0 {
 		// No config = cannot claim ICP fit on need. Fail closed so discovery
 		// does not ignore step-3 need triggers that failed to load/persist.
 		return matchSkip("need triggers not configured on campaign ICP")
@@ -977,7 +988,11 @@ func needTriggerMatch(icp ICPCriteria, lead PersonLead) MatchResult {
 		return matchSkip("no company about — cannot verify need triggers")
 	}
 
-	if matchNeedTriggers(blob, triggers) {
+	// Prefer observable proxies first — they are the public stand-ins for hidden triggers.
+	if len(proxies) > 0 && matchNeedTriggers(blob, proxies) {
+		return matchTrue("observable proxy matched in company about")
+	}
+	if len(triggers) > 0 && matchNeedTriggers(blob, triggers) {
 		return matchTrue("need trigger matched in company about")
 	}
 	// End-market language can still pass if triggers are very specific and about is partial.
@@ -1062,36 +1077,63 @@ func notExcluded(icp ICPCriteria, lead PersonLead) MatchResult {
 	if name == "" {
 		return matchFalse("empty company name")
 	}
-	for _, ex := range icp.Exclusions {
-		ex = strings.ToLower(strings.TrimSpace(ex))
-		if ex == "" {
-			continue
+	domain := strings.ToLower(strings.TrimSpace(lead.CompanyDomain))
+	domain = strings.TrimPrefix(domain, "https://")
+	domain = strings.TrimPrefix(domain, "http://")
+	domain = strings.TrimPrefix(domain, "www.")
+	if i := strings.Index(domain, "/"); i >= 0 {
+		domain = domain[:i]
+	}
+	// Host without TLD for soft brand match (chargebee.com → chargebee).
+	domainBrand := domain
+	if i := strings.LastIndex(domainBrand, "."); i > 0 {
+		domainBrand = domainBrand[:i]
+		if j := strings.LastIndex(domainBrand, "."); j >= 0 {
+			domainBrand = domainBrand[j+1:]
 		}
+	}
+	liURL := strings.ToLower(strings.TrimSpace(lead.CompanyLinkedInURL))
+
+	matchBlock := func(raw string) bool {
+		ex := strings.ToLower(strings.TrimSpace(raw))
+		if ex == "" {
+			return false
+		}
+		exNorm := strings.ReplaceAll(ex, ".io", "")
+		exNorm = strings.ReplaceAll(exNorm, ".com", "")
+		exNorm = strings.ReplaceAll(exNorm, " ", "")
+		nameNorm := strings.ReplaceAll(name, " ", "")
 		if name == ex || strings.Contains(name, ex) || strings.Contains(ex, name) {
+			return true
+		}
+		if len(exNorm) >= 4 && (strings.Contains(nameNorm, exNorm) || strings.Contains(exNorm, nameNorm)) {
+			return true
+		}
+		if domain != "" && (domain == ex || strings.Contains(domain, ex) || strings.Contains(ex, domain) ||
+			(len(domainBrand) >= 4 && (domainBrand == exNorm || strings.Contains(exNorm, domainBrand)))) {
+			return true
+		}
+		if strings.Contains(ex, "linkedin.com") {
+			slug := lastPathSegment(ex)
+			if slug != "" && (strings.Contains(name, slug) || strings.Contains(liURL, slug)) {
+				return true
+			}
+		}
+		if liURL != "" && len(exNorm) >= 4 && strings.Contains(liURL, exNorm) {
+			return true
+		}
+		return false
+	}
+
+	for _, ex := range icp.Exclusions {
+		if matchBlock(ex) {
 			return matchFalse("company in exclusions: " + strings.TrimSpace(ex))
 		}
 	}
 	for _, c := range icp.Competitors {
 		raw := strings.TrimSpace(c)
-		c = strings.ToLower(raw)
-		if c == "" {
-			continue
-		}
-		// Competitors may be URLs or brand names (Apollo.io, SalesLoft, Outreach).
-		cNorm := strings.ReplaceAll(c, ".io", "")
-		cNorm = strings.ReplaceAll(cNorm, ".com", "")
-		cNorm = strings.ReplaceAll(cNorm, " ", "")
-		nameNorm := strings.ReplaceAll(name, " ", "")
-		if strings.Contains(name, c) || strings.Contains(c, name) ||
-			(len(cNorm) >= 4 && (strings.Contains(nameNorm, cNorm) || strings.Contains(cNorm, nameNorm))) {
+		if matchBlock(raw) {
 			return matchFalse("company is a competitor: " + raw)
-		}
-		// LinkedIn company URL path slug match.
-		if strings.Contains(c, "linkedin.com") {
-			slug := lastPathSegment(c)
-			if slug != "" && strings.Contains(name, slug) {
-				return matchFalse("company is a competitor")
-			}
 		}
 	}
 	// Title can carry competitor brands ("ex Outreach", "Apollo power user").
@@ -1104,7 +1146,138 @@ func notExcluded(icp ICPCriteria, lead PersonLead) MatchResult {
 			return matchFalse("title references competitor: " + c)
 		}
 	}
+	// Description naming a known competitor as "we" identity is rare; brand-in-about
+	// alone is not enough (buyers mention competitors). Name/domain already covered.
 	return matchTrue("not excluded")
+}
+
+// isCompetitorProductSeller is true when Clay About describes the company as
+// *selling* the same product space the campaign is built around (need triggers /
+// observable proxies), rather than *needing* that product as a buyer.
+//
+// Example: user sells usage-based billing → "Subscription billing platform for
+// SaaS companies" is a competitor; "We use usage-based billing for our API"
+// is a buyer. Rules-only on Clay description — no scrape, no heavy LLM.
+//
+// Templates require the product phrase itself in a seller pattern so ordinary
+// SaaS cos ("workflow automation platform for revenue teams") are not blocked
+// when the ICP product space is billing.
+//
+// Buyer override is product-anchored only ("we use <product>", not bare "using ")
+// so sellers that say "using modern APIs" still fail as competitors.
+func isCompetitorProductSeller(icp ICPCriteria, lead PersonLead) bool {
+	desc := strings.ToLower(strings.TrimSpace(lead.CompanyDescription))
+	if desc == "" {
+		return false
+	}
+
+	var productPhrases []string
+	seen := map[string]bool{}
+	for _, src := range [][]string{icp.ObservableProxies, icp.NeedTriggers, icp.EndMarkets} {
+		for _, t := range usableNeedTriggers(src) {
+			low := strings.ToLower(strings.TrimSpace(t))
+			if low == "" || len(low) < 6 || seen[low] {
+				continue
+			}
+			// Prefer multi-word product phrases (e.g. "subscription billing").
+			if len(strings.Fields(low)) < 2 {
+				continue
+			}
+			seen[low] = true
+			productPhrases = append(productPhrases, low)
+		}
+	}
+	if len(productPhrases) == 0 {
+		return false
+	}
+
+	for _, p := range productPhrases {
+		// Strong seller: co claims to provide/sell this product. Always competitor.
+		// Never cancelled by incidental "using " elsewhere in the About.
+		strongSeller := []string{
+			"we provide " + p,
+			"we offer " + p,
+			"we build " + p,
+			"we sell " + p,
+			"provides " + p,
+			"offers " + p,
+			"leading " + p,
+			"our " + p + " platform",
+			"our " + p + " software",
+			"our " + p + " product",
+		}
+		for _, tmpl := range strongSeller {
+			if strings.Contains(desc, tmpl) {
+				return true
+			}
+		}
+
+		// Weak seller phrasing (product as platform/software). Cancel only when
+		// About clearly says they *use* that product (buyer), not sell it.
+		weakSeller := []string{
+			p + " platform",
+			p + " software",
+			p + " solution",
+			p + " product",
+			p + " for saas",
+			p + " for software",
+		}
+		weakHit := false
+		for _, tmpl := range weakSeller {
+			if strings.Contains(desc, tmpl) {
+				weakHit = true
+				break
+			}
+		}
+		if !weakHit {
+			continue
+		}
+		if productAnchoredBuyer(desc, p) {
+			// e.g. "We use a subscription billing platform for our API"
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// productAnchoredBuyer is true when desc says the company uses/buys product phrase p.
+// Bare "using " / "evaluate " without the product phrase do NOT match.
+func productAnchoredBuyer(desc, productPhrase string) bool {
+	p := strings.ToLower(strings.TrimSpace(productPhrase))
+	if p == "" {
+		return false
+	}
+	// Product-anchored only — never bare "using " / "evaluate ".
+	patterns := []string{
+		"we use " + p,
+		"we use a " + p,
+		"we use the " + p,
+		"using " + p,
+		"using a " + p,
+		"using the " + p,
+		"powered by " + p,
+		"migrating to " + p,
+		"switched to " + p,
+		"looking for " + p,
+		"looking for a " + p,
+		"evaluate " + p,
+		"evaluating " + p,
+		"customer of " + p,
+		"built on top of " + p,
+		"our stack includes " + p,
+	}
+	for _, a := range patterns {
+		if strings.Contains(desc, a) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsCompetitorProductSellerForTest exposes isCompetitorProductSeller for unit tests.
+func IsCompetitorProductSellerForTest(icp ICPCriteria, lead PersonLead) bool {
+	return isCompetitorProductSeller(icp, lead)
 }
 
 func titleMatch(icp ICPCriteria, lead PersonLead) MatchResult {

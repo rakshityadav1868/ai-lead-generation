@@ -22,18 +22,31 @@ func NewCustomerUnderstandingExtractor(provider llm.Provider, pm *prompts.Manage
 			promptManager: pm,
 			name:          "customer_understanding",
 			promptName:    "customer_understanding",
+			// Include solutions/use-case pages (classified as features/case_studies)
+			// — product sites like alguna.com put ICP language on /solutions/* and /use-cases/*.
 			targetTypes: []types.PageType{
 				types.PageTypeCustomers,
 				types.PageTypeCaseStudies,
 				types.PageTypeHomepage,
 				types.PageTypeAbout,
+				types.PageTypeFeatures,   // /solutions/*, /product/*
+				types.PageTypeEnterprise, // enterprise ICP pages
+				types.PageTypePricing,    // often "built for SaaS / AI companies"
 			},
 			entityType:      graph.NodeTypeCustomer,
 			skipIfNoTargets: false,
-			maxPromptTokens: 800,
+			// 800 was too tight — models returned thin/empty customer lists.
+			maxPromptTokens: 1400,
 			rules: loader.SectionSelector{
-				IncludeHeadings:   []string{"customer", "client", "persona", "who uses", "target", "audience", "role", "team"},
-				PreferredKeywords: []string{"industry", "case study", "solutions"},
+				IncludeHeadings: []string{
+					"customer", "client", "persona", "who uses", "who it's for",
+					"target", "audience", "role", "team", "industry", "solution",
+					"use case", "built for", "for teams", "for companies",
+				},
+				PreferredKeywords: []string{
+					"industry", "case study", "solutions", "saas", "fintech",
+					"ai companies", "revenue", "billing", "enterprise", "startup",
+				},
 			},
 		},
 	}

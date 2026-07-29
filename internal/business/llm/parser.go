@@ -162,11 +162,41 @@ func validateParsedEntity(e *ParsedEntity) error {
 	if strings.TrimSpace(e.Type) == "" {
 		return fmt.Errorf("entity type is empty")
 	}
+	// Normalize common LLM type aliases before validity check.
+	e.Type = normalizeEntityType(e.Type)
 	if !graph.IsValidNodeType(graph.NodeType(e.Type)) {
 		return fmt.Errorf("invalid entity type: %s", e.Type)
 	}
 	e.Confidence = clampConfidence(e.Confidence)
+	// Models often omit confidence; 0 would drop every entity at minConfidence=40
+	// and produced customers=0 with a successful extractor run (alguna.com).
+	if e.Confidence == 0 {
+		e.Confidence = 70
+	}
 	return nil
+}
+
+// normalizeEntityType maps LLM drift aliases onto closed graph node types.
+func normalizeEntityType(t string) string {
+	t = strings.ToLower(strings.TrimSpace(t))
+	switch t {
+	case "customer_segment", "target_customer", "target_customers", "segment",
+		"audience", "buyer", "buyer_segment", "icp_segment", "named_customer",
+		"client", "clients", "customers":
+		return string(graph.NodeTypeCustomer)
+	case "persona", "buyer_role", "decision_maker", "buyerpersona", "role":
+		return string(graph.NodeTypeBuyerPersona)
+	case "products", "product_name", "offering", "service":
+		return string(graph.NodeTypeProduct)
+	case "features", "capability", "capabilities":
+		return string(graph.NodeTypeFeature)
+	case "use_cases", "usecase", "use-case":
+		return string(graph.NodeTypeUseCase)
+	case "industries", "vertical", "verticals":
+		return string(graph.NodeTypeIndustry)
+	default:
+		return t
+	}
 }
 
 // validateParsedRelationship checks that a parsed relationship has required fields.

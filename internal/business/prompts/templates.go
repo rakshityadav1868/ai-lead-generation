@@ -165,6 +165,7 @@ Output JSON only in this format:
     {
       "type": "customer",
       "value": "Customer Segment / Named Customer",
+      "confidence": 80,
       "properties": {
         "industry": "Industry name",
         "company_size": "smb|mid_market|enterprise|startup",
@@ -177,6 +178,7 @@ Output JSON only in this format:
     {
       "type": "buyer_persona",
       "value": "Role Title (e.g., CTO, VP Engineering)",
+      "confidence": 75,
       "properties": {
         "is_buyer": "true|false"
       },
@@ -188,46 +190,35 @@ Output JSON only in this format:
 }
 
 Rules:
-- Max 5 entities. Max 2 evidence snippets per entity.
+- REQUIRED: return at least 2-5 "customer" entities when the product has a clear ICP.
+- confidence is REQUIRED on every entity (integer 50-100). Never omit it.
+- type must be exactly "customer" or "buyer_persona" (not customer_segment / audience / role).
+- Max 8 entities. Max 2 evidence snippets per entity.
 - Identify the customer segments the product is clearly designed for.
 
 Customer segments may be stated explicitly or strongly implied by the product,
-features, integrations, workflows, terminology, or problems the website describes.
+features, integrations, workflows, terminology, solutions pages, or use-case pages.
 
-Infer customer segments only when the evidence strongly supports them.
+Infer customer segments when solutions/use-case pages name industries or company types
+(e.g. "for SaaS", "for AI companies", "for fintech", "for revenue teams").
 
-Examples:
+Examples of good customer values:
+- B2B SaaS companies
+- AI / AI-agent companies
+- Fintech companies
+- Product-led growth SaaS
+- Sales-led B2B software
+- Multi-entity software companies
 - Ecommerce companies
-- Healthcare providers
-- Manufacturing companies
-- Financial institutions
-- Marketing agencies
-- Software companies
-- Developers
-- Engineering teams
-- IT operations teams
-- Customer support teams
-- Sales teams
-- HR teams
+- Software companies with usage-based pricing
+
+Named logos from case studies are also "customer" with is_named=true.
+
+Prefer customer segments over buyer personas when the site describes who it serves.
+Buyer personas only when roles are clear (CFO, Head of Revenue, Founder, etc.).
 
 Do NOT invent audiences unrelated to the product.
-Prefer extracting customer segments over buyer personas when the website clearly describes
-who the product serves but not who makes the purchasing decision.
-
-Buyer personas may be extracted when the website explicitly mentions a role OR when the
-product is clearly designed for a specific operator.
-
-Examples:
-- Developers for an API platform
-- Finance teams for accounting software
-- IT administrators for infrastructure software
-- Customer support managers for helpdesk software
-- Sales operations teams for CRM software
-
-Do not invent executive buyers unless the website clearly supports them.
 - Omit empty fields.
-- Never invent unsupported customer segments.
-- Strongly supported inferences are allowed when grounded in the website content.
 - Never output "unknown".
 - Strictly JSON. No markdown fences. No explanations.`
 

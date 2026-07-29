@@ -329,6 +329,12 @@ RULES:
 - need_triggers (REQUIRED, 2-6): conditions on the company that make them a real buyer of THIS product.
   e.g. "trains or fine-tunes models in-house", "hosts inference on own GPUs", "builds websites for clients".
   WRONG: only "uses AI" or only "privacy-conscious". RIGHT: concrete work that creates the need.
+- observable_proxies (REQUIRED, 2-6): ONE public, verifiable stand-in per need_trigger.
+  Must be checkable from the company's website or LinkedIn About AND usable as a company-search cue.
+  Hidden internals like "billing model" or "uses competitor X" are NOT proxies — replace with what
+  a stranger can see: "API/developer product", "usage-tiered pricing page", "AI/infra product",
+  "subscription SaaS pricing", "self-serve docs / developer portal".
+  Decide proxies from THIS campaign's product (nothing hardcoded product-wide).
 - competitors (REQUIRED, 3-8): brand names or LinkedIn company URLs in the SAME product category.
   People at these companies must never become leads (same-category drop).
 - industries: 3-5 short sector LABELS for Clay filters (e.g. "B2B SaaS", "Developer Tools").
@@ -348,6 +354,7 @@ Return JSON with exactly these fields:
   "job_titles": ["..."],
   "end_markets": ["AI companies that train or host their own models"],
   "need_triggers": ["trains or fine-tunes models in-house", "runs self-hosted GPU inference"],
+  "observable_proxies": ["AI/infra product", "GPU or model-training language on About", "developer/API docs"],
   "industries": ["B2B SaaS", "Developer Tools"],
   "industry_entries": [
     {
@@ -396,17 +403,19 @@ type generatedICP struct {
 	// EndMarkets = who the ideal company sells to / business model (not titles).
 	EndMarkets []string `json:"end_markets,omitempty"`
 	// NeedTriggers = company conditions that create product demand.
-	NeedTriggers     []string                `json:"need_triggers,omitempty"`
-	Industries       []string                `json:"industries"`
-	IndustryEntries  []campaignIndustryEntry `json:"industry_entries,omitempty"`
-	CompanySizes     []string                `json:"company_sizes"`
-	CompanyTypes     []string                `json:"company_types"`
-	Regions          []string                `json:"regions"`
-	Exclusions       []string                `json:"exclusions"`
-	Competitors      []string                `json:"competitors"`
-	Keywords         []string                `json:"keywords"`
-	BuyingSignals    []string                `json:"buying_signals"`
-	JobChangeMaxDays int                     `json:"job_change_max_days"`
+	NeedTriggers []string `json:"need_triggers,omitempty"`
+	// ObservableProxies = public About/website stand-ins for need_triggers (company search).
+	ObservableProxies []string                `json:"observable_proxies,omitempty"`
+	Industries        []string                `json:"industries"`
+	IndustryEntries   []campaignIndustryEntry `json:"industry_entries,omitempty"`
+	CompanySizes      []string                `json:"company_sizes"`
+	CompanyTypes      []string                `json:"company_types"`
+	Regions           []string                `json:"regions"`
+	Exclusions        []string                `json:"exclusions"`
+	Competitors       []string                `json:"competitors"`
+	Keywords          []string                `json:"keywords"`
+	BuyingSignals     []string                `json:"buying_signals"`
+	JobChangeMaxDays  int                     `json:"job_change_max_days"`
 }
 
 // campaignIndustryEntry mirrors campaign.IndustryEntry in the ICP JSON blob.
@@ -482,8 +491,9 @@ func hardenGeneratedICP(icp *generatedICP) {
 	if len(icp.Exclusions) == 0 {
 		icp.Exclusions = []string{"intern", "student", "recruiter"}
 	}
-	// Need triggers + end markets: drop empties; keep model output when present.
+	// Need triggers + end markets + observable proxies: drop empties; keep model output.
 	icp.NeedTriggers = cleanStringList(icp.NeedTriggers)
+	icp.ObservableProxies = cleanStringList(icp.ObservableProxies)
 	icp.EndMarkets = cleanStringList(icp.EndMarkets)
 	icp.Competitors = cleanStringList(icp.Competitors)
 	// If model forgot need/end, seed weak but non-empty defaults from product
@@ -497,6 +507,11 @@ func hardenGeneratedICP(icp *generatedICP) {
 		icp.EndMarkets = []string{
 			"companies that would actually buy this product (edit: name end market)",
 		}
+	}
+	// Proxies: if model omitted them, restate need_triggers as public-searchable proxies
+	// (better than empty — company-first search uses these keywords).
+	if len(icp.ObservableProxies) == 0 {
+		icp.ObservableProxies = append([]string{}, icp.NeedTriggers...)
 	}
 	// Merge competitor brands into exclusions for dual path (qualify checks both).
 	seenEx := map[string]bool{}

@@ -10,7 +10,15 @@ import "strings"
 //	  && complementary products         → partner
 //	else                                → normal  (no badge)
 //
+// CATEGORY-STRICT competitor rule:
+// A company is a competitor ONLY when product_category == user product_category
+// (e.g. payments_billing == payments_billing). Never tag from shared
+// "revenue/monetization" themes, person roles (CRO/Head of Revenue), or vague
+// About language. Services agencies, support tools, and vertical SaaS must not
+// be competitors of a billing product.
+//
 // Partner REQUIRES buyer overlap. Diff category alone is never Partner.
+// Flag-not-hide: callers must surface competitors, never delete them.
 func RelationOf(c Classification, userCategory string, userBuyerIndustries []string) string {
 	userCategory = strings.ToLower(strings.TrimSpace(userCategory))
 	coCat := strings.ToLower(strings.TrimSpace(c.ProductCategory))
@@ -19,6 +27,22 @@ func RelationOf(c Classification, userCategory string, userBuyerIndustries []str
 	}
 	if !allowedProductCategorySet[userCategory] || !allowedProductCategorySet[coCat] {
 		return RelationUnknown
+	}
+
+	// Services / agencies are never product competitors of a software product
+	// category (Ekreative-style false positives).
+	if coCat == CatServicesAgency && userCategory != CatServicesAgency {
+		return RelationNormal
+	}
+	// Weak / uncertain product category → never competitor (false positives from
+	// "revenue" themes on support tools, agencies, vertical SaaS).
+	if c.ProductCategoryConfidence > 0 && c.ProductCategoryConfidence < 0.55 {
+		if userCategory != coCat {
+			// Already different — continue for partner/normal.
+		} else {
+			// Same label but low confidence: do not flag competitor.
+			return RelationUnknown
+		}
 	}
 
 	// Resolve who the *user* sells to for this matrix.
@@ -38,6 +62,8 @@ func RelationOf(c Classification, userCategory string, userBuyerIndustries []str
 		}
 	}
 
+	// Category-strict: competitor requires exact product_category equality.
+	// Shared themes (revenue, monetization, billing *roles*) are irrelevant.
 	sameCategory := userCategory == coCat
 	sameBuyer := buyersOverlap(c.SellsToIndustry, userBuyers)
 
@@ -175,21 +201,39 @@ func InferProductCategoryFromAbout(about, reason string) (cat string, conf float
 	// Order matters: more specific product families before broad lead_gen.
 	// lead_generation is LAST among sales tools so GPU/ATS/consent never
 	// collapse to Scout's default category.
+	// Services / support FIRST so agencies and AI support tools never collapse
+	// into payments_billing or lead_gen from shared "revenue" language.
 	rules := []rule{
+		{CatServicesAgency, []string{
+			"digital transformation services", "consultancy", "professional services firm",
+			"agency services", "software development agency", "web development agency",
+			"design agency", "marketing agency", "it services", "outsourcing services",
+			"custom software development", "staff augmentation", "nearshore", "offshore development",
+			"we build software for", "client projects", "full-service agency",
+		}, 0.85},
+		{CatCustomerSupport, []string{
+			"customer support", "helpdesk", "customer success platform", "ai support",
+			"support automation", "ticket management", "customer service ai",
+			"support agent", "conversational support", "cx platform",
+		}, 0.82},
 		{CatRecruitingATS, []string{"applicant tracking", " ai-native ats", "all-in-one ats", "recruiting platform", "ats for", "talent acquisition platform", "hiring teams", "ai recruiting", "recruit with", "source to hire"}, 0.85},
 		{CatSecurityCompliance, []string{"consent management", "cookie consent", "gdpr", "ccpa", "privacy compliance", "kyc and compliance", "compliance platform", "security platform", "data privacy", "consent scope"}, 0.82},
 		{CatDevtools, []string{"gpu cloud", "gpu cluster", "model inference", "mlops", "developer tools", "for developers", "api for developers", "devops", "fine-tune models", "train models", "inference api", "cuda", "kubernetes for ai"}, 0.82},
-		{CatVerticalSaaS, []string{"road maintenance", "for banks", "credit union", "lending automation", "loan ", "kyc compliance", "for lenders", "investor relations", "for dental", "for clinics", "industry-specific saas"}, 0.8},
+		{CatVerticalSaaS, []string{"road maintenance", "for banks", "credit union", "lending automation", "loan ", "kyc compliance", "for lenders", "investor relations", "for dental", "for clinics", "industry-specific saas", "vertical saas"}, 0.8},
 		{CatSalesEngagement, []string{"sales engagement", "dialer", "sequenc", "cold call", "power dial", "follow-up automation", "email follow-up", "ai employees for sales", "sales coaching", "revenue activation", "sales enablement"}, 0.78},
 		{CatDataEnrichment, []string{"enrichment", "contact data", "data api", "scraping", "crawl", "email finder"}, 0.75},
 		{CatSalesIntelligence, []string{"sales intelligence", "intent data", "buyer signals", "buying signals platform"}, 0.75},
 		{CatCRM, []string{"crm platform", "customer relationship management"}, 0.75},
 		{CatMarketingAutomation, []string{"marketing automation", "email marketing platform", "ad targeting", "campaign confidence"}, 0.75},
-		{CatCustomerSupport, []string{"customer support", "helpdesk", "customer success platform"}, 0.75},
 		{CatAnalyticsBI, []string{"business intelligence", "analytics platform", "data warehouse", "data pipeline", "jira add-on"}, 0.72},
 		{CatProjectManagement, []string{"project management", "workflow for teams", "jira add-ons for workflow"}, 0.72},
-		{CatPaymentsBilling, []string{"payments platform", "billing software", "invoicing", "subscription billing"}, 0.75},
-		{CatServicesAgency, []string{"digital transformation services", "consultancy", "professional services firm", "agency services"}, 0.7},
+		// Payments/billing: product language only — NOT "revenue", "monetization", or
+		// finance job titles (those caused agency/support false competitors).
+		{CatPaymentsBilling, []string{
+			"payments platform", "billing software", "subscription billing",
+			"payment processing", "invoicing platform", "usage-based billing",
+			"metered billing", "stripe alternative", "billing api", "payment gateway",
+		}, 0.8},
 		// Only when clearly prospecting / lead-gen product (not any B2B SaaS).
 		{CatLeadGeneration, []string{"lead generation", "finds the companies", "prospecting platform", "pipeline generator", "find companies showing", "identifies buying signals", "outbound lead", "ai outbound", "clay-like", "find decision makers"}, 0.8},
 	}
