@@ -1030,7 +1030,7 @@ export default function AgentSetup({
           ];
         });
       } catch (error) {
-        setDraftError(error instanceof Error ? error.message : "Gemini could not fill the setup.");
+        setDraftError(error instanceof Error ? error.message : "The AI could not fill the setup.");
       } finally {
         setDrafting(false);
       }

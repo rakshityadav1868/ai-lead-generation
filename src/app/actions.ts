@@ -39,7 +39,7 @@ import { parseLinkedInLeadCsv } from "@/lib/linkedin-csv";
 import { normalizeLinkedInProfileUrl } from "@/lib/server/firebase";
 import { sendContactFormEmail, sendNewSignupNotification } from "@/lib/server/email";
 import { executeScheduledActionNow } from "@/lib/server/automation";
-import { analyzeWebsiteOrSearch, draftAgentSetupWithGemini } from "@/lib/server/gemini";
+import { analyzeWebsiteOrSearch, draftAgentSetup } from "@/lib/server/llm";
 import { requireActiveSubscription } from "@/lib/server/subscription";
 import { deleteLinkedInAccount, sendLinkedInChatMessage } from "@/lib/server/unipile";
 import type { CampaignStep, SendWindow } from "@/lib/server/types";
@@ -680,7 +680,7 @@ export async function draftAgentSetupAction() {
   const workspace = await requireWorkspace();
   const profile = await getProductProfile(workspace.id);
 
-  return draftAgentSetupWithGemini(profile);
+  return draftAgentSetup(profile);
 }
 
 export async function getSetupProductProfileAction() {

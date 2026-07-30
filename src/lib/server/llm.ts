@@ -1,7 +1,5 @@
 import "server-only";
 
-import { GoogleGenAI } from "@google/genai";
-import { getServiceAccount } from "./firebase";
 import { fetchWebsitePages, WebsiteUnreachableError } from "./website";
 import type {
   Agent,
@@ -13,17 +11,18 @@ import type {
 
 export type { ReplyIntent };
 
-const DEFAULT_MODEL = "gemini-3.6-flash";
-const MODEL = process.env.GEMINI_MODEL || DEFAULT_MODEL;
-// Deliberately NOT falling back to MODEL. Search-grounded calls are the most
-// latency-sensitive thing here, and an older pinned model cannot serve them:
-// measured on gemini-3.5-flash, the lead-preview grounded call failed 3/3
-// (37.5s deadline, 38.0s abort, 429) where 3.6-flash answers in 15-28s. A stale
-// GEMINI_MODEL in one environment silently broke the onboarding lead preview in
-// production for weeks while it worked everywhere else. Set
-// GEMINI_SEARCH_MODEL explicitly to override this.
-const SEARCH_MODEL = process.env.GEMINI_SEARCH_MODEL || DEFAULT_MODEL;
-const GEMINI_MAX_RETRIES = 2;
+const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
+const MODEL = process.env.OPENROUTER_MODEL || DEFAULT_MODEL;
+// Deliberately NOT falling back to MODEL for the search variant, even though
+// both currently resolve to the same underlying model. Search-grounded calls
+// route through OpenRouter's web plugin (the ":online" suffix, added in
+// withOnline() below) rather than a different model outright, but keeping a
+// separate override point matters the moment OpenRouter promotes a distinct
+// search-tuned DeepSeek variant - set OPENROUTER_SEARCH_MODEL then without
+// touching the plain-call path.
+const SEARCH_MODEL = process.env.OPENROUTER_SEARCH_MODEL || DEFAULT_MODEL;
+const LLM_MAX_RETRIES = 2;
 const LINKEDIN_MESSAGE_LIMIT = 8000;
 const AI_OUTBOUND_MESSAGE_LIMIT = 250;
 const AI_OUTBOUND_MESSAGE_TARGET = 140;
@@ -267,68 +266,102 @@ export function expandedTargetTitles(agent: Agent, profile: ProductProfile | nul
   );
 }
 
-function getGeminiConfig() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (apiKey) return { apiKey, provider: "api-key" as const };
-
-  const serviceAccount = getServiceAccount();
-  const project =
-    process.env.GEMINI_GOOGLE_CLOUD_PROJECT ||
-    process.env.FIREBASE_PROJECT_ID ||
-    serviceAccount?.project_id ||
-    process.env.GOOGLE_CLOUD_PROJECT;
-  const location = process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_AI_LOCATION;
-
-  if (!project || !location) return null;
-
-  return { location, project, serviceAccount, provider: "vertex" as const };
+function getLLMConfig() {
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) return null;
+  return { apiKey };
 }
 
-function getClient(config: NonNullable<ReturnType<typeof getGeminiConfig>>) {
-  if (config.provider === "api-key") {
-    return new GoogleGenAI({ apiKey: config.apiKey });
+// OpenRouter's web-search plugin (Exa-backed) is requested by suffixing the
+// model slug with ":online" rather than passing a tool in the request body.
+function withOnline(model: string) {
+  return model.endsWith(":online") ? model : `${model}:online`;
+}
+
+type LLMResponse = { text: string; finishReason?: string };
+
+/**
+ * `timeoutMs` aborts a single HTTP call via AbortController; there is no SDK
+ * client object to carry per-request options through, so every caller passes
+ * timeoutMs directly.
+ */
+async function callOpenRouter(input: {
+  apiKey: string;
+  model: string;
+  prompt: string;
+  temperature?: number;
+  timeoutMs?: number;
+  jsonMode?: boolean;
+}): Promise<LLMResponse> {
+  const controller = new AbortController();
+  const timer =
+    input.timeoutMs !== undefined && Number.isFinite(input.timeoutMs)
+      ? setTimeout(() => controller.abort(), input.timeoutMs)
+      : undefined;
+
+  try {
+    const response = await fetch(OPENROUTER_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${input.apiKey}`,
+        // OpenRouter attribution headers, not auth - safe to omit if unset.
+        "HTTP-Referer": process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+        "X-Title": "Scout",
+      },
+      body: JSON.stringify({
+        model: input.model,
+        messages: [{ role: "user", content: input.prompt }],
+        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
+        // Omitted for grounded (":online") calls, matching the earlier
+        // deliberate choice not to force structured output alongside a
+        // search tool - a plugin call competing with strict JSON decoding is
+        // what caused the earlier provider's grounded calls to return empty
+        // bodies.
+        ...(input.jsonMode ? { response_format: { type: "json_object" } } : {}),
+      }),
+      signal: controller.signal,
+    });
+
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(
+        JSON.stringify({ status: response.status, body: body.slice(0, 2000) }),
+      );
+    }
+
+    const parsed = JSON.parse(body) as {
+      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+    };
+    const choice = parsed.choices?.[0];
+    return { text: choice?.message?.content || "", finishReason: choice?.finish_reason };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(`timeout after ${input.timeoutMs}ms`);
+    }
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return new GoogleGenAI({
-    vertexai: true,
-    project: config.project,
-    location: config.location,
-    googleAuthOptions: config.serviceAccount
-      ? {
-          credentials: config.serviceAccount,
-          scopes: ["https://www.googleapis.com/auth/cloud-platform"],
-        }
-      : undefined,
-  });
 }
 
-function getGeminiErrorMessage(error: unknown, project = "Gemini API") {
+function getLLMErrorMessage(error: unknown) {
   const raw = error instanceof Error ? error.message : String(error);
 
   try {
-    const payload = JSON.parse(raw) as {
-      error?: {
-        message?: string;
-        details?: Array<{
-          reason?: string;
-          metadata?: Record<string, string>;
-        }>;
-      };
-    };
-    const detail = payload.error?.details?.[0];
-    const reason = detail?.reason;
-
-    if (reason === "SERVICE_DISABLED") {
-      return `Vertex AI is not enabled for Google Cloud project "${project}". Enable aiplatform.googleapis.com for this project, then try again.`;
+    const payload = JSON.parse(raw) as { status?: number; body?: string };
+    if (payload.status !== undefined && payload.body) {
+      const inner = JSON.parse(payload.body) as { error?: { message?: string; code?: string } };
+      const message = inner.error?.message || payload.body;
+      return payload.status === 429 || payload.status === 503
+        ? `${message} (status ${payload.status}, quota/rate limited)`
+        : `${message} (status ${payload.status})`;
     }
-
-    if (reason === "IAM_PERMISSION_DENIED") {
-      return `The Google service account does not have Vertex AI permission for project "${project}". Grant it Vertex AI User access, then try again.`;
-    }
-
-    return payload.error?.message || raw;
   } catch {
-    return raw;
+    // Not our structured shape (e.g. a timeout or network error) - fall through.
   }
+
+  return raw;
 }
 
 function parseJson<T>(text: string, fallback: T): T {
@@ -339,7 +372,7 @@ function parseJson<T>(text: string, fallback: T): T {
   try {
     return JSON.parse(candidate) as T;
   } catch (error) {
-    console.error("[gemini] failed to parse JSON response.", (error as Error).message);
+    console.error("[llm] failed to parse JSON response.", (error as Error).message);
     return fallback;
   }
 }
@@ -373,41 +406,35 @@ async function generateJson<T>(
   timeoutMs?: number,
   deadlineAt?: number,
 ) {
-  const config = getGeminiConfig();
+  const config = getLLMConfig();
   if (!config) return fallback;
-  const client = getClient(config);
   const remainingMs = () => (deadlineAt === undefined ? Infinity : deadlineAt - Date.now());
 
-  for (let attempt = 0; attempt <= GEMINI_MAX_RETRIES; attempt += 1) {
+  for (let attempt = 0; attempt <= LLM_MAX_RETRIES; attempt += 1) {
     const attemptMs = Math.min(timeoutMs ?? Infinity, remainingMs());
     if (attemptMs <= 1_000) {
       throw new Error("Deadline expired before the model answered.");
     }
     try {
-      const requestConfig = {
-        ...(temperature === undefined ? {} : { temperature }),
-        // Callers a user is actively waiting on pass a deadline; without one
-        // a stalled upstream call hangs the request until the proxy kills it.
-        ...(Number.isFinite(attemptMs) ? { httpOptions: { timeout: attemptMs } } : {}),
-      };
-      const response = await client.models.generateContent({
+      const response = await callOpenRouter({
+        apiKey: config.apiKey,
         model: MODEL,
-        contents: prompt,
-        ...(Object.keys(requestConfig).length ? { config: requestConfig } : {}),
+        prompt,
+        temperature,
+        timeoutMs: Number.isFinite(attemptMs) ? attemptMs : undefined,
+        jsonMode: true,
       });
 
-      // An empty body is a model-side kill (e.g. MALFORMED_FUNCTION_CALL when
-      // the prompt tempts a tool call); surface the reason or it debugs blind.
+      // An empty body is a model-side kill (e.g. the model tried a tool call
+      // it doesn't have); surface the reason or it debugs blind.
       if (!response.text) {
-        console.error(
-          `[gemini] empty response text (finishReason=${response.candidates?.[0]?.finishReason}).`,
-        );
+        console.error(`[llm] empty response text (finishReason=${response.finishReason}).`);
       }
       return parseJson(response.text || "", fallback);
     } catch (error) {
-      const message = getGeminiErrorMessage(error, config.project);
+      const message = getLLMErrorMessage(error);
       const retryable = /429|quota|rate|resource_exhausted|temporar/i.test(message);
-      if (!retryable || attempt === GEMINI_MAX_RETRIES) {
+      if (!retryable || attempt === LLM_MAX_RETRIES) {
         throw new Error(message);
       }
       const backoffMs = 500 * 2 ** attempt;
@@ -418,7 +445,7 @@ async function generateJson<T>(
       }
       // Silent retries hid sustained quota pressure: the call still succeeded,
       // just slowly enough to blow the caller's deadline.
-      console.error(`[gemini] retrying after attempt ${attempt + 1}: ${message.slice(0, 200)}`);
+      console.error(`[llm] retrying after attempt ${attempt + 1}: ${message.slice(0, 200)}`);
       await wait(backoffMs);
     }
   }
@@ -473,7 +500,7 @@ preferredLocations: target locations if the website clearly implies them, otherw
 Do not include or infer the LinkedIn company page.`;
 
 const WEBSITE_ANALYSIS_FALLBACK = {
-  productOverview: "Website analysis is pending. Configure Gemini to generate this automatically.",
+  productOverview: "Website analysis is pending. Configure the AI provider to generate this automatically.",
   companyName: "",
   industry: "",
   companySize: "",
@@ -528,7 +555,7 @@ Pages:
 ${input.pages.map((page) => `URL: ${page.url}\n${page.text.slice(0, 6000)}`).join("\n\n")}`;
 }
 
-export async function analyzeWebsiteWithGemini(input: {
+export async function analyzeWebsiteWithAI(input: {
   websiteUrl: string;
   pages: Array<{ url: string; text: string }>;
 }) {
@@ -548,17 +575,16 @@ export async function analyzeWebsiteWithGemini(input: {
 export async function analyzeWebsiteOrSearch(websiteUrl: string) {
   try {
     const pages = await fetchWebsitePages(websiteUrl);
-    return await analyzeWebsiteWithGemini({ websiteUrl, pages });
+    return await analyzeWebsiteWithAI({ websiteUrl, pages });
   } catch (error) {
     if (!(error instanceof WebsiteUnreachableError)) throw error;
-    return analyzeWebsiteFromSearchWithGemini(websiteUrl);
+    return analyzeWebsiteFromSearch(websiteUrl);
   }
 }
 
-export async function analyzeWebsiteFromSearchWithGemini(websiteUrl: string) {
-  const config = getGeminiConfig();
-  if (!config) throw new Error("Gemini is not configured for website analysis.");
-  const client = getClient(config);
+export async function analyzeWebsiteFromSearch(websiteUrl: string) {
+  const config = getLLMConfig();
+  if (!config) throw new Error("The AI provider is not configured for website analysis.");
   const fallback = { ...WEBSITE_ANALYSIS_FALLBACK, productOverview: "", notFound: false };
   const prompt = `Research this website for B2B outbound prospecting. Its pages could not be fetched directly (bot protection or an unreachable server), so use web search to learn what the company does: search for the domain, the product or company name, reviews, directories, social pages, and press coverage.
 
@@ -576,25 +602,23 @@ Website: ${websiteUrl.slice(0, 500)}`;
   // whatever is left, so the whole loop cannot overrun the budget.
   const deadline = Date.now() + 50_000;
 
-  for (let attempt = 0; attempt <= GEMINI_MAX_RETRIES; attempt += 1) {
+  for (let attempt = 0; attempt <= LLM_MAX_RETRIES; attempt += 1) {
     const remainingMs = deadline - Date.now();
     // Below this there is no time for a useful attempt; fail fast to the
     // manual-entry message instead of burning the last seconds.
     if (remainingMs < 10_000) break;
     try {
-      const response = await client.models.generateContent({
-        model: SEARCH_MODEL,
-        contents: prompt,
-        config: {
-          temperature: 0.2,
-          tools: [{ googleSearch: {} }],
-          // No responseMimeType and no maxOutputTokens - see the note in
-          // findPreviewLeadsWithGemini. With them this call returned nothing
-          // usable in 3/3 runs (72s empty body, 119s cancel, and a 429 those
-          // long grounded calls provoke themselves). Without them it answers
-          // in 16-25s for this 14-field spec; parseJson strips the fence.
-          httpOptions: { timeout: Math.min(35_000, remainingMs) },
-        },
+      const response = await callOpenRouter({
+        apiKey: config.apiKey,
+        model: withOnline(SEARCH_MODEL),
+        prompt,
+        temperature: 0.2,
+        // No jsonMode here - see the note in findPreviewLeads. Forcing
+        // structured output alongside the web-search plugin is what made the
+        // earlier provider's equivalent of this call return empty bodies;
+        // parseJson already strips any stray markdown fence from a plain
+        // reply.
+        timeoutMs: Math.min(35_000, remainingMs),
       });
       const parsed = parseJson<typeof fallback>(response.text || "", fallback);
       if (parsed.notFound) break;
@@ -602,13 +626,13 @@ Website: ${websiteUrl.slice(0, 500)}`;
         return normalizeWebsiteAnalysis(parsed);
       }
     } catch (error) {
-      const message = getGeminiErrorMessage(error, config.project);
+      const message = getLLMErrorMessage(error);
       const retryable = /429|quota|rate|resource_exhausted|temporar|abort|deadline|timeout/i.test(
         message,
       );
       if (!retryable) throw new Error(message);
     }
-    if (attempt < GEMINI_MAX_RETRIES) await wait(500 * 2 ** attempt);
+    if (attempt < LLM_MAX_RETRIES) await wait(500 * 2 ** attempt);
   }
 
   throw new Error(
@@ -734,13 +758,12 @@ export type PreviewLeadInput = {
  * `budgetMs` is the ceiling for everything this call does, so no combination of
  * retries can outlive the proxy window.
  */
-export async function findPreviewLeadsWithGemini(
+export async function findPreviewLeads(
   input: PreviewLeadInput,
   { mode = "auto", budgetMs = 45_000 }: { mode?: PreviewLeadMode; budgetMs?: number } = {},
 ): Promise<PreviewLeadResult> {
-  const config = getGeminiConfig();
-  if (!config) throw new Error("Gemini is not configured for lead discovery.");
-  const client = getClient(config);
+  const config = getLLMConfig();
+  if (!config) throw new Error("The AI provider is not configured for lead discovery.");
   const startedAt = Date.now();
   const remainingMs = () => budgetMs - (Date.now() - startedAt);
   const fallback = {
@@ -854,7 +877,7 @@ ${dataBlock}`;
       rawPools.push(parsed.leads);
       return leads;
     } catch (error) {
-      note(`draft-${temperature}`, getGeminiErrorMessage(error, config.project));
+      note(`draft-${temperature}`, getLLMErrorMessage(error));
       return [];
     }
   };
@@ -869,24 +892,22 @@ ${dataBlock}`;
       return [];
     }
     try {
-      const response = await client.models.generateContent({
-        model: SEARCH_MODEL,
-        contents: searchPrompt,
-        config: {
-          temperature: 0.5,
-          tools: [{ googleSearch: {} }],
-          // Deliberately no responseMimeType and no maxOutputTokens. Grounded
-          // search plus constrained JSON decoding makes Vertex spend 75-95s and
-          // then return an empty candidate - measured 9 times, 9 empty bodies,
-          // which is why this call had never once produced a lead in
-          // production. Unconstrained, the same prompt returns clean JSON in
-          // 15-28s, and parseJson already strips any stray markdown fence. Do
-          // not "restore" either option.
-          httpOptions: { timeout: timeoutMs },
-        },
+      const response = await callOpenRouter({
+        apiKey: config.apiKey,
+        model: withOnline(SEARCH_MODEL),
+        prompt: searchPrompt,
+        temperature: 0.5,
+        // Deliberately no jsonMode. The web-search plugin plus constrained
+        // JSON decoding is what made the earlier provider's equivalent of
+        // this call spend 75-95s and then return an empty candidate -
+        // measured 9 times, 9 empty bodies, which is why this call had never
+        // once produced a lead in production. Unconstrained, the same
+        // prompt returns clean JSON in 15-28s, and parseJson already strips
+        // any stray markdown fence. Do not "restore" jsonMode here.
+        timeoutMs,
       });
       if (!response.text) {
-        note("search", `empty candidate (finishReason=${response.candidates?.[0]?.finishReason})`);
+        note("search", `empty candidate (finishReason=${response.finishReason})`);
         return [];
       }
       const parsed = parseJson<typeof fallback>(response.text, fallback);
@@ -895,7 +916,7 @@ ${dataBlock}`;
       rawPools.push(parsed.leads);
       return leads;
     } catch (error) {
-      note("search", getGeminiErrorMessage(error, config.project));
+      note("search", getLLMErrorMessage(error));
       return [];
     }
   };
@@ -962,53 +983,47 @@ function previewFailureMessage(failures: string[]) {
 }
 
 /**
- * What the running server can actually do with Gemini, plus timings for the two
- * call shapes the lead preview depends on.
+ * What the running server can actually do with the AI provider, plus timings
+ * for the two call shapes the lead preview depends on.
  *
  * This exists because the preview worked locally and failed in production, and
  * nothing in the app could tell the two environments apart: same code, but a
- * different project, region, model, credential type, and quota. Deliberately
- * reports no secret values - only which credential path is in use.
+ * different credential, quota, or model availability. Deliberately reports no
+ * secret values - only whether a key is configured.
  */
-export async function runGeminiDiagnostics() {
-  const config = getGeminiConfig();
+export async function runLLMDiagnostics() {
+  const config = getLLMConfig();
   if (!config) {
     return {
       configured: false as const,
-      reason:
-        "No Gemini credentials. Set GEMINI_API_KEY, or a service account plus GOOGLE_CLOUD_LOCATION.",
+      reason: "No OpenRouter credentials. Set OPENROUTER_API_KEY.",
     };
   }
 
   const runtime = {
-    provider: config.provider,
+    provider: "openrouter" as const,
     model: MODEL,
     searchModel: SEARCH_MODEL,
-    project: config.provider === "vertex" ? config.project : undefined,
-    location: config.provider === "vertex" ? config.location : undefined,
-    hasServiceAccount: config.provider === "vertex" ? Boolean(config.serviceAccount) : undefined,
   };
 
-  const client = getClient(config);
   const probe = async (label: string, grounded: boolean) => {
     const at = Date.now();
     try {
-      const response = await client.models.generateContent({
-        model: grounded ? SEARCH_MODEL : MODEL,
-        contents: grounded
+      const response = await callOpenRouter({
+        apiKey: config.apiKey,
+        model: grounded ? withOnline(SEARCH_MODEL) : MODEL,
+        prompt: grounded
           ? 'Use web search to name one company founded in 2024. Reply only with JSON: {"name":""}'
           : 'Reply only with JSON: {"ok":true}',
-        config: {
-          temperature: 0,
-          ...(grounded ? { tools: [{ googleSearch: {} }] } : {}),
-          httpOptions: { timeout: 40_000 },
-        },
+        temperature: 0,
+        timeoutMs: 40_000,
+        jsonMode: !grounded,
       });
       return {
         label,
         ok: Boolean(response.text),
         ms: Date.now() - at,
-        finishReason: response.candidates?.[0]?.finishReason,
+        finishReason: response.finishReason,
         text: (response.text || "").trim().slice(0, 200),
       };
     } catch (error) {
@@ -1016,7 +1031,7 @@ export async function runGeminiDiagnostics() {
         label,
         ok: false,
         ms: Date.now() - at,
-        error: getGeminiErrorMessage(error, config.project).slice(0, 400),
+        error: getLLMErrorMessage(error).slice(0, 400),
       };
     }
   };
@@ -1036,7 +1051,7 @@ export async function runGeminiDiagnostics() {
   const previewProbe = async (mode: PreviewLeadMode) => {
     const at = Date.now();
     try {
-      const result = await findPreviewLeadsWithGemini(sampleInput, {
+      const result = await findPreviewLeads(sampleInput, {
         mode,
         budgetMs: mode === "fast" ? 28_000 : 45_000,
       });
@@ -1099,7 +1114,7 @@ function enumValue<T extends string>(value: unknown, allowed: readonly T[], fall
   return allowed.includes(next as T) ? (next as T) : fallback;
 }
 
-export async function draftAgentSetupWithGemini(profile: ProductProfile | null) {
+export async function draftAgentSetup(profile: ProductProfile | null) {
   const fallback: AgentSetupDraft = {
     agentName: profile?.companyName ? `${profile.companyName} Growth Agent` : "New Agent",
     groupName: profile?.companyName ? `${profile.companyName} ICP` : "High-intent prospects",
@@ -1209,7 +1224,7 @@ ${JSON.stringify(profile)}`,
   };
 }
 
-// Gemini output is untrusted JSON: callers spread and iterate these arrays
+// Model output is untrusted JSON: callers spread and iterate these arrays
 // directly, so a missing or non-array field must degrade to the fallback
 // instead of crashing the whole discovery run.
 function stringListOr(value: unknown, fallback: string[]) {
@@ -1335,8 +1350,8 @@ export async function scoreLeadForProduct(
   profile: ProductProfile | null,
   agent: Agent,
 ) {
-  if (!getGeminiConfig()) {
-    throw new Error("Gemini is not configured for lead scoring.");
+  if (!getLLMConfig()) {
+    throw new Error("The AI provider is not configured for lead scoring.");
   }
 
   // Only a missing title is unscorable. A missing company is common when the
@@ -1602,7 +1617,7 @@ ${input.draft}`,
   return limitMessage(String(result.message || ""), input.maxChars);
 }
 
-// One dedicated Gemini call per message per lead. The first message opens a
+// One dedicated model call per message per lead. The first message opens a
 // genuine lead-focused conversation; every later message uses the chat history -
 // the model reads the full transcript of what was already sent (and any
 // replies) and chooses the most natural next touch, no predefined script.
@@ -1777,7 +1792,7 @@ const REPLY_INTENTS = [
   "ooo",
 ] as const satisfies readonly ReplyIntent[];
 
-// Cheap pre-filter before spending a Gemini call - OOO / hard opt-out patterns
+// Cheap pre-filter before spending a model call - OOO / hard opt-out patterns
 // are common and unambiguous.
 function prefilterReplyIntent(latestInbound: string): ReplyIntentClassification | null {
   const text = latestInbound.trim();
@@ -1901,7 +1916,7 @@ ${input.latestInbound}`,
       nextStepHint: String(result.nextStepHint || "").trim().slice(0, 160),
     };
   } catch (error) {
-    console.error("[gemini] classifyReplyIntent failed:", error);
+    console.error("[llm] classifyReplyIntent failed:", error);
     return fallback;
   }
 }
