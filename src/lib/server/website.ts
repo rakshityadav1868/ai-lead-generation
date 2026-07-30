@@ -3,6 +3,7 @@ import "server-only";
 import { lookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
+import type { Browser } from "playwright";
 import { isPrivateOrReservedIp, validatePublicWebsiteUrl } from "./website-url-safety";
 
 export class WebsiteUnreachableError extends Error {}
@@ -12,6 +13,11 @@ const MAX_REDIRECTS = 3;
 const MAX_PAGE_BYTES = 512 * 1024;
 const AI_CONTENT_TIMEOUT_MS = 3000;
 const PAGE_TIMEOUT_MS = 8000;
+const BROWSER_NAV_TIMEOUT_MS = 15_000;
+// Mirrors the old crawler's `chromedp.Sleep(2 * time.Second)` before reading
+// the page: dynamic content (React/Next/Vue) needs a beat after DOM-ready to
+// actually mount.
+const BROWSER_SETTLE_MS = 1_500;
 
 function normalizeUrl(url: string) {
   const withProtocol = /^https?:\/\//i.test(url) ? url : `https://${url}`;
@@ -145,6 +151,72 @@ async function fetchWebsitePage(url: URL, timeoutMs?: number) {
   }
 }
 
+// Lazily launched once per server process and reused across requests -
+// launching Chromium (hundreds of ms, real memory) on every fetch would make
+// this slower than the plain HTTP path defeats the purpose of only reaching
+// for it when that path already failed.
+let browserPromise: Promise<Browser> | null = null;
+
+async function getBrowser() {
+  if (!browserPromise) {
+    browserPromise = import("playwright")
+      .then(({ chromium }) => chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu"] }))
+      .catch((error) => {
+        // A failed launch (missing binary, no chromium install) must not wedge
+        // every future call - let the next request try again instead of
+        // caching the rejection forever.
+        browserPromise = null;
+        throw error;
+      });
+  }
+  return browserPromise;
+}
+
+/**
+ * Renders a page with a real headless browser and reads its visible text,
+ * the same fallback the old crawler used (chromedp) when its HTTP-only
+ * fetcher hit an empty JS-shell. Used only after the plain HTTP path in
+ * `fetchWebsitePages` has already failed for every candidate page - most
+ * sites never need this, and it costs real time and memory when they do.
+ */
+async function fetchWebsitePageWithBrowser(url: URL) {
+  try {
+    await publicAddresses(url);
+  } catch {
+    return null;
+  }
+
+  let browser: Browser;
+  try {
+    browser = await getBrowser();
+  } catch {
+    return null;
+  }
+
+  const context = await browser.newContext({
+    userAgent: "Mozilla/5.0 (compatible; Scout/1.0)",
+  });
+  try {
+    const page = await context.newPage();
+    const response = await page.goto(url.toString(), {
+      waitUntil: "domcontentloaded",
+      timeout: BROWSER_NAV_TIMEOUT_MS,
+    });
+    const status = response?.status() ?? 0;
+    if (status < 200 || status >= 300) return null;
+
+    await page.waitForTimeout(BROWSER_SETTLE_MS);
+    const text = (await page.evaluate(() => document.body?.innerText || ""))
+      .replace(/\s+/g, " ")
+      .trim();
+    return text.length > 100 ? { url: page.url(), text } : null;
+  } catch {
+    return null;
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 function wwwVariant(url: URL) {
   const variant = new URL(url.toString());
   variant.hostname = url.hostname.startsWith("www.")
@@ -182,10 +254,18 @@ export async function fetchWebsitePages(websiteUrl: string) {
     CANDIDATE_PATHS.map((path) => fetchWebsitePage(new URL(path, base.origin))),
   );
   const pages = candidates.filter((page) => page !== null);
+  if (pages.length) return pages;
 
-  if (!pages.length) {
-    throw new WebsiteUnreachableError("Could not read enough text from this website.");
-  }
+  // Plain HTTP got nothing usable from any candidate page - the site is
+  // likely a JS-rendered SPA shell, or is blocking a non-browser client.
+  // Render just the homepage with a real headless browser before giving up
+  // (the old crawler's chromedp fallback rendered one page at a time too, not
+  // every candidate at once - five concurrent browser contexts measured
+  // ~120s end to end against a real site, which is far too slow for someone
+  // waiting on this during onboarding). This is the one case the AI-search
+  // fallback (in analyzeWebsiteOrSearch) exists to catch if it also fails.
+  const renderedHome = await fetchWebsitePageWithBrowser(new URL("/", base.origin));
+  if (renderedHome) return [renderedHome];
 
-  return pages;
+  throw new WebsiteUnreachableError("Could not read enough text from this website.");
 }

@@ -208,7 +208,10 @@ export default function StepLeadPreview({
       // the one with real, current people in it.
       let groundedLanded = false;
 
-      const searchTask = fetchLeads("search", 75_000).then(
+      // These exceed the server's own budgets (90s fast / 150s search - see
+      // findPreviewLeads in llm.ts) so the client never cuts a request off
+      // before the server has had its full chance to answer.
+      const searchTask = fetchLeads("search", 170_000).then(
         (leads) => {
           groundedLanded = true;
           if (!cancelled) setState({ status: "ready", leads, upgrading: false });
@@ -219,7 +222,7 @@ export default function StepLeadPreview({
         (error: Error) => error,
       );
 
-      const fastTask = fetchLeads("fast", 45_000).then(
+      const fastTask = fetchLeads("fast", 100_000).then(
         (leads) => {
           if (!cancelled && !groundedLanded) {
             setState({ status: "ready", leads, upgrading: true });

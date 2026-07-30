@@ -425,15 +425,19 @@ async function generateJson<T>(
         jsonMode: true,
       });
 
-      // An empty body is a model-side kill (e.g. the model tried a tool call
-      // it doesn't have); surface the reason or it debugs blind.
+      // An empty body with HTTP 200 is OpenRouter's automatic multi-provider
+      // routing landing on a backend that failed silently (finishReason
+      // "error") rather than a real request error - retrying almost always
+      // lands on a different, working provider next attempt. Throwing here
+      // (instead of returning the fallback on the spot) is what routes this
+      // into the same retry-with-backoff loop as a 429 below.
       if (!response.text) {
-        console.error(`[llm] empty response text (finishReason=${response.finishReason}).`);
+        throw new Error(`empty response text (finishReason=${response.finishReason || "unknown"})`);
       }
-      return parseJson(response.text || "", fallback);
+      return parseJson(response.text, fallback);
     } catch (error) {
       const message = getLLMErrorMessage(error);
-      const retryable = /429|quota|rate|resource_exhausted|temporar/i.test(message);
+      const retryable = /429|quota|rate|resource_exhausted|temporar|empty response/i.test(message);
       if (!retryable || attempt === LLM_MAX_RETRIES) {
         throw new Error(message);
       }
@@ -600,7 +604,12 @@ Website: ${websiteUrl.slice(0, 500)}`;
   // gets one total budget rather than 3 independent timeouts (which could run
   // past 180s, long past nginx's ~60s window). Each attempt is capped by
   // whatever is left, so the whole loop cannot overrun the budget.
-  const deadline = Date.now() + 50_000;
+  //
+  // 90s, not 50s: measured against deepseek/deepseek-v4-flash:online, a single
+  // grounded call for a field spec this size regularly takes 35-60s (v.
+  // 15-28s for the Gemini model these budgets were originally tuned for), so
+  // 50s left no room for even one full attempt plus a retry.
+  const deadline = Date.now() + 90_000;
 
   for (let attempt = 0; attempt <= LLM_MAX_RETRIES; attempt += 1) {
     const remainingMs = deadline - Date.now();
@@ -618,7 +627,7 @@ Website: ${websiteUrl.slice(0, 500)}`;
         // earlier provider's equivalent of this call return empty bodies;
         // parseJson already strips any stray markdown fence from a plain
         // reply.
-        timeoutMs: Math.min(35_000, remainingMs),
+        timeoutMs: Math.min(60_000, remainingMs),
       });
       const parsed = parseJson<typeof fallback>(response.text || "", fallback);
       if (parsed.notFound) break;
@@ -748,19 +757,24 @@ export type PreviewLeadInput = {
 };
 
 /**
- * Onboarding step 2 runs this twice: `fast` first so people see real leads in
- * ~10s, then `search` in the background to replace them with grounded, current
- * ones. Splitting the two is what keeps the step alive when the grounded call
- * is slow or rate limited - which is how it behaved in production while being
- * fine locally, since a single blocking call had to survive the reverse proxy
- * window and whatever Vertex quota the rest of the app was using at the time.
+ * Onboarding step 2 runs this twice: `fast` first so people see leads as soon
+ * as the model answers, then `search` in the background to replace them with
+ * grounded, current ones. Splitting the two is what keeps the step alive when
+ * the grounded call is slow or rate limited, since a single blocking call has
+ * to survive both the reverse proxy window and whatever the model itself is
+ * doing at the time.
+ *
+ * Measured against deepseek/deepseek-v4-flash: a plain (non-grounded) call for
+ * this field spec takes 15-25s on its own, and the grounded call 35-60s - both
+ * meaningfully slower than the Gemini model these budgets were first tuned
+ * for, which is why they're wider than the "~10s" a reader might expect.
  *
  * `budgetMs` is the ceiling for everything this call does, so no combination of
  * retries can outlive the proxy window.
  */
 export async function findPreviewLeads(
   input: PreviewLeadInput,
-  { mode = "auto", budgetMs = 45_000 }: { mode?: PreviewLeadMode; budgetMs?: number } = {},
+  { mode = "auto", budgetMs = 150_000 }: { mode?: PreviewLeadMode; budgetMs?: number } = {},
 ): Promise<PreviewLeadResult> {
   const config = getLLMConfig();
   if (!config) throw new Error("The AI provider is not configured for lead discovery.");
@@ -852,13 +866,12 @@ ${dataBlock}`;
     );
   };
 
-  // Measured at 10-12s per call. Never allowed to outlive the shared budget, so
-  // a retry can't push the request past the proxy window.
+  // Measured at 15-25s per call against DeepSeek. Never allowed to outlive
+  // the shared budget, so a retry can't push the request past the proxy
+  // window.
   const draftAttempt = async (temperature: number) => {
     const at = Date.now();
-    // 20s, not 15s: a slower model in production needs the headroom, and the
-    // deadline below is what actually keeps the stage inside the budget now.
-    const timeoutMs = Math.min(20_000, remainingMs());
+    const timeoutMs = Math.min(75_000, remainingMs());
     if (timeoutMs <= 1_000) {
       note(`draft-${temperature}`, "no time left in the request budget");
       return [];
@@ -884,9 +897,10 @@ ${dataBlock}`;
 
   const searchAttempt = async () => {
     const at = Date.now();
-    // Grounded calls measure 15-40s, so they get most of the budget, but never
+    // Grounded calls against DeepSeek are highly variable - measured 35s up
+    // to 90s+ for this field spec, so they get most of the budget, but never
     // more than is left in it.
-    const timeoutMs = Math.min(38_000, remainingMs());
+    const timeoutMs = Math.min(100_000, remainingMs());
     if (timeoutMs <= 5_000) {
       note("search", "no time left in the request budget");
       return [];
@@ -1053,7 +1067,7 @@ export async function runLLMDiagnostics() {
     try {
       const result = await findPreviewLeads(sampleInput, {
         mode,
-        budgetMs: mode === "fast" ? 28_000 : 45_000,
+        budgetMs: mode === "fast" ? 90_000 : 150_000,
       });
       return {
         mode,
