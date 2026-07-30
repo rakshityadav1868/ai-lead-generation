@@ -18,7 +18,7 @@ owns the entire LinkedIn network layer.
 | Data | Firebase Firestore, via the server-side Firebase Admin SDK only |
 | Auth | Clerk (hosted mode) or a signed local session cookie (`RUN_LOCALLY=TRUE`) |
 | People data | **Unipile** LinkedIn API (`UNIPILE_DSN`, `UNIPILE_API_KEY`) |
-| LLM | Gemini — API key, or Vertex AI with a service account |
+| LLM | DeepSeek V4 Flash via OpenRouter (`OPENROUTER_API_KEY`) |
 | Billing | Whop (hosted mode only, dormant without keys) |
 | Email | Resend (optional, transactional only) |
 | Analytics | PostHog (optional) |
@@ -34,8 +34,8 @@ starts fresh.
 ## Layout
 
 ```
-/src/lib/**            server + shared libraries (Firestore, Unipile, Gemini,
-                       automation, billing, auth, email)
+/src/lib/**            server + shared libraries (Firestore, Unipile, the LLM
+                       client, automation, billing, auth, email)
 /src/app/api/**        route handlers, including the agent API and MCP endpoint
 /src/app/(app)/**      the dashboard
 /src/proxy.ts          request middleware (auth gate, origin checks)
@@ -89,8 +89,8 @@ unaffected — `build` and `start` run under Bun.
 1. **Firebase** — create a dedicated project, enable Firestore, create a service
    account. Deploy `firebase deploy --only firestore:indexes,firestore:rules`.
 2. **Unipile** — create an account and obtain its DSN, API key, and webhook secret.
-3. **Gemini** — create an API key, or configure Vertex (`GOOGLE_CLOUD_PROJECT`,
-   `GOOGLE_CLOUD_LOCATION`, `GOOGLE_APPLICATION_CREDENTIALS_JSON`).
+3. **OpenRouter** — create an API key at https://openrouter.ai/keys. Every model
+   call in the app runs through it, defaulting to DeepSeek V4 Flash.
 4. **Clerk / Whop / Resend / PostHog** — hosted-mode extras. They stay dormant
    behind their env flags until keys are supplied.
 

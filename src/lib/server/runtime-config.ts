@@ -85,12 +85,7 @@ export function validateRuntimeConfig(env: NodeJS.ProcessEnv = process.env) {
   rejectPlaceholder(required(env, "UNIPILE_DSN"), "UNIPILE_DSN");
   requiredSecret(env, "UNIPILE_API_KEY");
   requiredSecret(env, "UNIPILE_WEBHOOK_SECRET");
-  if (env.GEMINI_API_KEY?.trim()) {
-    rejectPlaceholder(env.GEMINI_API_KEY, "GEMINI_API_KEY");
-  } else {
-    required(env, "GOOGLE_CLOUD_PROJECT");
-    required(env, "GOOGLE_CLOUD_LOCATION");
-  }
+  requiredSecret(env, "OPENROUTER_API_KEY");
   if (!isAutomationDisabled(env)) {
     const configuredCronSecret = (env.CRON_SECRET || env.AUTOMATION_JOB_SECRET)?.trim();
     if (!configuredCronSecret) {

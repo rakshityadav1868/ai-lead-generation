@@ -7,7 +7,7 @@ import {
   updateWorkspaceNotificationEmail,
   upsertProductProfile,
 } from "@/lib/server/data";
-import { analyzeWebsiteOrSearch } from "@/lib/server/gemini";
+import { analyzeWebsiteOrSearch } from "@/lib/server/llm";
 import { rateLimitRequestShared } from "@/lib/request-rate-limit";
 import { readJsonBody, RequestBodyTooLargeError } from "@/lib/server/request-body";
 

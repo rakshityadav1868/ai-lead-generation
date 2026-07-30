@@ -17,7 +17,7 @@ import {
   matchesTargetTitle,
   planPeopleSearch,
   scoreLeadForProduct,
-} from "./gemini";
+} from "./llm";
 import {
   getLinkedInPostCreatedAt,
   getLinkedInPostId,

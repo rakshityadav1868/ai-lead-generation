@@ -24,7 +24,7 @@ import {
 } from "./data";
 import { findNextScheduledStepIndex } from "./campaign-sequence";
 import { sendWindowTimeZoneForLead } from "./lead-time-zone";
-import { classifyReplyIntent, draftCampaignMessage } from "./gemini";
+import { classifyReplyIntent, draftCampaignMessage } from "./llm";
 import { renderTemplate } from "./outreach-rules";
 import {
   isHotReply,
@@ -224,8 +224,8 @@ async function planFirstAvailableSlot(input: {
 
 // Records an accepted connection request on one enrollment: store the
 // acceptance and start the configured post-acceptance wait before calling
-// Gemini - a drafting/provider failure must never lose the primary acceptance
-// signal or shift the user's timer.
+// the model - a drafting/provider failure must never lose the primary
+// acceptance signal or shift the user's timer.
 export async function applyConnectionAccepted(input: {
   workspaceId: string;
   lead: Lead;
@@ -322,7 +322,7 @@ export async function processInboundMessage(input: {
   ]);
 
   // Recognize a retried webhook delivery (or a sync pass over an
-  // already-stored message) before spending a Gemini classification on it.
+  // already-stored message) before spending a model classification on it.
   // createConversationMessage still dedupes transactionally below.
   if (
     input.providerMessageId &&

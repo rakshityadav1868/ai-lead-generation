@@ -79,7 +79,7 @@ ones through `useSidebarResource`:
 `updateAgentForSetupAction`.
 
 It imports from `@/lib/server/auth`, `@/lib/server/data`,
-`@/lib/server/subscription`, `@/lib/server/gemini`, `@/lib/server/unipile`,
+`@/lib/server/subscription`, `@/lib/server/llm`, `@/lib/server/unipile`,
 `@/lib/server/automation`, `@/lib/server/campaign-sequence`,
 `@/lib/server/firebase`, `@/lib/server/email`, `@/lib/server/scheduled-actions`,
 `@/lib/linkedin-csv` and `@/lib/time-zone`.

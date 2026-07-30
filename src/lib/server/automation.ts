@@ -52,7 +52,7 @@ import {
   MAX_AI_SEQUENCE_MESSAGES,
   normalizeAgentSearch,
   scoreLeadForProduct,
-} from "./gemini";
+} from "./llm";
 import {
   applyConnectionAccepted,
   draftUpcomingMessagePreview,
@@ -641,7 +641,7 @@ async function runEnrollment(
       return "reply-intent-stop";
     }
 
-    // Gate before drafting, not after: a Gemini call per deferred attempt was
+    // Gate before drafting, not after: a model call per deferred attempt was
     // pure waste, and the draft would be stale by the time the slot opened.
     if (!options.ignoreSendWindow && !isWithinSendWindow(sendWindow, leadTimeZone, Date.now())) {
       await updateCurrentEnrollment({
@@ -1103,7 +1103,7 @@ async function runEnrollment(
   if (rendered.natural && rendered.text) {
     body = rendered.text;
   } else {
-    // Dedicated Gemini call per message per lead, with everything it needs:
+    // Dedicated model call per message per lead, with everything it needs:
     // which message of the sequence this is (each stage has its own intent),
     // the campaign's goal and tone, and the full transcript already exchanged
     // with this person, so follow-ups build on the first message instead of

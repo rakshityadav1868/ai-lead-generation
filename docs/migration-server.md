@@ -64,18 +64,13 @@ template; this table explains what each one does.
 | `LOCAL_SESSION_SECRET` | yes | HMAC key for session tokens. Minimum 32 characters. |
 | `LOCAL_USER_NAME`, `LOCAL_USER_EMAIL` | no | Display identity for the single local workspace. |
 
-### Gemini / Vertex
+### OpenRouter
 
 | Variable | Secret | Behavior |
 |---|---:|---|
-| `GEMINI_API_KEY` | yes | Gemini Developer API path. |
-| `GEMINI_MODEL` | no | Default model. Ships as `gemini-3.6-flash`. |
-| `GEMINI_SEARCH_MODEL` | no | Model for search-grounded calls (website analysis fallback, onboarding lead preview). Defaults to `gemini-3.6-flash` independently of `GEMINI_MODEL`, because older flash models time out on grounded calls. |
-| `GOOGLE_CLOUD_PROJECT` | no | Vertex project (alternative to `GEMINI_API_KEY`). |
-| `GOOGLE_CLOUD_LOCATION` | no | Vertex location, e.g. `global`. |
-| `GOOGLE_APPLICATION_CREDENTIALS_JSON` | yes | Vertex service-account JSON. |
-| `GEMINI_GOOGLE_CLOUD_PROJECT` | no | Override for the Vertex project the Gemini client resolves. |
-| `VERTEX_AI_LOCATION` | no | Override for the Vertex location. |
+| `OPENROUTER_API_KEY` | yes | Single credential for every model call in the app. |
+| `OPENROUTER_MODEL` | no | Default model. Ships as `deepseek/deepseek-v4-flash`. |
+| `OPENROUTER_SEARCH_MODEL` | no | Model for search-grounded calls (website analysis fallback, onboarding lead preview) before the `:online` web-search suffix is applied. Defaults to `deepseek/deepseek-v4-flash`, same as `OPENROUTER_MODEL`. |
 
 ### Automation
 
@@ -189,10 +184,9 @@ to `firestore.indexes.json` rather than created only in the console.
    - Reply and relation webhooks use `/api/webhooks/unipile` with the header
      `x-scout-webhook-secret` carrying `UNIPILE_WEBHOOK_SECRET`.
 
-3. **Gemini or Vertex** — either create a Gemini API key
-   (`GEMINI_API_KEY`), or configure Vertex with `GOOGLE_CLOUD_PROJECT`,
-   `GOOGLE_CLOUD_LOCATION` and `GOOGLE_APPLICATION_CREDENTIALS_JSON`, enable
-   Vertex AI, and grant the service account the Vertex AI User role.
+3. **OpenRouter** — create an API key at https://openrouter.ai/keys
+   (`OPENROUTER_API_KEY`). Every model call in the app runs through it,
+   defaulting to DeepSeek V4 Flash.
 
 4. **Clerk** (hosted mode only) — create an application, set
    `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. Add a webhook to
@@ -225,7 +219,7 @@ to `firestore.indexes.json` rather than created only in the console.
 | `/api/local-auth/login`, `/logout` | Self-hosted session. |
 | `/api/webhooks/clerk`, `/unipile`, `/whop` | Provider webhooks, each with its own shared secret or signature check. |
 | `/api/connect/linkedin`, `/api/connect/callback` | Unipile hosted-auth connect flow with a consume-once token. |
-| `/api/jobs/automation-tick`, `/gemini-diagnostics`, `/mailing-list-backfill` | Secret-gated job routes. |
+| `/api/jobs/automation-tick`, `/llm-diagnostics`, `/mailing-list-backfill` | Secret-gated job routes. |
 | `/api/billing/plan`, `/api/billing/status` | Subscription state for the UI. |
 | `/api/website-analysis`, `/api/website-preview` | Signed-in only, rate limited, SSRF-guarded website fetching. |
 | `/api/onboarding/lead-preview` | Signed-in only, rate limited, bounded body. |
