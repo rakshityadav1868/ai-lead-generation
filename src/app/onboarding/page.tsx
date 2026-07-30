@@ -94,6 +94,10 @@ export default async function OnboardingPage({
         companySizes: profile.companySizes || [],
         painPoints: profile.painPoints || [],
         keywords: profile.keywords || [],
+        competitors: profile.competitors || [],
+        exclusions: profile.exclusions || [],
+        needTriggers: profile.needTriggers || [],
+        endMarkets: profile.endMarkets || [],
       }
     : null;
 
