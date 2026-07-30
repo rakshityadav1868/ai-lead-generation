@@ -77,8 +77,10 @@ export async function POST(request: NextRequest) {
       },
       // The fast pass must beat the proxy window with room to spare; the
       // grounded pass gets the rest of it. Both are wall clock for the whole
-      // stage chain, retries included.
-      mode === "fast" ? { mode, budgetMs: 32_000 } : { mode, budgetMs: 48_000 },
+      // stage chain, retries included. Widened for DeepSeek, whose latency
+      // for this field spec is highly variable - single calls have measured
+      // anywhere from 15s to 90s - see the timing note on findPreviewLeads.
+      mode === "fast" ? { mode, budgetMs: 90_000 } : { mode, budgetMs: 150_000 },
     );
 
     if (!leads.length) {
