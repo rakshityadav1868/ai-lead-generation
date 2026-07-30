@@ -84,6 +84,23 @@ export type ProductProfile = {
   painPoints: string[];
   keywords: string[];
   preferredLocations: string[];
+  // Brands in the SAME product category. People who work at these are never
+  // leads: a competitor's own sales team has the exact problem this product
+  // solves and will still never buy it. Without this the preview happily
+  // returned SDRs at Gong and ZoomInfo for a prospecting tool - a perfect
+  // title match and a guaranteed non-buyer.
+  competitors?: string[];
+  // Company types and roles that are never buyers regardless of how well the
+  // title matches (staffing agencies, students, recruiters).
+  exclusions?: string[];
+  // Who the ideal customer COMPANY sells to or serves - the business model
+  // that creates demand, not a job title. "B2B SaaS with an outbound sales
+  // team", never "VP Sales".
+  endMarkets?: string[];
+  // Concrete conditions on the company that make it a real buyer of this
+  // product. Titles alone match the wrong companies; this is what separates
+  // "sounds like a buyer" from "would actually buy".
+  needTriggers?: string[];
   averageTicketSize?: number;
   createdAt: string;
   updatedAt: string;

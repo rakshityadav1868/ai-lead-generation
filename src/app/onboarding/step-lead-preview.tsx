@@ -26,6 +26,13 @@ export type LeadPreviewInput = {
   companySizes: string[];
   painPoints: string[];
   keywords: string[];
+  // The company-fit half of the ICP: who is structurally not a buyer, and what
+  // the buyer company must actually do. Forwarded to the API, which gates on
+  // them server-side rather than trusting the model to respect them.
+  competitors?: string[];
+  exclusions?: string[];
+  needTriggers?: string[];
+  endMarkets?: string[];
 };
 
 type State =

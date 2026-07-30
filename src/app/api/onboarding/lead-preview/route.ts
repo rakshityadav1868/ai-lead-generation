@@ -74,6 +74,10 @@ export async function POST(request: NextRequest) {
         companySizes: strings(body.companySizes, 8),
         painPoints: strings(body.painPoints, 10),
         keywords: strings(body.keywords, 14),
+        competitors: strings(body.competitors, 12),
+        exclusions: strings(body.exclusions, 10),
+        needTriggers: strings(body.needTriggers, 8),
+        endMarkets: strings(body.endMarkets, 6),
       },
       // The fast pass must beat the proxy window with room to spare; the
       // grounded pass gets the rest of it. Both are wall clock for the whole

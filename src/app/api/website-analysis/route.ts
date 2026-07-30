@@ -81,6 +81,10 @@ export async function POST(request: NextRequest) {
       painPoints: analysis.painPoints,
       keywords: analysis.keywords,
       preferredLocations: analysis.preferredLocations,
+      competitors: analysis.competitors,
+      exclusions: analysis.exclusions,
+      endMarkets: analysis.endMarkets,
+      needTriggers: analysis.needTriggers,
     });
 
     revalidatePath("/my-product");
@@ -101,6 +105,10 @@ export async function POST(request: NextRequest) {
       companySizes: analysis.companySizes,
       painPoints: analysis.painPoints,
       keywords: analysis.keywords,
+      competitors: analysis.competitors,
+      exclusions: analysis.exclusions,
+      endMarkets: analysis.endMarkets,
+      needTriggers: analysis.needTriggers,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Website analysis failed.";

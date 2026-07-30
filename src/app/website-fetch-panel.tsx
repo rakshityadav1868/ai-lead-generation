@@ -17,6 +17,10 @@ type WebsiteAnalysis = {
   companySizes: string[];
   painPoints: string[];
   keywords: string[];
+  competitors: string[];
+  exclusions: string[];
+  needTriggers: string[];
+  endMarkets: string[];
 };
 
 type FetchState =
@@ -137,6 +141,10 @@ export default function WebsiteFetchPanel({
           companySizes: Array.isArray(payload.companySizes) ? payload.companySizes : [],
           painPoints: Array.isArray(payload.painPoints) ? payload.painPoints : [],
           keywords: Array.isArray(payload.keywords) ? payload.keywords : [],
+          competitors: Array.isArray(payload.competitors) ? payload.competitors : [],
+          exclusions: Array.isArray(payload.exclusions) ? payload.exclusions : [],
+          needTriggers: Array.isArray(payload.needTriggers) ? payload.needTriggers : [],
+          endMarkets: Array.isArray(payload.endMarkets) ? payload.endMarkets : [],
         },
       });
     } catch (error) {
