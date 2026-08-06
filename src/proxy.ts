@@ -31,6 +31,14 @@ function clearClerkCookies(response: NextResponse, req: NextRequest) {
 const hostedMiddleware = clerkMiddleware(async (auth, req) => {
   try {
     if (req.nextUrl.pathname === "/agents.md") return NextResponse.next();
+    // The app has no root page — the landing site is a separate deployment
+    // (frontend/, see frontend/lib/app-urls.ts). Local mode already sent "/" to
+    // the dashboard; hosted mode fell through to a 404, so anyone typing the
+    // app's own domain got an error page. Signed-out visitors continue on to
+    // /login via auth.protect below.
+    if (req.nextUrl.pathname === "/") {
+      return NextResponse.redirect(new URL("/dashboard", req.url));
+    }
     if (req.method === "POST" && (req.nextUrl.pathname.startsWith("/login") || req.nextUrl.pathname.startsWith("/signup"))) {
       return NextResponse.redirect(req.nextUrl.clone(), { status: 303 });
     }
@@ -47,7 +55,15 @@ const hostedMiddleware = clerkMiddleware(async (auth, req) => {
   }
 });
 
-const localPublicPaths = new Set(["/login", "/api/health", "/api/local-auth/login"]);
+// Auth pages must stay public in local mode. /signup was missing here and
+// returned 404, so landing "Get Started" / Sign up never showed the form.
+const localPublicPaths = new Set([
+  "/login",
+  "/signup",
+  "/sso-callback",
+  "/api/health",
+  "/api/local-auth/login",
+]);
 const localServicePrefixes = [
   "/api/agent/v1/",
   "/api/connect/callback",

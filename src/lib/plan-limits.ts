@@ -1,5 +1,5 @@
 import type { WorkspaceBilling } from "@/lib/server/types";
-import { isLocalMode } from "./runtime-mode.ts";
+import { isUnmeteredSelfHostedDeployment } from "./runtime-mode.ts";
 
 export type PlanLimits = {
   linkedInAccounts: number;
@@ -9,7 +9,11 @@ export type PlanLimits = {
 };
 
 export function planLimits(plan: WorkspaceBilling["plan"] | undefined): PlanLimits {
-  if (isLocalMode()) {
+  // Must agree with entitlementsFor: this is the enforcement half. Callers reach
+  // planLimits() directly (data.ts caps, automation daily-lead cap, agents UI),
+  // so keying it off a different flag meant a self-hosted operator was told
+  // "unlimited" and then capped at the solo tier of 1 agent / 1 account.
+  if (isUnmeteredSelfHostedDeployment()) {
     return {
       linkedInAccounts: Number.POSITIVE_INFINITY,
       agents: Number.POSITIVE_INFINITY,

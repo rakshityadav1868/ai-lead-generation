@@ -320,6 +320,13 @@ export async function analyzeWebsiteAction(formData: FormData) {
       painPoints: analysis.painPoints,
       keywords: analysis.keywords,
       preferredLocations: analysis.preferredLocations,
+      // Company-fit half of the ICP — required for runtime discovery gates
+      // (competitors, exclusions, needTriggers, endMarkets). Without these the
+      // dashboard people-engine only has person/title criteria.
+      competitors: analysis.competitors,
+      exclusions: analysis.exclusions,
+      endMarkets: analysis.endMarkets,
+      needTriggers: analysis.needTriggers,
     });
   } catch {
     // Keep the previous profile when re-analysis fails.
@@ -428,6 +435,10 @@ export async function saveProductProfileAction(formData: FormData) {
       "preferredLocations",
       currentProfile?.preferredLocations,
     ),
+    competitors: listFromForm(formData, "competitors", currentProfile?.competitors),
+    exclusions: listFromForm(formData, "exclusions", currentProfile?.exclusions),
+    endMarkets: listFromForm(formData, "endMarkets", currentProfile?.endMarkets),
+    needTriggers: listFromForm(formData, "needTriggers", currentProfile?.needTriggers),
     averageTicketSize: numberFromForm(
       formData,
       "averageTicketSize",

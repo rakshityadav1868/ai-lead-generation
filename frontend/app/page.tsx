@@ -6,7 +6,7 @@ import { LeadAgents } from "@/components/sections/LeadAgents";
 // import { Features } from "@/components/sections/Features";
 import { Differentiators } from "@/components/sections/Differentiators";
 // import { Testimonials } from "@/components/sections/Testimonials";
-import { Pricing } from "@/components/sections/Pricing";
+// import { Pricing } from "@/components/sections/Pricing";
 import { FAQ } from "@/components/sections/FAQ";
 import { FinalCTA } from "@/components/sections/FinalCTA";
 import { Footer } from "@/components/sections/Footer";
@@ -22,7 +22,7 @@ export default function Home() {
       {/* <Features /> */}
       <Differentiators />
       {/* <Testimonials /> */}
-      <Pricing />
+      {/* <Pricing /> */}
       <FAQ />
       <FinalCTA />
       <Footer />

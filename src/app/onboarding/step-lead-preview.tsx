@@ -5,6 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import AiLoadingOverlay from "../ai-loading-overlay";
 import { completeSelfHostedOnboardingAction } from "../actions";
+import {
+  isLinkedInProfileUrl,
+  linkedInProfileOrSearchUrl,
+} from "@/lib/linkedin-preview-url";
 
 type PreviewLead = {
   name: string;
@@ -65,7 +69,25 @@ function roleLine(lead: PreviewLead) {
   return role ? `${role} (${lead.location})` : lead.location;
 }
 
+/**
+ * Always produce a clickable LinkedIn href (profile /in/ or people search).
+ *
+ * Uses the shared module rather than a local regex: linkedin-preview-url.ts is
+ * deliberately pure and not `server-only` so both sides share one definition of
+ * a valid profile URL. A second copy here had already drifted — it skipped the
+ * name-match check, so it would render an /in/ URL the server-side gate rejects.
+ */
+function linkedInHref(lead: PreviewLead) {
+  return linkedInProfileOrSearchUrl(lead.linkedInUrl, lead);
+}
+
+function isProfileHref(href: string) {
+  return isLinkedInProfileUrl(href);
+}
+
 function LeadIdentity({ lead }: { lead: PreviewLead }) {
+  const href = linkedInHref(lead);
+  const profile = isProfileHref(href);
   return (
     <div className="flex min-w-0 items-center gap-3">
       <span className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-[#ba3871] text-[12px] font-semibold text-white">
@@ -84,14 +106,19 @@ function LeadIdentity({ lead }: { lead: PreviewLead }) {
       </span>
       <div className="min-w-0">
         <a
-          href={lead.linkedInUrl}
+          href={href}
           target="_blank"
           rel="noopener noreferrer"
+          title={profile ? "Open LinkedIn profile" : `Search LinkedIn for ${lead.name}`}
           className="flex min-w-0 items-center gap-1.5 text-[#0a66c2] hover:underline"
         >
           <span className="truncate text-[13px] font-semibold leading-none">{lead.name}</span>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/linkedin-in-mark.svg" alt="LinkedIn profile" className="h-3 w-3 shrink-0" />
+          <img
+            src="/linkedin-in-mark.svg"
+            alt={profile ? "LinkedIn profile" : "Search on LinkedIn"}
+            className="h-3 w-3 shrink-0"
+          />
         </a>
         <p className="mt-1 truncate text-[11px] font-medium text-zinc-600" title={roleLine(lead)}>
           {roleLine(lead)}
@@ -215,10 +242,10 @@ export default function StepLeadPreview({
       // the one with real, current people in it.
       let groundedLanded = false;
 
-      // These exceed the server's own budgets (90s fast / 150s search - see
+      // These exceed the server's own budgets (100s fast / 180s search - see
       // findPreviewLeads in llm.ts) so the client never cuts a request off
       // before the server has had its full chance to answer.
-      const searchTask = fetchLeads("search", 170_000).then(
+      const searchTask = fetchLeads("search", 200_000).then(
         (leads) => {
           groundedLanded = true;
           if (!cancelled) setState({ status: "ready", leads, upgrading: false });
@@ -229,7 +256,7 @@ export default function StepLeadPreview({
         (error: Error) => error,
       );
 
-      const fastTask = fetchLeads("fast", 100_000).then(
+      const fastTask = fetchLeads("fast", 120_000).then(
         (leads) => {
           if (!cancelled && !groundedLanded) {
             setState({ status: "ready", leads, upgrading: true });

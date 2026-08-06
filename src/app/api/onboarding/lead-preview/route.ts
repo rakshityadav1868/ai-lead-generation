@@ -84,7 +84,9 @@ export async function POST(request: NextRequest) {
       // stage chain, retries included. Widened for DeepSeek, whose latency
       // for this field spec is highly variable - single calls have measured
       // anywhere from 15s to 90s - see the timing note on findPreviewLeads.
-      mode === "fast" ? { mode, budgetMs: 90_000 } : { mode, budgetMs: 150_000 },
+      // Search mode needs extra wall clock for per-lead LinkedIn profile resolve
+      // after the model returns (DuckDuckGo + OpenRouter :online).
+      mode === "fast" ? { mode, budgetMs: 100_000 } : { mode, budgetMs: 180_000 },
     );
 
     if (!leads.length) {

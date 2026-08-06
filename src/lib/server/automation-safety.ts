@@ -1,4 +1,4 @@
-import { isLocalMode } from "../runtime-mode.ts";
+import { isSelfHostedRuntime } from "../runtime-mode.ts";
 
 export type AutomationSafetyOptions = {
   dryRun?: boolean;
@@ -24,8 +24,13 @@ function parseWorkspaceIds(value: string | undefined) {
 }
 
 export function getAutomationSafetyMode(options: AutomationSafetyOptions = {}): AutomationSafetyMode {
+  // Self-hosted installs default to dry-run until the operator opts in. Keyed
+  // on deployment shape, not auth: with isLocalMode() here, adding Clerk keys
+  // for Google login silently turned real sending ON — and now that agents are
+  // no longer blocked by the entitlement bug, that would have started live
+  // LinkedIn outreach on a box that had always been silent.
   const localDryRun =
-    isLocalMode() && process.env.ENABLE_LIVE_AUTOMATION?.trim().toLowerCase() !== "true";
+    isSelfHostedRuntime() && process.env.ENABLE_LIVE_AUTOMATION?.trim().toLowerCase() !== "true";
   return {
     disabled: truthy(process.env.AUTOMATION_DISABLED) || truthy(process.env.AUTOMATION_PAUSED),
     dryRun: Boolean(options.dryRun) || localDryRun || truthy(process.env.AUTOMATION_DRY_RUN),

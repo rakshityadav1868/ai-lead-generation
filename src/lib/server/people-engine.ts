@@ -18,6 +18,7 @@ import {
   planPeopleSearch,
   scoreLeadForProduct,
 } from "./llm";
+import { fitContextFromProfile, qualifyLead } from "@/lib/lead-qualification";
 import {
   getLinkedInPostCreatedAt,
   getLinkedInPostId,
@@ -820,6 +821,38 @@ export async function runPeopleEngineForAgent(input: {
     }
 
     if (leadsAdded >= dailyLeadLimit) break;
+
+    // Hard person-fit + company-fit before any LLM scoring call. Same gates as
+    // onboarding preview: wrong titles, competitors, exclusions, off-domain
+    // care roles, and (when About exists) unmet need triggers never reach
+    // scoreLeadForProduct. That also re-checks, but pre-filtering saves cost
+    // and guarantees discovery cannot rely on LLM fitScore alone.
+    const matchTitlesForGate = expandedTargetTitles(input.agent, input.profile);
+    // No companyAbout is passed: Unipile gives us the PERSON's profile, and
+    // profileContext.about is their own LinkedIn About (unipile.ts sets it from
+    // profile.summary). Feeding that in as company text made companyFitsIcp
+    // judge the employer by the candidate's bio and reject everyone whose
+    // profile was well filled in. Company-fit soft-passes without real company
+    // text; competitor, exclusion, off-domain and title gates still apply.
+    const gate = qualifyLead(
+      {
+        name: enrichedLead.name || "unknown",
+        title: enrichedLead.title,
+        company: enrichedLead.company,
+        location: enrichedLead.location,
+        reason: firstSignal.leadReason,
+        summary: enrichedLead.summary || firstSignal.signalText,
+      },
+      fitContextFromProfile({
+        ...(input.profile || {}),
+        buyerTitles: matchTitlesForGate,
+        productOverview: input.profile?.description || "",
+      }),
+    );
+    if (!gate.pass) {
+      lowScoreCandidates += 1;
+      continue;
+    }
 
     const score = await scoreLeadForProduct(
       {
