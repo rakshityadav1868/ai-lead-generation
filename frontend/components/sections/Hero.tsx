@@ -12,6 +12,7 @@ import { ArrowRight, Globe } from "lucide-react";
 import { HeroDashboard } from "../mock/HeroDashboard";
 import { CircledWord } from "../ui/CircledWord";
 import { EASE } from "@/lib/motion";
+import { signupUrl } from "@/lib/app-urls";
 
 const enter = (delay: number) => ({
   initial: { opacity: 0, y: 28 },
@@ -40,10 +41,8 @@ export function Hero() {
     e.preventDefault();
     const site = website.trim();
     if (!site) return;
-    // Hand off to the dashboard app with the entered website
-    const dashboardUrl =
-      process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost:3001";
-    window.location.href = `${dashboardUrl}/?website=${encodeURIComponent(site)}`;
+    // Hand off to the app signup flow with the entered website (Clerk / Google auth)
+    window.location.href = signupUrl(site);
   };
 
   return (

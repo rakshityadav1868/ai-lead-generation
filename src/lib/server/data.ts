@@ -492,6 +492,10 @@ export async function setAverageTicketSize(workspaceId: string, value: number) {
     painPoints: [],
     keywords: [],
     preferredLocations: [],
+    competitors: [],
+    exclusions: [],
+    endMarkets: [],
+    needTriggers: [],
     createdAt: timestamp,
     updatedAt: timestamp,
   };

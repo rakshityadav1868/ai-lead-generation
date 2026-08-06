@@ -49,6 +49,7 @@ import { findNextScheduledStepIndex } from "./campaign-sequence";
 import {
   draftCampaignMessage,
   draftCampaignReplyMessage,
+  expandedTargetTitles,
   MAX_AI_SEQUENCE_MESSAGES,
   normalizeAgentSearch,
   scoreLeadForProduct,
@@ -66,6 +67,7 @@ import {
   enrichLinkedInLead,
   runPeopleEngineForAgent,
 } from "./people-engine";
+import { fitContextFromProfile, qualifyLead } from "@/lib/lead-qualification";
 import { planLimits } from "@/lib/plan-limits";
 import {
   automationDecisionMessage,
@@ -438,6 +440,36 @@ async function runAgents(mode: AutomationSafetyMode) {
               sourceAgentId: agent.id,
             });
           }
+          continue;
+        }
+
+        // Hard person-fit + company-fit before the LLM score call (same module
+        // as people-engine / onboarding). Competitors, exclusions, wrong titles,
+        // and off-domain care roles never burn a scoring call or enter the group.
+        const matchTitlesForGate = expandedTargetTitles(agent, profile);
+        const companyAbout = [
+          enrichedLead.profileContext?.about,
+          enrichedLead.summary,
+        ]
+          .map((part) => String(part || "").trim())
+          .filter(Boolean)
+          .join("\n");
+        const gate = qualifyLead(
+          {
+            name: enrichedLead.name || "unknown",
+            title: enrichedLead.title,
+            company: enrichedLead.company,
+            location: enrichedLead.location,
+            summary: enrichedLead.summary,
+            companyAbout,
+          },
+          fitContextFromProfile({
+            ...(profile || {}),
+            buyerTitles: matchTitlesForGate,
+            productOverview: profile?.description || "",
+          }),
+        );
+        if (!gate.pass) {
           continue;
         }
 

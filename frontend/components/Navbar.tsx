@@ -7,11 +7,12 @@ import { Logo } from "./ui/Logo";
 import { Button } from "./ui/Button";
 import { EASE } from "@/lib/motion";
 import { cn } from "@/lib/cn";
+import { loginUrl, signupUrl } from "@/lib/app-urls";
 
 const links = [
   { label: "Product", href: "#product" },
   { label: "How it works", href: "#how-it-works" },
-  { label: "Pricing", href: "#pricing" },
+  // { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
   { label: "Blog", href: "#blog" },
 ];
@@ -19,9 +20,6 @@ const links = [
 export function Navbar() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-
-  const dashboardUrl =
-    process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost:3001";
 
   useEffect(() => {
     const handleScroll = () => {
@@ -62,10 +60,10 @@ export function Navbar() {
         </ul>
 
         <div className="hidden items-center gap-1.5 md:flex">
-          <Button variant="ghost" href={dashboardUrl}>
+          <Button variant="ghost" href={loginUrl()}>
             Sign in
           </Button>
-          <Button variant="dark" href={dashboardUrl}>
+          <Button variant="dark" href={signupUrl()}>
             Get Started
           </Button>
         </div>
@@ -101,8 +99,11 @@ export function Navbar() {
                 </li>
               ))}
             </ul>
-            <div className="mt-2 border-t border-ink/5 pt-3">
-              <Button variant="dark" href={dashboardUrl} className="w-full">
+            <div className="mt-2 flex flex-col gap-2 border-t border-ink/5 pt-3">
+              <Button variant="ghost" href={loginUrl()} className="w-full">
+                Sign in
+              </Button>
+              <Button variant="dark" href={signupUrl()} className="w-full">
                 Start Finding Leads
               </Button>
             </div>

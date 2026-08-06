@@ -1,4 +1,16 @@
+/**
+ * Self-hosted single-workspace mode (password gate, no multi-tenant Clerk).
+ *
+ * If both Clerk keys are present, hosted auth wins even when RUN_LOCALLY=TRUE.
+ * That restores Google / email login without requiring operators to remember to
+ * flip the flag after pasting keys.
+ */
 export function isLocalMode(env: NodeJS.ProcessEnv = process.env) {
+  const clerkPublishable = env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim();
+  const clerkSecret = env.CLERK_SECRET_KEY?.trim();
+  if (clerkPublishable && clerkSecret) {
+    return false;
+  }
   return env.RUN_LOCALLY?.trim().toUpperCase() === "TRUE";
 }
 

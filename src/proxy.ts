@@ -47,7 +47,15 @@ const hostedMiddleware = clerkMiddleware(async (auth, req) => {
   }
 });
 
-const localPublicPaths = new Set(["/login", "/api/health", "/api/local-auth/login"]);
+// Auth pages must stay public in local mode. /signup was missing here and
+// returned 404, so landing "Get Started" / Sign up never showed the form.
+const localPublicPaths = new Set([
+  "/login",
+  "/signup",
+  "/sso-callback",
+  "/api/health",
+  "/api/local-auth/login",
+]);
 const localServicePrefixes = [
   "/api/agent/v1/",
   "/api/connect/callback",

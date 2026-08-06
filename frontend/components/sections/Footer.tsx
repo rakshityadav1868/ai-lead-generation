@@ -7,7 +7,7 @@ import { Reveal } from "../ui/Reveal";
 const columns = [
   {
     title: "Product",
-    links: ["How it works", "Lead Agents", "Discovery Engine", "AI Outreach", "Pricing", "Changelog"],
+    links: ["How it works", "Lead Agents", "Discovery Engine", "AI Outreach", /* "Pricing", */ "Changelog"],
   },
   {
     title: "Company",

@@ -18,6 +18,7 @@ import {
   planPeopleSearch,
   scoreLeadForProduct,
 } from "./llm";
+import { fitContextFromProfile, qualifyLead } from "@/lib/lead-qualification";
 import {
   getLinkedInPostCreatedAt,
   getLinkedInPostId,
@@ -820,6 +821,40 @@ export async function runPeopleEngineForAgent(input: {
     }
 
     if (leadsAdded >= dailyLeadLimit) break;
+
+    // Hard person-fit + company-fit before any LLM scoring call. Same gates as
+    // onboarding preview: wrong titles, competitors, exclusions, off-domain
+    // care roles, and (when About exists) unmet need triggers never reach
+    // scoreLeadForProduct. That also re-checks, but pre-filtering saves cost
+    // and guarantees discovery cannot rely on LLM fitScore alone.
+    const matchTitlesForGate = expandedTargetTitles(input.agent, input.profile);
+    const companyAbout = [
+      enrichedLead.profileContext?.about,
+      enrichedLead.summary,
+    ]
+      .map((part) => String(part || "").trim())
+      .filter(Boolean)
+      .join("\n");
+    const gate = qualifyLead(
+      {
+        name: enrichedLead.name || "unknown",
+        title: enrichedLead.title,
+        company: enrichedLead.company,
+        location: enrichedLead.location,
+        reason: firstSignal.leadReason,
+        summary: enrichedLead.summary || firstSignal.signalText,
+        companyAbout,
+      },
+      fitContextFromProfile({
+        ...(input.profile || {}),
+        buyerTitles: matchTitlesForGate,
+        productOverview: input.profile?.description || "",
+      }),
+    );
+    if (!gate.pass) {
+      lowScoreCandidates += 1;
+      continue;
+    }
 
     const score = await scoreLeadForProduct(
       {

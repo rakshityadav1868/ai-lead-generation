@@ -5,6 +5,7 @@ import Image from "next/image";
 import { motion } from "framer-motion";
 import { ArrowRight, Globe } from "lucide-react";
 import { Reveal } from "../ui/Reveal";
+import { signupUrl } from "@/lib/app-urls";
 
 export function FinalCTA() {
   const [website, setWebsite] = useState("");
@@ -13,10 +14,7 @@ export function FinalCTA() {
     e.preventDefault();
     const site = website.trim();
     if (!site) return;
-    // Hand off to the dashboard app with the entered website
-    const dashboardUrl =
-      process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "http://localhost:3001";
-    window.location.href = `${dashboardUrl}/?website=${encodeURIComponent(site)}`;
+    window.location.href = signupUrl(site);
   };
 
   return (

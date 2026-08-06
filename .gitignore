@@ -67,3 +67,8 @@ next-env.d.ts
 *.so
 *.dylib
 bin/
+
+# Local design reference images — large, unreferenced by code
+*Inspiration*.png
+*inspiration*.png
+frontend/background.png

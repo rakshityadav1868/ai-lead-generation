@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import AuthChoice from "../auth-choice";
 import OnboardingHeader from "../onboarding-header";
 import { createPageMetadata } from "../site-metadata";
+import { isLocalMode } from "@/lib/runtime-mode";
 
 export const metadata = createPageMetadata({
   title: "Sign Up - Scout",
@@ -16,6 +17,16 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ website?: string | string[] }>;
 }) {
+  // Self-hosted single-workspace has no multi-user signup — send them to login.
+  if (isLocalMode()) {
+    const params = await searchParams;
+    const website = Array.isArray(params.website) ? params.website[0] : params.website;
+    const login = website
+      ? `/login?next=${encodeURIComponent(`/onboarding?website=${encodeURIComponent(website)}`)}`
+      : "/login";
+    redirect(login);
+  }
+
   const { userId } = await authOrSignedOut();
   const params = await searchParams;
   const website = Array.isArray(params.website) ? params.website[0] : params.website;
