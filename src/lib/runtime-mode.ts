@@ -14,6 +14,23 @@ export function isLocalMode(env: NodeJS.ProcessEnv = process.env) {
   return env.RUN_LOCALLY?.trim().toUpperCase() === "TRUE";
 }
 
+/**
+ * True for a self-hosted deployment, regardless of which auth provider it uses.
+ *
+ * Deliberately separate from isLocalMode(). That one answers "which auth
+ * provider" and flips to hosted the moment Clerk keys are present. Billing has
+ * to answer a different question — "is this someone's own install?" — and
+ * conflating them silently un-entitled every self-hosted workspace the moment
+ * an operator pasted Clerk keys to get Google login: entitlementsFor() stopped
+ * returning the self-hosted bypass, no workspace had a `billing` record, so
+ * hasActiveSubscription() went false and the automation tick skipped every
+ * agent with no error anywhere. RUN_LOCALLY is the operator's own statement
+ * about the deployment, so it stays authoritative for billing.
+ */
+export function isSelfHostedDeployment(env: NodeJS.ProcessEnv = process.env) {
+  return env.RUN_LOCALLY?.trim().toUpperCase() === "TRUE";
+}
+
 /** Explicit opt-in for a passwordless self-hosted welcome screen. */
 export function isLocalOpenAccessAllowed(env: NodeJS.ProcessEnv = process.env) {
   return env.LOCAL_ALLOW_OPEN_ACCESS?.trim().toLowerCase() === "true";

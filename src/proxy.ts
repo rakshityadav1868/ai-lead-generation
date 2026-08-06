@@ -31,6 +31,14 @@ function clearClerkCookies(response: NextResponse, req: NextRequest) {
 const hostedMiddleware = clerkMiddleware(async (auth, req) => {
   try {
     if (req.nextUrl.pathname === "/agents.md") return NextResponse.next();
+    // The app has no root page — the landing site is a separate deployment
+    // (frontend/, see frontend/lib/app-urls.ts). Local mode already sent "/" to
+    // the dashboard; hosted mode fell through to a 404, so anyone typing the
+    // app's own domain got an error page. Signed-out visitors continue on to
+    // /login via auth.protect below.
+    if (req.nextUrl.pathname === "/") {
+      return NextResponse.redirect(new URL("/dashboard", req.url));
+    }
     if (req.method === "POST" && (req.nextUrl.pathname.startsWith("/login") || req.nextUrl.pathname.startsWith("/signup"))) {
       return NextResponse.redirect(req.nextUrl.clone(), { status: 303 });
     }

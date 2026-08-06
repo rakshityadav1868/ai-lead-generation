@@ -1,6 +1,6 @@
 import "server-only";
 
-import { isLocalMode } from "@/lib/runtime-mode";
+import { isSelfHostedDeployment } from "@/lib/runtime-mode";
 import { planLimits, type PlanLimits } from "@/lib/plan-limits";
 import type { Workspace } from "./types";
 
@@ -19,7 +19,9 @@ const unlimited: PlanLimits = {
 };
 
 export function entitlementsFor(workspace: Pick<Workspace, "billing">): Entitlements {
-  if (isLocalMode()) {
+  // Deployment shape, not auth provider: a self-hosted install that adds
+  // Clerk for Google login is still self-hosted and still unmetered.
+  if (isSelfHostedDeployment()) {
     return {
       planId: "self-hosted",
       subscriptionActive: true,

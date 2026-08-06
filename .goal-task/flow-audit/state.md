@@ -26,7 +26,35 @@
 - **GitHub:** use the local binary **`/opt/homebrew/bin/gh` only** (v2.88.1, authed `rakshityadav1868`, scopes `repo`/`workflow`). Never a cloud/remote gh.
 - Tests: `bun test tests/` → 47/47 pass. `npx tsc --noEmit` → clean except `bun:test` / `Bun` types in `tests/` (missing `@types/bun`).
 
-## Confirmed defect (root-caused, not yet fixed)
+## Stage results (2026-08-06/07, live)
+
+| Stage | Result | Evidence |
+|---|---|---|
+| A1 auth/routing | **PASS (fixed)** | `/` 404'd under hosted auth; now 307 → /dashboard → /login. /login,/signup,/pricing,/for-agents,/mcp-server 200; /onboarding,/dashboard 307 → /login |
+| A2 website analysis | **PASS** | gtm.usekairo.in → correct sales/lead-gen ICP: 15 buyer titles, Apollo/ZoomInfo/Clay competitors, care-provider exclusions injected |
+| A3 lead preview | **PASS (fixed)** | was raw=5 kept=0; now fast 5/5, search 3–5 with 3/3 resolved /in/ URLs. llm-diagnostics 5 + 5 |
+| A4 Unipile connect | **PASS** | pro account 200; `QRmmjxTMQlWnNXHOg9lmag` "Aarav Sharma", status OK; own profile retrieved through app client |
+| A5 people engine | **PASS** | searchLinkedInProfiles returned 5 real profiles, correct titles/locations |
+| A6 qualification | **PASS** | 53 unit tests; live run rejected a Dentsply Sirona account manager (off-function) and an AE at lemlist (competitor) |
+| A7 automation tick | **PASS (fixed)** | `kind=agent :: DRY RUN would start agent flow-audit-agent` — only reachable after the subscription check, proving the entitlement fix |
+| A8 outreach/campaign | **PARTIAL** | `kind=campaign :: DRY RUN would sync new enrollments` reached. Real send path NOT exercised — dry-run by design, and live sending was out of scope |
+
+## Defects found and fixed
+
+1. **Preview emptied by company-fit gate** — `companyFitsIcp` read the person-level `reason` as company About, so the need-trigger check hard-failed every candidate. Fixed by excluding `reason` from the company blob.
+2. **Empty buyerTitles failed the title gate closed in preview** — fixed with the preview-only `allowEmptyBuyerTitles` opt-in.
+3. **Fabricated people in fast mode** — "John Doe, SDR Manager at Ramp". Fixed with `isPlaceholderPersonName` + a prompt rule to return fewer real people.
+4. **Self-hosted installs silently lost all entitlements** — `entitlementsFor` keyed the billing bypass off `isLocalMode()`, which flips to hosted when Clerk keys are present. No workspace has a `billing` record, so `subscriptionActive` went false and the tick skipped every agent with no error. Fixed with `isSelfHostedDeployment()`.
+5. **App root 404 under hosted auth** — fixed with a `/` → `/dashboard` redirect.
+6. **No drop-reason observability** — `raw=5 kept=0` couldn't distinguish an over-strict gate from a bad model answer. Added per-stage drop logging.
+7. **`tsc --noEmit` not clean** — added `@types/bun`.
+
+## Not fixed — needs an operator action
+
+- **`campaignEnrollments` composite index is not deployed.** Declared in `firestore.indexes.json` but missing in the Firebase project; the app logs: "due enrollments are selected from an unordered scan and can be starved". Fix: `firebase deploy --only firestore:indexes` (CLI is installed at /opt/homebrew/bin/firebase). Not run here — deploying to the Firebase project is a remote mutation this task did not authorize.
+- **56MB of unreferenced design images** (`frontend/background.png` + inspiration screenshots) were left uncommitted and gitignored rather than written into history.
+
+## Original defect (root-caused, now fixed — kept for context)
 
 **Onboarding lead preview returns 0 leads.** `/api/jobs/llm-diagnostics` → `ok: true`, plain + grounded probes pass, but `preview: fast 0 leads / search 0 leads`. Server log: `[lead-preview] stage=draft-0.7 ms=11529 raw=5 kept=0`.
 
