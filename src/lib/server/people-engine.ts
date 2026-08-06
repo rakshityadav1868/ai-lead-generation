@@ -828,13 +828,12 @@ export async function runPeopleEngineForAgent(input: {
     // scoreLeadForProduct. That also re-checks, but pre-filtering saves cost
     // and guarantees discovery cannot rely on LLM fitScore alone.
     const matchTitlesForGate = expandedTargetTitles(input.agent, input.profile);
-    const companyAbout = [
-      enrichedLead.profileContext?.about,
-      enrichedLead.summary,
-    ]
-      .map((part) => String(part || "").trim())
-      .filter(Boolean)
-      .join("\n");
+    // No companyAbout is passed: Unipile gives us the PERSON's profile, and
+    // profileContext.about is their own LinkedIn About (unipile.ts sets it from
+    // profile.summary). Feeding that in as company text made companyFitsIcp
+    // judge the employer by the candidate's bio and reject everyone whose
+    // profile was well filled in. Company-fit soft-passes without real company
+    // text; competitor, exclusion, off-domain and title gates still apply.
     const gate = qualifyLead(
       {
         name: enrichedLead.name || "unknown",
@@ -843,7 +842,6 @@ export async function runPeopleEngineForAgent(input: {
         location: enrichedLead.location,
         reason: firstSignal.leadReason,
         summary: enrichedLead.summary || firstSignal.signalText,
-        companyAbout,
       },
       fitContextFromProfile({
         ...(input.profile || {}),

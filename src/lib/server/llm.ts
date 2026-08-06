@@ -606,17 +606,9 @@ function buildPreviewFitContext(
   };
 }
 
-/**
- * Drop reasons from the most recent normalizePreviewLeads call, so the stage
- * log can explain a `kept=0` without threading a return channel through every
- * caller. Single-value: stages run sequentially within one request, and this is
- * diagnostic output, not state anything branches on.
- */
-let lastPreviewDrops: string[] = [];
-
-function logPreviewDrops(stage: string) {
-  if (!lastPreviewDrops.length) return;
-  console.info(`[lead-preview] stage=${stage} dropped: ${lastPreviewDrops.join(" | ")}`);
+function logPreviewDrops(stage: string, drops: string[]) {
+  if (!drops.length) return;
+  console.info(`[lead-preview] stage=${stage} dropped: ${drops.join(" | ")}`);
 }
 
 function normalizePreviewLeads(
@@ -626,19 +618,20 @@ function normalizePreviewLeads(
   exclusions: string[] = [],
   minScore = 65,
   fitExtra?: Partial<LeadFitContext>,
+  // Caller-owned collector for drop reasons. `raw=5 kept=0` alone gives no way
+  // to tell an over-strict gate from a bad model answer, which is exactly the
+  // state this preview shipped in. Passed in rather than held module-level:
+  // step-lead-preview fires the fast and search requests concurrently, so a
+  // shared binding would let one request log another's lead names and employers.
+  drops?: string[],
 ): PreviewLead[] {
   const fitContext = buildPreviewFitContext(buyerTitles, competitors, exclusions, fitExtra);
   const seen = new Set<string>();
   const seenCompanies = new Set<string>();
-  // Why candidates were dropped. `raw=5 kept=0` alone gives no way to tell an
-  // over-strict gate from a bad model answer, which is exactly the state this
-  // preview failed in. Logged once per stage by logPreviewDrops.
-  const drops: string[] = [];
   const dropped = (lead: { name: string; title: string; company: string }, why: string) => {
-    drops.push(`${lead.name || "?"} (${lead.title || "?"} @ ${lead.company || "-"}): ${why}`);
+    drops?.push(`${lead.name || "?"} (${lead.title || "?"} @ ${lead.company || "-"}): ${why}`);
     return false;
   };
-  lastPreviewDrops = drops;
   return (Array.isArray(leads) ? leads : [])
     .map((raw) => {
       const lead = (raw || {}) as Partial<PreviewLead>;
@@ -761,9 +754,21 @@ async function resolvePreviewLinkedInUrls(
     );
   }
 
-  const stillNeed = current
+  // Cap the grounded per-person lookups. Each unresolved lead costs one
+  // search-grounded call, so a 5-lead preview turned one model call into six —
+  // and the endpoint's hourly allowance was sized back when a request meant a
+  // single call. Leads past the cap keep a people-search URL, which is still a
+  // working link; the cap bounds spend, not usefulness.
+  const MAX_GROUNDED_RESOLVES = 3;
+  const unresolved = current
     .map((lead, index) => ({ lead, index }))
     .filter(({ lead }) => !profileUrlMatchesPersonName(lead.linkedInUrl, lead.name));
+  const stillNeed = unresolved.slice(0, MAX_GROUNDED_RESOLVES);
+  if (unresolved.length > stillNeed.length) {
+    console.info(
+      `[lead-preview] grounded resolve capped: ${stillNeed.length}/${unresolved.length} (rest keep search URLs)`,
+    );
+  }
 
   const config = getLLMConfig();
   if (config && stillNeed.length && remainingMs >= 10_000) {
@@ -1037,6 +1042,7 @@ ${dataBlock}`;
         timeoutMs,
         startedAt + budgetMs,
       );
+      const drops: string[] = [];
       const leads = normalizePreviewLeads(
         parsed.leads,
         effectiveBuyerTitles,
@@ -1044,9 +1050,10 @@ ${dataBlock}`;
         effectiveExclusions,
         65,
         previewFitExtra,
+        drops,
       );
       logStage(`draft-${temperature}`, at, parsed.leads, leads.length);
-      logPreviewDrops(`draft-${temperature}`);
+      logPreviewDrops(`draft-${temperature}`, drops);
       // Kept for the relaxed pass: the strict floor may have dropped everything.
       rawPools.push(parsed.leads);
       return leads;
@@ -1086,6 +1093,7 @@ ${dataBlock}`;
         return [];
       }
       const parsed = parseJson<typeof fallback>(response.text, fallback);
+      const drops: string[] = [];
       const leads = normalizePreviewLeads(
         parsed.leads,
         effectiveBuyerTitles,
@@ -1093,9 +1101,10 @@ ${dataBlock}`;
         effectiveExclusions,
         65,
         previewFitExtra,
+        drops,
       );
       logStage("search", at, parsed.leads, leads.length);
-      logPreviewDrops("search");
+      logPreviewDrops("search", drops);
       rawPools.push(parsed.leads);
       return leads;
     } catch (error) {
@@ -1613,13 +1622,8 @@ export async function scoreLeadForProduct(
     buyerTitles: targetTitles,
     productOverview: profile?.description || "",
   });
-  const companyAbout = [
-    lead.profileContext?.about,
-    lead.summary,
-  ]
-    .map((part) => String(part || "").trim())
-    .filter(Boolean)
-    .join("\n");
+  // No companyAbout: lead.profileContext.about is the PERSON's LinkedIn About,
+  // not a company description. See companyFitsIcp for why that inverts the gate.
   const gate = qualifyLead(
     {
       name: lead.name || "unknown",
@@ -1628,7 +1632,6 @@ export async function scoreLeadForProduct(
       location: lead.location,
       reason: lead.leadReason,
       summary: lead.summary,
-      companyAbout,
     },
     fitContext,
   );

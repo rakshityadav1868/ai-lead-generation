@@ -447,13 +447,9 @@ async function runAgents(mode: AutomationSafetyMode) {
         // as people-engine / onboarding). Competitors, exclusions, wrong titles,
         // and off-domain care roles never burn a scoring call or enter the group.
         const matchTitlesForGate = expandedTargetTitles(agent, profile);
-        const companyAbout = [
-          enrichedLead.profileContext?.about,
-          enrichedLead.summary,
-        ]
-          .map((part) => String(part || "").trim())
-          .filter(Boolean)
-          .join("\n");
+        // No companyAbout: profileContext.about is the PERSON's LinkedIn About
+        // (unipile.ts sets it from profile.summary), not company text. Passing
+        // it here made company-fit reject candidates for having a full profile.
         const gate = qualifyLead(
           {
             name: enrichedLead.name || "unknown",
@@ -461,7 +457,6 @@ async function runAgents(mode: AutomationSafetyMode) {
             company: enrichedLead.company,
             location: enrichedLead.location,
             summary: enrichedLead.summary,
-            companyAbout,
           },
           fitContextFromProfile({
             ...(profile || {}),

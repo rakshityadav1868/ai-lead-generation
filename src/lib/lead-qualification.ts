@@ -638,21 +638,34 @@ const PLACEHOLDER_NAMES = new Set([
   "test user",
   "sample name",
   "example person",
-  "n/a",
+  // Punctuation is stripped before lookup, so store the normalized forms.
+  "n a",
   "unknown",
 ]);
 
 /** True for obvious placeholder / invented-person names. */
 export function isPlaceholderPersonName(name: string): boolean {
-  const normalized = String(name || "")
+  const raw = String(name || "").trim();
+  // Any script counts as a name. Testing for [a-z] rejected every real profile
+  // written in Chinese, Cyrillic, Greek, Arabic, Hebrew, Japanese, Korean or
+  // Devanagari — for a LinkedIn product that silently deletes a large share of
+  // the addressable market, in discovery as well as preview.
+  if (!/\p{L}/u.test(raw)) return true;
+
+  // Digits are kept so the indexed forms below stay detectable ("Person 1").
+  const normalized = raw
     .toLowerCase()
-    .replace(/[^a-z\s]/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (!normalized) return true;
+  // Non-Latin names normalize to empty here; already known to contain letters.
+  if (!normalized) return false;
   if (PLACEHOLDER_NAMES.has(normalized)) return true;
-  // "Person 1", "Lead 2", "Candidate A"
-  if (/^(person|lead|candidate|contact|prospect|name)\b/.test(normalized)) return true;
+  // "Person 1", "Lead 2", "Candidate A" — the index is required, so real names
+  // that merely start with one of these words ("Lead Belly") are not caught.
+  if (/^(person|lead|candidate|contact|prospect|name)\s+(\d+|[a-z])$/.test(normalized)) {
+    return true;
+  }
   return false;
 }
 
@@ -799,20 +812,24 @@ export function companyFitsIcp(lead: LeadCandidate, context: LeadFitContext): Le
   const triggers = usableNeedPhrases(context.needTriggers);
   const endMarkets = usableNeedPhrases(context.endMarkets);
   const needPhrases = triggers.length ? triggers : endMarkets;
-  const about = String(lead.companyAbout || "").trim();
-  // Prefer real company About; fall back to a profile summary only when it
-  // looks long enough to be descriptive (not a one-line headline).
+  // ONLY genuine company description text. Not `reason`, not `summary`.
   //
-  // `reason` is deliberately NOT part of this blob. It is model-authored prose
-  // about the PERSON ("owns outbound pipeline day to day"), not a description of
-  // the company, and it is usually past the 80-char bar. Counting it as company
-  // text turned the intended soft-pass into a hard fail: the onboarding preview
-  // has no company About at all, so every candidate was judged on a sentence
-  // that could never contain a need-trigger phrase. That is what emptied the
-  // step for gtm.usekairo.in — SDR @ Datadog, RevOps @ Intercom and Founder @
-  // Vanta were all dropped as "company about does not match need triggers".
-  const summary = String(lead.summary || "").trim();
-  const companyBlob = about || (summary.length >= 80 ? summary : "");
+  // Both of those are prose about the PERSON — `reason` is model-authored
+  // ("owns outbound pipeline day to day"), `summary` is their LinkedIn
+  // headline/About. Judging a company by them inverts this gate: the phrases
+  // being matched are company-shaped ("runs an outbound sales motion", "hires
+  // SDRs or AEs"), so a person's bio can essentially never contain one, and
+  // every candidate hard-fails. That emptied the onboarding preview for
+  // gtm.usekairo.in (SDR @ Datadog, RevOps @ Intercom, Founder @ Vanta all
+  // dropped), and it was doing the same thing on the discovery and automation
+  // paths, where the caller built `companyAbout` out of profileContext.about —
+  // which unipile.ts sets from the person's own profile summary.
+  //
+  // With no real company text the check soft-passes, which is the documented
+  // intent: competitor, exclusion, off-domain and title gates still apply, and
+  // the LLM score still ranks. Better to rank a company we cannot describe than
+  // to reject every candidate whose profile happens to be well filled in.
+  const companyBlob = String(lead.companyAbout || "").trim();
 
   if (needPhrases.length && companyBlob) {
     const blob = [companyBlob, company, title].join(" ");

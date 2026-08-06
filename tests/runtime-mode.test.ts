@@ -25,6 +25,21 @@ describe("auth mode vs deployment shape", () => {
     expect(isSelfHostedDeployment(env({ RUN_LOCALLY: "TRUE" }))).toBe(true);
   });
 
+  test("configured billing overrides a stale RUN_LOCALLY (fail-closed interlock)", () => {
+    // .env.example ships RUN_LOCALLY=TRUE uncommented. An operator who copies it
+    // and pastes Clerk + Whop keys would otherwise hand every workspace an
+    // unlimited free plan while the billing routes still take money — silently.
+    // A configured billing provider means someone else is metering this.
+    expect(isSelfHostedDeployment(env({ RUN_LOCALLY: "TRUE", WHOP_API_KEY: "whop_x" }))).toBe(
+      false,
+    );
+    expect(
+      isSelfHostedDeployment(env({ RUN_LOCALLY: "TRUE", WHOP_API_KEY: "whop_x", ...CLERK })),
+    ).toBe(false);
+    // Blank/whitespace key is not "configured".
+    expect(isSelfHostedDeployment(env({ RUN_LOCALLY: "TRUE", WHOP_API_KEY: "  " }))).toBe(true);
+  });
+
   test("a genuinely hosted deployment is not self-hosted", () => {
     expect(isSelfHostedDeployment(env(CLERK))).toBe(false);
     expect(isSelfHostedDeployment(env({ RUN_LOCALLY: "false", ...CLERK }))).toBe(false);

@@ -28,7 +28,18 @@ export function isLocalMode(env: NodeJS.ProcessEnv = process.env) {
  * about the deployment, so it stays authoritative for billing.
  */
 export function isSelfHostedDeployment(env: NodeJS.ProcessEnv = process.env) {
-  return env.RUN_LOCALLY?.trim().toUpperCase() === "TRUE";
+  if (env.RUN_LOCALLY?.trim().toUpperCase() !== "TRUE") return false;
+  // Interlock. RUN_LOCALLY alone fails OPEN: .env.example ships RUN_LOCALLY=TRUE
+  // uncommented, so an operator who copies it, pastes Clerk + Whop keys and
+  // never comments out that line would hand every workspace an unlimited free
+  // plan — silently, while the billing routes still take money. Previously
+  // isLocalMode()'s Clerk check happened to prevent that; keying on RUN_LOCALLY
+  // alone removed the only interlock.
+  //
+  // A configured billing provider is the honest signal that someone else is
+  // metering this deployment, and it is the right one: auth provider says
+  // nothing about billing, which is the whole reason these were split.
+  return !env.WHOP_API_KEY?.trim();
 }
 
 /** Explicit opt-in for a passwordless self-hosted welcome screen. */

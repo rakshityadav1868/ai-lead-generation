@@ -5,6 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import AiLoadingOverlay from "../ai-loading-overlay";
 import { completeSelfHostedOnboardingAction } from "../actions";
+import {
+  isLinkedInProfileUrl,
+  linkedInProfileOrSearchUrl,
+} from "@/lib/linkedin-preview-url";
 
 type PreviewLead = {
   name: string;
@@ -65,23 +69,20 @@ function roleLine(lead: PreviewLead) {
   return role ? `${role} (${lead.location})` : lead.location;
 }
 
-/** Always produce a clickable LinkedIn href (profile /in/ or people search). */
+/**
+ * Always produce a clickable LinkedIn href (profile /in/ or people search).
+ *
+ * Uses the shared module rather than a local regex: linkedin-preview-url.ts is
+ * deliberately pure and not `server-only` so both sides share one definition of
+ * a valid profile URL. A second copy here had already drifted — it skipped the
+ * name-match check, so it would render an /in/ URL the server-side gate rejects.
+ */
 function linkedInHref(lead: PreviewLead) {
-  const raw = String(lead.linkedInUrl || "").trim();
-  if (/^https?:\/\/(?:[a-z]+\.)?linkedin\.com\/in\//i.test(raw)) {
-    return raw.split("?")[0].replace(/\/$/, "");
-  }
-  if (/^https?:\/\/(?:[a-z]+\.)?linkedin\.com\/search\//i.test(raw) && raw.includes("keywords=")) {
-    return raw;
-  }
-  // Client-side fallback if the API returned empty or a bad URL — never leave
-  // href blank (that opens about:blank / the app origin instead of LinkedIn).
-  const keywords = [lead.name, lead.title, lead.company].filter(Boolean).join(" ");
-  return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords || lead.name || "linkedin")}`;
+  return linkedInProfileOrSearchUrl(lead.linkedInUrl, lead);
 }
 
 function isProfileHref(href: string) {
-  return /linkedin\.com\/in\//i.test(href);
+  return isLinkedInProfileUrl(href);
 }
 
 function LeadIdentity({ lead }: { lead: PreviewLead }) {
@@ -241,7 +242,7 @@ export default function StepLeadPreview({
       // the one with real, current people in it.
       let groundedLanded = false;
 
-      // These exceed the server's own budgets (90s fast / 150s search - see
+      // These exceed the server's own budgets (100s fast / 180s search - see
       // findPreviewLeads in llm.ts) so the client never cuts a request off
       // before the server has had its full chance to answer.
       const searchTask = fetchLeads("search", 200_000).then(

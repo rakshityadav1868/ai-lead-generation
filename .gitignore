@@ -72,3 +72,8 @@ bin/
 *Inspiration*.png
 *inspiration*.png
 frontend/background.png
+
+# Editor-local launch configs and scratch task state
+.claude/launch.json
+**/.claude/launch.json
+.goal-task/

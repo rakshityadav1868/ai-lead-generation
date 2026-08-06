@@ -219,6 +219,101 @@ describe("empty / wrong-domain ICP does not open the title gate", () => {
     ).toBe(false);
   });
 
+  test("escape hatch cannot reach an outreach path", () => {
+    // Structural, not a source grep: the engines build their context through
+    // fitContextFromProfile, which returns an explicit object literal with no
+    // spread. Even a profile that carries the flag cannot smuggle it through.
+    const smuggled = fitContextFromProfile({
+      productOverview: "Outbound sales tool",
+      buyerTitles: [],
+      allowEmptyBuyerTitles: true,
+    } as unknown as Parameters<typeof fitContextFromProfile>[0]);
+    expect(
+      (smuggled as Record<string, unknown>).allowEmptyBuyerTitles,
+    ).toBeUndefined();
+    // …so an empty ICP still fails closed on the engine paths.
+    expect(
+      personFitsIcp({ name: "Alex Rivera", title: "Head of Sales", company: "Acme" }, smuggled)
+        .pass,
+    ).toBe(false);
+  });
+
+  test("company-fit ignores person-level text, uses only company About", () => {
+    // Regression: people-engine/automation/scoreLeadForProduct all built
+    // `companyAbout` from profileContext.about — which unipile.ts sets from the
+    // PERSON's profile summary. Need-trigger phrases are company-shaped, so a
+    // bio can never contain one and every enriched candidate hard-failed. The
+    // richer the profile, the likelier the rejection.
+    const icp = {
+      ...SCOUT_ICP,
+      needTriggers: ["runs an outbound sales motion", "hires SDRs or AEs"],
+      endMarkets: ["B2B SaaS companies running outbound sales"],
+    };
+    const realLinkedInAbout =
+      "Experienced sales leader passionate about building high-performing teams. I love coaching reps, closing complex deals, and helping companies grow revenue predictably year over year.";
+    expect(realLinkedInAbout.length).toBeGreaterThan(80);
+
+    // Person prose in `summary` must not be judged as company description.
+    expect(
+      qualifyLead(
+        {
+          name: "Jordan Lee",
+          title: "Head of Sales",
+          company: "Northstar Analytics",
+          summary: realLinkedInAbout,
+        },
+        icp,
+      ).pass,
+    ).toBe(true);
+
+    // A genuine company About still gates in both directions.
+    expect(
+      qualifyLead(
+        {
+          name: "Jordan Lee",
+          title: "Head of Sales",
+          company: "Northstar Analytics",
+          companyAbout: "We run a chain of artisan bakeries selling bread in local markets.",
+        },
+        icp,
+      ).pass,
+    ).toBe(false);
+    expect(
+      qualifyLead(
+        {
+          name: "Jordan Lee",
+          title: "Head of Sales",
+          company: "Northstar Analytics",
+          companyAbout:
+            "Northstar runs an outbound sales motion and hires SDRs or AEs every quarter.",
+        },
+        icp,
+      ).pass,
+    ).toBe(true);
+  });
+
+  test("names in any script are accepted", () => {
+    // Regression: normalizing with [^a-z] emptied every non-Latin name, so the
+    // placeholder guard rejected them as "not a real person" — in discovery as
+    // well as preview.
+    for (const name of ["李伟", "Александр Петров", "Γιώργος Παπαδόπουλος", "田中 太郎"]) {
+      expect(
+        qualifyLead({ name, title: "Head of Sales", company: "Acme" }, SCOUT_ICP).pass,
+      ).toBe(true);
+    }
+    // A real name whose first word is a placeholder keyword must survive.
+    expect(
+      qualifyLead({ name: "Lead Belly", title: "Head of Sales", company: "Acme" }, SCOUT_ICP)
+        .pass,
+    ).toBe(true);
+    // Indexed placeholders are still caught.
+    for (const name of ["Person 1", "Candidate A", "Lead 2"]) {
+      expect(
+        qualifyLead({ name, title: "Head of Sales", company: "Acme" }, SCOUT_ICP).pass,
+      ).toBe(false);
+    }
+  });
+
   test("placeholder names are rejected, real names are kept", () => {
     // Regression: ungrounded fast preview padded to five with "John Doe, SDR
     // Manager at Ramp" / "Jane Smith, Head of Sales at Notion".
@@ -821,14 +916,10 @@ describe("production wiring (static)", () => {
     // The empty-ICP escape hatch belongs to the preview builder alone. An
     // outreach-sending path with it set would contact anyone when the ICP is
     // empty, which is exactly what the fail-closed gate exists to prevent.
-    expect(llm).toContain("allowEmptyBuyerTitles: true");
+    // Source greps are a weak guard (a rename or reformat breaks them, and a
+    // spread evades them). The real containment is structural and tested
+    // behaviourally in "escape hatch cannot reach an outreach path" below.
     expect(people).not.toContain("allowEmptyBuyerTitles");
     expect(automation).not.toContain("allowEmptyBuyerTitles");
-    const previewBuilder = llm.slice(
-      llm.indexOf("function buildPreviewFitContext"),
-      llm.indexOf("function normalizePreviewLeads"),
-    );
-    expect(previewBuilder).toContain("allowEmptyBuyerTitles: true");
-    expect(llm.split("allowEmptyBuyerTitles: true").length - 1).toBe(1);
   });
 });
