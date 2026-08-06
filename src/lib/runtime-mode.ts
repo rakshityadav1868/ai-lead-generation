@@ -15,31 +15,38 @@ export function isLocalMode(env: NodeJS.ProcessEnv = process.env) {
 }
 
 /**
- * True for a self-hosted deployment, regardless of which auth provider it uses.
+ * The operator's own statement that this is a self-hosted install.
  *
- * Deliberately separate from isLocalMode(). That one answers "which auth
- * provider" and flips to hosted the moment Clerk keys are present. Billing has
- * to answer a different question — "is this someone's own install?" — and
- * conflating them silently un-entitled every self-hosted workspace the moment
- * an operator pasted Clerk keys to get Google login: entitlementsFor() stopped
- * returning the self-hosted bypass, no workspace had a `billing` record, so
- * hasActiveSubscription() went false and the automation tick skipped every
- * agent with no error anywhere. RUN_LOCALLY is the operator's own statement
- * about the deployment, so it stays authoritative for billing.
+ * Deliberately separate from isLocalMode(), which answers "which auth provider"
+ * and flips to hosted the moment Clerk keys appear. Conflating the two silently
+ * un-entitled every self-hosted workspace as soon as an operator pasted Clerk
+ * keys to get Google login, and — worse — turned off the dry-run default that
+ * keeps a self-hosted box from sending real LinkedIn outreach.
+ *
+ * Use this for deployment-shape questions that are NOT about money: send
+ * safety, onboarding shape, UI affordances. For billing use
+ * isUnmeteredSelfHostedDeployment, which adds a fail-closed interlock.
  */
-export function isSelfHostedDeployment(env: NodeJS.ProcessEnv = process.env) {
-  if (env.RUN_LOCALLY?.trim().toUpperCase() !== "TRUE") return false;
-  // Interlock. RUN_LOCALLY alone fails OPEN: .env.example ships RUN_LOCALLY=TRUE
-  // uncommented, so an operator who copies it, pastes Clerk + Whop keys and
-  // never comments out that line would hand every workspace an unlimited free
-  // plan — silently, while the billing routes still take money. Previously
-  // isLocalMode()'s Clerk check happened to prevent that; keying on RUN_LOCALLY
-  // alone removed the only interlock.
-  //
-  // A configured billing provider is the honest signal that someone else is
-  // metering this deployment, and it is the right one: auth provider says
-  // nothing about billing, which is the whole reason these were split.
-  return !env.WHOP_API_KEY?.trim();
+export function isSelfHostedRuntime(env: NodeJS.ProcessEnv = process.env) {
+  return env.RUN_LOCALLY?.trim().toUpperCase() === "TRUE";
+}
+
+/**
+ * A self-hosted install that nobody is billing — the only case that may hand
+ * out unlimited, always-active entitlements.
+ *
+ * RUN_LOCALLY alone fails OPEN here: .env.example ships RUN_LOCALLY=TRUE
+ * uncommented, so an operator who copies it, pastes Clerk + Whop keys and never
+ * comments out that line would give every workspace a free unlimited plan while
+ * the billing routes still take money. A configured billing provider is the
+ * honest signal that someone else is metering this deployment — auth provider
+ * never was, which is the whole reason these were split.
+ *
+ * Billing-only. Keep it out of send-safety decisions: an operator who sets a
+ * billing key should not thereby lose an outreach kill-switch.
+ */
+export function isUnmeteredSelfHostedDeployment(env: NodeJS.ProcessEnv = process.env) {
+  return isSelfHostedRuntime(env) && !env.WHOP_API_KEY?.trim();
 }
 
 /** Explicit opt-in for a passwordless self-hosted welcome screen. */

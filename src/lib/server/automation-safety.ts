@@ -1,4 +1,4 @@
-import { isSelfHostedDeployment } from "../runtime-mode.ts";
+import { isSelfHostedRuntime } from "../runtime-mode.ts";
 
 export type AutomationSafetyOptions = {
   dryRun?: boolean;
@@ -30,7 +30,7 @@ export function getAutomationSafetyMode(options: AutomationSafetyOptions = {}): 
   // no longer blocked by the entitlement bug, that would have started live
   // LinkedIn outreach on a box that had always been silent.
   const localDryRun =
-    isSelfHostedDeployment() && process.env.ENABLE_LIVE_AUTOMATION?.trim().toLowerCase() !== "true";
+    isSelfHostedRuntime() && process.env.ENABLE_LIVE_AUTOMATION?.trim().toLowerCase() !== "true";
   return {
     disabled: truthy(process.env.AUTOMATION_DISABLED) || truthy(process.env.AUTOMATION_PAUSED),
     dryRun: Boolean(options.dryRun) || localDryRun || truthy(process.env.AUTOMATION_DRY_RUN),
