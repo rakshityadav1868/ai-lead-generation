@@ -1,16 +1,12 @@
 import type { Metadata } from "next";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 /**
  * Canonical public origin. Every metadata surface reads it from here so the
  * site says one thing, and a deployment only has to set NEXT_PUBLIC_SITE_URL
  * (or APP_BASE_URL) once.
  */
-export const siteUrl = (
-  process.env.NEXT_PUBLIC_SITE_URL ||
-  process.env.NEXT_PUBLIC_APP_URL ||
-  process.env.APP_BASE_URL ||
-  "http://localhost:3000"
-).replace(/\/$/, "");
+export const siteUrl = resolvePublicOrigin();
 
 export const brandName = "Scout";
 

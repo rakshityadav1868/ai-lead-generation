@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/jobs/automation-tick?async=1&scheduled=1",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}
