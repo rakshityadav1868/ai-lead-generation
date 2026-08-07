@@ -27,6 +27,7 @@ export default async function ReconnectPage({
 
   const params = await searchParams;
   const hasError = Boolean(params.error);
+  const errorCode = typeof params.error === "string" ? params.error : undefined;
 
   return (
     <main className="flex min-h-screen flex-col overflow-x-hidden bg-[var(--md-sys-color-surface)] px-4 pb-10 pt-14 text-[var(--md-sys-color-on-surface)] sm:px-5">
@@ -37,6 +38,7 @@ export default async function ReconnectPage({
           <StepConnect
             linkedInAccount={null}
             hasError={hasError}
+            errorCode={errorCode}
             connectHref="/api/connect/linkedin?flow=reconnect"
           />
         </div>

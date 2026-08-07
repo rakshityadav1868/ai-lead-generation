@@ -50,6 +50,7 @@ export default async function OnboardingPage({
   const params = await searchParams;
   const website = Array.isArray(params.website) ? params.website[0] : params.website;
   const hasError = Boolean(params.error);
+  const errorCode = typeof params.error === "string" ? params.error : undefined;
   const status = typeof params.status === "string" ? params.status : undefined;
   const requestedStep = Number(Array.isArray(params.step) ? params.step[0] : params.step);
   const selfHosted = isLocalMode();
@@ -180,6 +181,7 @@ export default async function OnboardingPage({
                 <StepConnect
                   linkedInAccount={linkedInAccount}
                   hasError={hasError}
+                  errorCode={errorCode}
                 />
               ) : null}
             </>

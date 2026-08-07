@@ -1,14 +1,18 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { LinkedInAccount } from "@/lib/server/types";
+import { linkedInConnectErrorMessage } from "@/lib/linkedin-connect-errors";
 
 export default function StepConnect({
   linkedInAccount,
   hasError,
+  errorCode,
   connectHref = "/api/connect/linkedin",
 }: {
   linkedInAccount: LinkedInAccount | null;
   hasError: boolean;
+  /** Failure code from the connect route; names the actual cause. */
+  errorCode?: string;
   connectHref?: string;
 }) {
   return (
@@ -33,8 +37,8 @@ export default function StepConnect({
       </p>
 
       {hasError && (
-        <p className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">
-          Connection failed. Please try again.
+        <p className="mt-4 rounded-md bg-red-50 px-4 py-3 text-left text-sm text-red-700">
+          {linkedInConnectErrorMessage(errorCode)}
         </p>
       )}
 
