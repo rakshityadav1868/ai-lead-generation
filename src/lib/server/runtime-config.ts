@@ -1,4 +1,5 @@
 import { isAutomationDisabled, isLocalMode, isLocalPasswordRequired } from "../runtime-mode.ts";
+import { requirePublicOrigin } from "../public-origin.ts";
 
 function required(env: NodeJS.ProcessEnv, name: string) {
   const value = env[name]?.trim();
@@ -59,7 +60,10 @@ export function getAppBaseUrl(env: NodeJS.ProcessEnv = process.env) {
   const configured = env.APP_BASE_URL?.trim();
   if (configured) return validateBaseUrl(configured);
   if (isLocalMode(env)) throw new Error("[config] APP_BASE_URL is required in local mode.");
-  return (env.NEXT_PUBLIC_APP_URL || env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+  // Hosted: fall back to the platform's own deployment URL (Vercel) rather than
+  // localhost. Publishing a localhost origin from production is never right —
+  // it breaks provider callbacks and canonical URLs — so this throws instead.
+  return requirePublicOrigin(env);
 }
 
 export function validateRuntimeConfig(env: NodeJS.ProcessEnv = process.env) {

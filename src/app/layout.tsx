@@ -8,6 +8,7 @@ import { PostHogProvider } from "./posthog-provider";
 import { buildEarlyFetchScript } from "./sidebar-early-fetch";
 import { ToastProvider } from "./toast";
 import { isLocalMode } from "@/lib/runtime-mode";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 import "./globals.css";
 
 /* Primary UI faces: Google Sans (display/UI) + Roboto (body). Geist Mono kept for code.
@@ -35,7 +36,7 @@ const geistMono = Geist_Mono({
 /* Default brand metadata. The landing site lives in its own Next.js app, so the
    dashboard shell only needs neutral defaults here rather than a shared SEO
    module. */
-const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+const siteUrl = resolvePublicOrigin();
 const defaultTitle = "Scout - Convert LinkedIn users into your customers";
 const defaultDescription =
   "Scout converts LinkedIn users into your customers: it finds potential customers, personalizes LinkedIn outreach, and turns interested replies into booked demos.";

@@ -39,6 +39,18 @@ export async function register() {
     return;
   }
 
+  // Serverless platforms freeze the process between requests, so a setInterval
+  // here would fire unpredictably or never. Vercel deployments must drive the
+  // tick with platform cron instead (see vercel.json), and running both would
+  // double-tick. The Firestore lock would absorb that, but the wasted invocation
+  // still costs money.
+  if (process.env.VERCEL) {
+    console.info(
+      "[automation] Vercel detected; relying on platform cron for /api/jobs/automation-tick.",
+    );
+    return;
+  }
+
   // Dev restarts and multiple imports must not stack extra timers.
   const globalState = globalThis as typeof globalThis & {
     __scoutAutomationScheduler?: boolean;

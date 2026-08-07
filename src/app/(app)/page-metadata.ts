@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolvePublicOriginForClient } from "@/lib/public-origin";
 
 /**
  * Metadata helpers for the authenticated app.
@@ -9,12 +10,12 @@ import type { Metadata } from "next";
 
 /**
  * Public origin of this deployment, used for the agent-API examples the API
- * screen shows. NEXT_PUBLIC_ so it is inlined for the client components that
- * render those snippets.
+ * screen shows. Client-safe resolver: this value is imported by a "use client"
+ * component (api-keys-view), so it must come from NEXT_PUBLIC_* only — a
+ * server-only variable compiles to undefined in the browser bundle and would
+ * show users a localhost endpoint to copy.
  */
-export const siteUrl = (
-  process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"
-).replace(/\/$/, "");
+export const siteUrl = resolvePublicOriginForClient();
 
 export const noIndexRobots: Metadata["robots"] = {
   index: false,

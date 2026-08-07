@@ -24,6 +24,7 @@ import {
   profileUrlMatchesPersonName,
 } from "@/lib/linkedin-preview-url";
 import { resolvePreviewLeadLinkedInUrls } from "@/lib/server/linkedin-profile-resolve";
+import { resolvePublicOrigin } from "@/lib/public-origin";
 
 export type { ReplyIntent };
 // Re-export pure gates so existing server callers keep a stable import path.
@@ -163,7 +164,7 @@ async function callOpenRouter(input: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${input.apiKey}`,
         // OpenRouter attribution headers, not auth - safe to omit if unset.
-        "HTTP-Referer": process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+        "HTTP-Referer": resolvePublicOrigin(),
         "X-Title": "Scout",
       },
       body: JSON.stringify({
